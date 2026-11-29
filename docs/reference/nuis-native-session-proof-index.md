@@ -3,6 +3,9 @@
 Navigational catalog only, not a cumulative acceptance receipt; the [mainline map](../current-mainline-map.md) selects current work. Each receipt owns its scope, baseline and validation. Later proofs may advance vetoes; never sum their totals.
 
 ## Current Evidence
+### ns-nova Image Showcase
+- [Native ns-nova image showcase proofs](nuis-native-ns-nova-image-showcase.md): control and packet probes, hybrid headless Metal evidence, and the bounded strict packet draw.
+
 ### Resource Session Ladder
 
 The latest admitted scope is bounded resource short-circuit evaluation in scalar
