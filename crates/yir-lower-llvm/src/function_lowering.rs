@@ -141,7 +141,12 @@ pub(super) fn emit_cpu_function(
             continue;
         }
         if require_scalar_values
-            && crate::native_session::data_windows::lower(node, &mut inline_windows, &mut state)?
+            && crate::native_session::data_windows::lower(
+                node,
+                nodes,
+                &mut inline_windows,
+                &mut state,
+            )?
         {
             continue;
         }

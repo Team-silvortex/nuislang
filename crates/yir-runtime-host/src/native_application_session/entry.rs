@@ -51,6 +51,7 @@ unsafe fn run(
     descriptor: *const NativeSessionDescriptorV1,
     argc: i32,
     argv: *const *const c_char,
+    draw: bool,
 ) -> Result<(), String> {
     if descriptor.is_null() || argv.is_null() || !(1..=input::MAX_ARGC as i32).contains(&argc) {
         return Err("invalid native application entry arguments".to_owned());
@@ -102,24 +103,27 @@ unsafe fn run(
         &binding.arguments,
         binding.layout.fields().len(),
     )?;
-    let (mut session, opened) =
-        ApplicationSession::open_native_registered(&module, id, binding, script.open)?;
-    report_pipe_events(&opened);
-    eprintln!("nuis: native_session_state=open:{}", session.state());
-    for event in script.events {
-        let Ok(delivery) = session.event(event) else {
-            break;
-        };
-        report_pipe_events(&delivery);
-        eprintln!("nuis: native_session_state=event:{}", session.state());
-    }
-    if let Ok(closed) = session.close(script.close) {
-        if let Some(trace) = closed {
-            report_pipe_events(&trace);
+    super::draw::with_live(draw, expected, &module, || {
+        let (mut session, opened) =
+            ApplicationSession::open_native_registered(&module, id, binding, script.open)?;
+        report_pipe_events(&opened);
+        eprintln!("nuis: native_session_state=open:{}", session.state());
+        for event in script.events {
+            let Ok(delivery) = session.event(event) else {
+                break;
+            };
+            report_pipe_events(&delivery);
+            eprintln!("nuis: native_session_state=event:{}", session.state());
         }
-        eprintln!("nuis: native_session_state=close:{}", session.state());
-    }
-    session.completion_status()?;
+        if let Ok(closed) = session.close(script.close) {
+            if let Some(trace) = closed {
+                report_pipe_events(&trace);
+            }
+            eprintln!("nuis: native_session_state=close:{}", session.state());
+        }
+        session.completion_status()?;
+        Ok(())
+    })?;
     eprintln!("nuis: native_session_completed=1");
     Ok(())
 }
@@ -130,6 +134,8 @@ fn report_pipe_events(trace: &yir_exec::ExecutionTrace) {
             || event.starts_with("effect data.input_pipe ")
         {
             eprintln!("nuis: native_session_data_event={event}");
+        } else if event.starts_with("effect shader.draw_instanced ") {
+            eprintln!("nuis: native_session_draw_event={event}");
         }
     }
 }
@@ -150,7 +156,32 @@ pub unsafe extern "C" fn nuis_native_application_script_main(
     argc: i32,
     argv: *const *const c_char,
 ) -> i32 {
-    match std::panic::catch_unwind(|| unsafe { run(source, length, descriptor, argc, argv) }) {
+    unsafe { entry(source, length, descriptor, argc, argv, false) }
+}
+
+/// # Safety
+/// Same static descriptor and argv contract as `nuis_native_application_script_main`.
+#[no_mangle]
+pub unsafe extern "C" fn nuis_native_application_draw_main(
+    source: *const u8,
+    length: u64,
+    descriptor: *const NativeSessionDescriptorV1,
+    argc: i32,
+    argv: *const *const c_char,
+) -> i32 {
+    unsafe { entry(source, length, descriptor, argc, argv, true) }
+}
+
+unsafe fn entry(
+    source: *const u8,
+    length: u64,
+    descriptor: *const NativeSessionDescriptorV1,
+    argc: i32,
+    argv: *const *const c_char,
+    draw: bool,
+) -> i32 {
+    match std::panic::catch_unwind(|| unsafe { run(source, length, descriptor, argc, argv, draw) })
+    {
         Ok(Ok(())) => 0,
         Ok(Err(error)) => {
             eprintln!("nuis native application: {error}");

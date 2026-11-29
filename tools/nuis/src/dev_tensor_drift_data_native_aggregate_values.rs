@@ -40,7 +40,9 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
             "native_inline_packet_window_matches_embedded_at_each_delivery",
             "inline_window_bounds_types_and_handoffs_fail_closed",
             "native-session-aot-bundle:window_probe",
-            "cannot hand off to shader.uniform_binding",
+            "cannot hand off to shader.draw_instanced",
+            "native_packet_uniform_requires_local_received_window_and_literal_slot",
+            "native_received_packet_binding_matches_reference_deliveries_without_draw",
         ],
     },
     DevTensorDriftCheckSpec {

@@ -1,0 +1,248 @@
+//! Strict, effect-only packet draw. Immutable pass facts are folded; the
+//! received SSA binding and draw counts are consumed at the executed site.
+use super::{function::FunctionAdmission, packet_uniform::DESCRIPTOR};
+use crate::{
+    emit_utils::{fresh_block, fresh_global, fresh_reg, llvm_c_string_bytes},
+    types::{LlvmLoweringState, LlvmValueRef},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
+use yir_core::{Edge, EdgeKind, Node, YirModule};
+
+type Nodes<'a> = BTreeMap<&'a str, &'a Node>;
+pub(super) fn is_site(n: &Node) -> bool {
+    n.op.module == "shader"
+        && matches!(
+            n.op.instruction.as_str(),
+            "begin_pass" | "bind_set" | "draw_instanced"
+        )
+}
+
+pub(super) fn matching_binding<'a>(draw: &Node, nodes: &Nodes<'a>) -> Option<&'a Node> {
+    let [pass, window, _, _, set] = draw.op.args.as_slice() else {
+        return None;
+    };
+    let (pass, set) = (nodes.get(pass.as_str())?, nodes.get(set.as_str())?);
+    let [pipe, binding] = set.op.args.as_slice() else {
+        return None;
+    };
+    let binding = *nodes.get(binding.as_str())?;
+    (pass.op.full_name() == "shader.begin_pass"
+        && pass.op.args.get(1) == Some(pipe)
+        && set.op.full_name() == "shader.bind_set"
+        && super::packet_uniform::is_binding(binding)
+        && binding.op.args.get(1) == Some(window)
+        && [*pass, *set, binding]
+            .iter()
+            .all(|p| p.resource == draw.resource))
+    .then_some(binding)
+}
+
+fn extent(pass: &Node, nodes: &Nodes<'_>) -> Result<(u32, u32), String> {
+    let [target, pipeline, view, shader] = pass.op.args.as_slice() else {
+        return Err("native packet draw requires an explicit inline pass".into());
+    };
+    let args = |id: &str, op: &str| {
+        nodes
+            .get(id)
+            .filter(|n| n.op.full_name() == op && n.resource == pass.resource)
+            .map(|n| n.op.args.as_slice())
+            .ok_or_else(|| format!("native packet pass requires {op}"))
+    };
+    let ([format, w, h], [vw, vh], [model, topology], [entry, _]) = (
+        args(target, "shader.target")?,
+        args(view, "shader.viewport")?,
+        args(pipeline, "shader.pipeline")?,
+        args(shader, "shader.inline_wgsl")?,
+    ) else {
+        return Err("invalid native packet pass literals".into());
+    };
+    if format != "rgba8_unorm" || topology != "triangle_strip" || model != entry {
+        return Err("unsupported native packet pass format, topology or entry".into());
+    }
+    let dim = |s: &str| {
+        s.parse::<u32>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or("native packet pass requires positive fixed dimensions")
+    };
+    Ok((dim(w)?.min(dim(vw)?), dim(h)?.min(dim(vh)?)))
+}
+
+pub(super) fn check<'a>(
+    n: &Node,
+    a: &FunctionAdmission<'_>,
+    body: &BTreeSet<&str>,
+    owned: &BTreeSet<&str>,
+    incoming: impl Iterator<Item = &'a Edge>,
+    outgoing: impl Iterator<Item = &'a Edge>,
+    retained: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let op = n.op.instruction.as_str();
+    match op {
+        "begin_pass" => {
+            extent(n, &a.nodes)?;
+        }
+        "bind_set"
+            if n.op.args.len() == 2
+                && a.nodes.get(n.op.args[1].as_str()).is_some_and(|b| {
+                    body.contains(b.name.as_str()) && super::packet_uniform::is_binding(b)
+                }) => {}
+        "draw_instanced" if matching_binding(n, &a.nodes).is_some() => {}
+        _ => {
+            return Err(format!(
+            "native packet draw requires a single uniform bound to the same received window: {}",
+            n.name
+        ))
+        }
+    }
+    for e in incoming {
+        if body.contains(e.from.as_str()) {
+            continue;
+        }
+        let p = a.nodes[e.from.as_str()];
+        let lane = a.module.node_lanes.get(&p.name).map(String::as_str);
+        let profile_operand = e.kind == EdgeKind::Dep
+            && lane == Some("profile_setup")
+            && p.resource == n.resource
+            && match op {
+                "begin_pass" => n.op.args.contains(&p.name),
+                "bind_set" => {
+                    n.op.args.first() == Some(&p.name) && p.op.full_name() == "shader.pipeline"
+                }
+                _ => false,
+            };
+        let pass_annotation = e.kind == EdgeKind::CrossDomainExchange
+            && p.op.args.len() == 1
+            && ((lane == Some("profile")
+                && p.op.full_name() == "cpu.const_i64"
+                && p.name.starts_with("project_profile_shader_")
+                && ((op == "begin_pass" && p.name.ends_with("_pass_kind"))
+                    || (op == "draw_instanced" && p.name.ends_with("_packet_field_count")))
+                && p.op.args[0].parse::<i64>().is_ok())
+                || (op == "begin_pass"
+                    && lane == Some("contract")
+                    && p.op.full_name() == "cpu.text"
+                    && p.name.starts_with("doc_contract_")
+                    && p.name.contains("pass_kind")));
+        if !(profile_operand || pass_annotation)
+            || owned.contains(p.name.as_str())
+            || a.incoming.contains_key(p.name.as_str())
+        {
+            return Err(format!(
+                "native packet {} rejects external {} from `{}`",
+                op,
+                e.kind.as_str(),
+                p.name
+            ));
+        }
+        retained.insert(p.name.clone());
+    }
+    for e in outgoing {
+        let dst = a.nodes[e.to.as_str()];
+        if !body.contains(e.to.as_str())
+            || (matches!(e.kind, EdgeKind::Dep | EdgeKind::CrossDomainExchange)
+                && !(op != "draw_instanced"
+                    && dst.op.full_name() == "shader.draw_instanced"
+                    && dst.op.args.get(if op == "begin_pass" { 0 } else { 4 }) == Some(&n.name)))
+        {
+            return Err(format!(
+                "native packet {op} cannot export a value to {}",
+                dst.op.full_name()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn site_symbol(name: &str) -> String {
+    format!(
+        "@nuis_strict_draw_id_{}",
+        name.bytes().map(|b| format!("{b:02x}")).collect::<String>()
+    )
+}
+pub(super) fn append_sites(module: &YirModule, ir: &mut String) -> Result<bool, String> {
+    let draws = module
+        .nodes
+        .iter()
+        .filter(|n| n.op.full_name() == "shader.draw_instanced");
+    if draws.clone().next().is_none() {
+        return Ok(false);
+    }
+    let (sites, projector) = yir_domain_shader::packet_projection::strict_projector(module)
+        .ok_or("missing strict packet projector")?;
+    for n in draws {
+        let site = sites
+            .get(&n.name)
+            .ok_or("strict draw has no verified packet projection")?;
+        writeln!(
+            ir,
+            "{} = private constant i32 {}",
+            site_symbol(&n.name),
+            site.ordinal
+        )
+        .unwrap();
+    }
+    ir.push_str(&projector);
+    ir.push_str(
+        "\ndeclare i32 @nuis_native_packet_draw_v1(ptr, i64, i32, ptr, i64, i64, i64, i64)\n",
+    );
+    Ok(true)
+}
+
+pub(super) fn lower(
+    n: &Node,
+    nodes: &Nodes<'_>,
+    bindings: &BTreeMap<String, String>,
+    s: &mut LlvmLoweringState,
+) -> Result<(), String> {
+    if n.op.instruction != "draw_instanced" {
+        return Ok(());
+    }
+    let binding = matching_binding(n, nodes).ok_or("native draw binding mismatch")?;
+    let descriptor = bindings
+        .get(&binding.name)
+        .ok_or("native draw binding was not materialized")?;
+    let (w, h) = extent(nodes[n.op.args[0].as_str()], nodes)?;
+    let count = |id: &str| match s.registers.get(id) {
+        Some(LlvmValueRef::I64(v)) => Ok(v.clone()),
+        _ => id
+            .parse::<i64>()
+            .map(|v| v.to_string())
+            .map_err(|_| "native draw requires i64 counts"),
+    };
+    let (v, i) = (count(&n.op.args[2])?, count(&n.op.args[3])?);
+    if n.name.len() > yir_core::native_scalar_session::MAX_PIPE_SITE_BYTES {
+        return Err("native draw site name exceeds its bound".into());
+    }
+    let site = fresh_global(&mut s.next_global);
+    let (bytes, len) = llvm_c_string_bytes(&n.name);
+    s.globals.push(format!(
+        "{site} = private unnamed_addr constant [{len} x i8] c\"{bytes}\""
+    ));
+    let mut reg = || fresh_reg(&mut s.next_reg);
+    let (slot, width, words, buf, out, id, status, ok) =
+        (reg(), reg(), reg(), reg(), reg(), reg(), reg(), reg());
+    let dispatch = fresh_block(&mut s.next_block, "draw.submit");
+    let fail = fresh_block(&mut s.next_block, "draw.fail");
+    let done = fresh_block(&mut s.next_block, "draw.done");
+    let (sent, success) = (reg(), reg());
+    s.body.extend([
+        format!("  {slot} = extractvalue {DESCRIPTOR} {descriptor}, 0"),
+        format!("  {width} = extractvalue {DESCRIPTOR} {descriptor}, 1"),
+        format!("  {words} = extractvalue {DESCRIPTOR} {descriptor}, 2"),
+        format!("  {buf} = alloca [4 x i64], align 8"),
+        format!("  store [4 x i64] {words}, ptr {buf}, align 8"),
+        format!("  {out} = alloca [4 x float], align 4"),
+        format!("  {id} = load i32, ptr {}",site_symbol(&n.name)),
+        format!("  {status} = call i32 @nuis_packet_projection_v1(i32 {id}, i32 {slot}, i32 {width}, ptr {buf}, ptr {out})"),
+        format!("  {ok} = icmp eq i32 {status}, 0"),
+        format!("  br i1 {ok}, label %{dispatch}, label %{fail}"),format!("{dispatch}:"),
+        format!("  {sent} = call i32 @nuis_native_packet_draw_v1(ptr {site}, i64 {}, i32 {slot}, ptr {out}, i64 {w}, i64 {h}, i64 {v}, i64 {i})",n.name.len()),
+        format!("  {success} = icmp eq i32 {sent}, 0"), format!("  br i1 {success}, label %{done}, label %{fail}"),
+        format!("{fail}:"),"  call void @llvm.trap()".into(),"  unreachable".into(),format!("{done}:")
+    ]);
+    Ok(())
+}

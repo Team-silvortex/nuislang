@@ -4,6 +4,12 @@ use std::{collections::BTreeSet, fmt::Write};
 // A rejected call never writes a partial uniform. Output words use native
 // alignment/endianness here; the runtime serializes their bits little-endian.
 pub(super) fn emit(sites: &[Site]) -> String {
+    let mut ir = projector(sites);
+    ir.push_str(SUBMIT);
+    ir
+}
+
+pub(super) fn projector(sites: &[Site]) -> String {
     let mut ir = String::from("define i32 @nuis_packet_projection_v1(i32 %site, i32 %slot, i32 %n, ptr %words, ptr %out) {\nentry:\n  switch i32 %site, label %fail [\n");
     for site in sites {
         writeln!(ir, "    i32 {0}, label %site{0}", site.ordinal).unwrap();
@@ -59,7 +65,10 @@ pub(super) fn emit(sites: &[Site]) -> String {
         ir.push_str("  ret i32 0\n");
     }
     ir.push_str("fail:\n  ret i32 1\n}\n");
-    ir.push_str(r#"
+    ir
+}
+
+const SUBMIT: &str = r#"
 define i32 @nuis_packet_submit_v2(i32 %site, i32 %slot, i32 %width, ptr %words, ptr %ctx, ptr %submit) {
 entry:
   %have_words = icmp ne ptr %words, null
@@ -79,9 +88,7 @@ dispatch:
 reject:
   ret i32 1
 }
-"#);
-    ir
-}
+"#;
 
 #[cfg(all(test, unix))]
 mod tests {

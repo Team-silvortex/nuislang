@@ -7,7 +7,35 @@ use yir_core::{
 };
 use yir_exec::ExecutionTrace;
 
-pub(super) struct Event(String, Vec<i64>);
+pub(super) enum Event {
+    Pipe(String, Vec<i64>),
+    #[cfg(unix)]
+    Draw {
+        site: String,
+        message: String,
+    },
+}
+#[cfg(unix)]
+pub(super) fn can_record_draw() -> bool {
+    ACTIVE.with_borrow(|batch| {
+        batch
+            .as_ref()
+            .is_some_and(|b| !b.overflow && b.events.len() < 4096)
+    })
+}
+#[cfg(unix)]
+pub(super) fn record_draw(site: &str, message: String) {
+    ACTIVE.with_borrow_mut(|batch| {
+        batch
+            .as_mut()
+            .expect("active strict callback")
+            .events
+            .push(Event::Draw {
+                site: site.to_owned(),
+                message,
+            })
+    });
+}
 #[derive(Default)]
 struct Batch {
     events: Vec<Event>,
@@ -61,7 +89,7 @@ pub unsafe extern "C" fn nuis_native_data_pipe_event_v1(
         else {
             return 1;
         };
-        batch.events.push(Event(
+        batch.events.push(Event::Pipe(
             name.to_owned(),
             unsafe { std::slice::from_raw_parts(words, count as usize) }.to_vec(),
         ));
@@ -93,7 +121,33 @@ impl<'a> SiteIndex<'a> {
 
     pub fn append(&self, events: Vec<Event>, trace: &mut ExecutionTrace) -> Result<(), String> {
         let mut text_bytes = 0usize;
-        for Event(name, words) in events {
+        for event in events {
+            let (name, words) = match event {
+                Event::Pipe(name, words) => (name, words),
+                #[cfg(unix)]
+                Event::Draw { site, message } => {
+                    text_bytes += message.len();
+                    if text_bytes > 4 * 1024 * 1024 {
+                        return Err("native callback trace byte limit exceeded".into());
+                    }
+                    let node = self
+                        .nodes
+                        .get(site.as_str())
+                        .ok_or("unknown native draw site")?;
+                    let lane = self
+                        .module
+                        .node_lanes
+                        .get(&site)
+                        .ok_or("missing native draw lane")?;
+                    trace
+                        .lane_events
+                        .entry(format!("{}@{lane}", node.resource))
+                        .or_default()
+                        .push(message.clone());
+                    trace.events.push(message);
+                    continue;
+                }
+            };
             let site = self
                 .nodes
                 .get(name.as_str())
@@ -193,15 +247,15 @@ mod tests {
             let mut packet = [-7, 0, 42];
             assert_eq!(emit("output", &packet), 0);
             let (_, inner) = capture(|| assert_eq!(emit("inner", &[17]), 0)).unwrap();
-            assert_eq!(inner[0].0, "inner");
+            assert!(matches!(&inner[..], [Event::Pipe(name,_)] if name == "inner"));
             assert_eq!(emit("input", &packet), 0);
             packet.fill(9);
         })
         .unwrap();
         assert_eq!(outer.len(), 2);
-        assert_eq!((&outer[0].0[..], &outer[1].0[..]), ("output", "input"));
-        assert_eq!(outer[0].1, [-7, 0, 42]);
-        assert_eq!(outer[1].1, outer[0].1);
+        assert!(
+            matches!(&outer[..], [Event::Pipe(a,x),Event::Pipe(b,y)] if a=="output" && b=="input" && x==&[-7,0,42] && x==y)
+        );
         assert_ne!(emit("input", &[1]), 0);
     }
 }

@@ -97,6 +97,20 @@ pub fn verify_checkpoint_for_packaging_mode(
     llvm_ir: &str,
     bundle: &str,
 ) -> Result<String, String> {
+    Ok(
+        verify_bridge_for_packaging_mode(module, mode, llvm_ir, bundle)?
+            .state_layout
+            .source()
+            .to_owned(),
+    )
+}
+
+pub fn verify_bridge_for_packaging_mode(
+    module: &YirModule,
+    mode: &str,
+    llvm_ir: &str,
+    bundle: &str,
+) -> Result<NativeSessionBridge, String> {
     let bridge = emit_for_packaging_mode(module, mode)?;
     let id = bridge.session_id.as_str();
     if bridge.llvm_ir != llvm_ir {
@@ -161,7 +175,7 @@ pub fn verify_checkpoint_for_packaging_mode(
             ));
         }
     }
-    Ok(bridge.state_layout.source().to_owned())
+    Ok(bridge)
 }
 
 #[cfg(test)]

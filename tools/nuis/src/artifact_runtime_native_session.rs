@@ -4,7 +4,7 @@ use std::{
     process::Command,
 };
 
-/// An explicit static profile never enters provider preparation or Nsld fallback.
+/// Only an explicitly lowered draw prepares a live provider; neither profile falls back.
 pub(crate) fn handle_run_artifact_with_native_session(
     input: PathBuf,
     arguments: Vec<String>,
@@ -36,7 +36,7 @@ pub(crate) fn handle_run_artifact_with_native_session(
     let llvm = read(format!("{}.ll", report.artifact_binary_name))?;
     let bundle = read("bundle.txt".to_owned())?;
     let args = arguments.iter().map(String::as_str).collect::<Vec<_>>();
-    if let Some(id) = resource {
+    let live_draw = if let Some(id) = resource {
         if args.chunks_exact(2).any(|pair| {
             matches!(
                 pair[0],
@@ -52,8 +52,9 @@ pub(crate) fn handle_run_artifact_with_native_session(
             &bundle,
         )?;
         yir_runtime_host::native_resource_session::validate_resource_script(&module, id, &args)?;
+        false
     } else {
-        let layout = nuisc::aot::native_session::verify_checkpoint_for_packaging_mode(
+        let bridge = nuisc::aot::native_session::verify_bridge_for_packaging_mode(
             &module,
             &report.packaging_mode,
             &llvm,
@@ -62,14 +63,25 @@ pub(crate) fn handle_run_artifact_with_native_session(
         yir_runtime_host::validate_native_application_script(
             &module,
             scalar.unwrap(),
-            &layout,
+            bridge.state_layout.source(),
             &args,
         )?;
-    }
-    let status = Command::new(&binary)
-        .args(arguments)
-        .status()
-        .map_err(|error| format!("failed to launch native session binary: {error}"))?;
+        bridge.requires_live_draw
+    };
+    let mut command = Command::new(&binary);
+    command.args(arguments);
+    let status = if live_draw {
+        let prepared =
+            crate::artifact_runtime_provider_results::prepare_runtime_provider_results(output)?
+                .ok_or("strict draw requires a registered live provider; no fallback")?;
+        let (status, count) = prepared.run_command(&mut command)?;
+        println!("  native_draw_provider_invocations: {count}");
+        status
+    } else {
+        command
+            .status()
+            .map_err(|error| format!("failed to launch native session binary: {error}"))?
+    };
     if !status.success() {
         return Err(format!(
             "native session process failed: {status}; no fallback was attempted"

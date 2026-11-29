@@ -1,0 +1,5 @@
+mod data FabricPlane {
+  fn profile() {
+    data_bind_core(1);
+  }
+}

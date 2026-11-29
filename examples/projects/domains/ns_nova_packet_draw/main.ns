@@ -1,0 +1,33 @@
+use data FabricPlane;
+use shader PixelMagicRenderSurface;
+
+mod cpu Main {
+  struct FrameState { draws: i64 }
+  struct TintPacket { color: i64, speed: i64, blue: i64, alpha: i64 }
+
+  fn open_frame() -> FrameState {
+    return FrameState {draws: 0};
+  }
+
+  fn render_frame(state: FrameState, channel: i64) -> FrameState {
+    if channel < 0 { return state; }
+    let packet: TintPacket = TintPacket {color: 1 - channel, speed: 0, blue: channel, alpha: 1};
+    let window: Window<TintPacket> = data_immutable_window(packet, 0, 1);
+    let pipe: Pipe<Window<TintPacket>> = data_output_pipe(window);
+    let received: Window<TintPacket> = data_input_pipe(pipe);
+    let pass: Pass = shader_profile_begin_pass("PixelMagicRenderSurface");
+    let binding: Binding = shader_uniform_binding(2, received);
+    let pipeline: Pipeline = shader_profile_pipeline("PixelMagicRenderSurface");
+    let set: BindingSet = shader_bind_set(pipeline, binding);
+    let frame: Frame = shader_draw_instanced(pass, received, 3, 1, set);
+    return FrameState {draws: state.draws + 1};
+  }
+
+  fn close_frame(state: FrameState) -> FrameState { return state; }
+
+  fn main() {
+    let state: FrameState = open_frame();
+    let drawn: FrameState = render_frame(state, 0);
+    print(drawn.draws);
+  }
+}

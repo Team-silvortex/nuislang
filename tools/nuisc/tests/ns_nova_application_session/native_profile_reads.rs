@@ -37,6 +37,11 @@ const PROBE: &str = r#"
     FRAME_PACKET_PREFIX
     return profile_event(state, frame_index);
   }
+  fn frame_binding_event(state: ProfileSample, frame_index: i64) -> ProfileSample {
+    FRAME_PACKET_PREFIX
+    let binding: Binding = shader_uniform_binding(2, gpu_packet);
+    return profile_event(state, frame_index);
+  }
 "#;
 
 struct Fixture(PathBuf);
@@ -61,7 +66,7 @@ impl Fixture {
         .unwrap();
         let manifest = fs::read_to_string(root.join("nuis.toml")).unwrap();
         fs::write(project.0.join("nuis.toml"), manifest.replacen("application_sessions = [",
-            "application_sessions = [\n  \"probe open=profile_open event=profile_event close=profile_close state=state\",\n  \"window_probe open=profile_open event=window_probe_event close=profile_close state=state\",\n  \"pipe_probe open=profile_open event=pipe_probe_event close=profile_close state=state\",\n  \"frame_pipe open=profile_open event=frame_pipe_event close=profile_close state=state\",", 1)).unwrap();
+            "application_sessions = [\n  \"probe open=profile_open event=profile_event close=profile_close state=state\",\n  \"window_probe open=profile_open event=window_probe_event close=profile_close state=state\",\n  \"pipe_probe open=profile_open event=pipe_probe_event close=profile_close state=state\",\n  \"frame_pipe open=profile_open event=frame_pipe_event close=profile_close state=state\",\n  \"frame_binding open=profile_open event=frame_binding_event close=profile_close state=state\",", 1)).unwrap();
         fs::copy(
             root.join("fabric_plane.ns"),
             project.0.join("fabric_plane.ns"),
@@ -98,6 +103,12 @@ fn native_pipe_packet_readback_matches_reference_events() {
 #[test]
 fn native_showcase_frame_pipe_matches_reference_events() {
     compare_registered_states("frame_pipe", "native-session-aot-bundle:frame_pipe");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_received_packet_binding_matches_reference_deliveries_without_draw() {
+    compare_registered_states("frame_binding", "native-session-aot-bundle:frame_binding");
 }
 
 #[cfg(target_os = "macos")]
@@ -154,7 +165,7 @@ fn compare_registered_states(id: &str, mode: &str) {
         .current_dir(&out)
         .env("PATH", "")
         .args(["--application-session", id, "--open-args", ""]);
-    let pipe_probe = matches!(id, "pipe_probe" | "frame_pipe");
+    let pipe_probe = matches!(id, "pipe_probe" | "frame_pipe" | "frame_binding");
     let frames: &[i64] = if pipe_probe {
         &[0, 3, 3, 1]
     } else {
@@ -187,7 +198,7 @@ fn compare_registered_states(id: &str, mode: &str) {
                 );
             }
             assert!(
-                effects[1].contains(if id == "frame_pipe" {
+                effects[1].contains(if matches!(id, "frame_pipe" | "frame_binding") {
                     "PixelMagicImageSurfacePacket"
                 } else {
                     "ProfileSample"
@@ -410,9 +421,127 @@ fn inline_window_bounds_types_and_handoffs_fail_closed() {
 
     let err = emit_registered(&m, "window").unwrap_err();
     assert!(
-        err.contains("input_pipe") && err.contains("cannot hand off to shader.uniform_binding"),
+        err.contains("input_pipe") && err.contains("cannot hand off to shader.draw_instanced"),
         "{err}"
     );
+}
+
+#[test]
+fn strict_draw_admission_refuses_wrong_window_or_mutable_pass() {
+    use yir_core::{Edge, EdgeKind};
+    use yir_lower_llvm::native_session::emit_registered;
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/projects/domains/ns_nova_packet_draw");
+    let graph = nuisc::pipeline::compile_project(&p).unwrap().yir;
+    let bridge = emit_registered(&graph, "frame").unwrap();
+    assert!(bridge.requires_live_draw);
+    assert_eq!(
+        bridge
+            .llvm_ir
+            .matches("call i32 @nuis_native_packet_draw_v1(")
+            .count(),
+        1
+    );
+    assert!(!bridge.llvm_ir.contains("nuis_packet_submit_v2"));
+    let draw = graph
+        .nodes
+        .iter()
+        .position(|n| n.op.full_name() == "shader.draw_instanced")
+        .unwrap();
+    let name = &graph.nodes[draw].name;
+    let received = &graph.nodes[draw].op.args[1];
+    let window = &graph
+        .nodes
+        .iter()
+        .find(|n| {
+            n.op.full_name() == "data.immutable_window"
+                && graph.node_lanes[&n.name] == "fn:render_frame"
+        })
+        .unwrap()
+        .name;
+    let mut bad = graph.clone();
+    bad.nodes[draw].op.args[1] = window.clone();
+    for e in &mut bad.edges {
+        if e.from == *received && e.to == *name && e.kind == EdgeKind::CrossDomainExchange {
+            e.from = window.clone();
+        }
+    }
+    assert!(emit_registered(&bad, "frame").is_err());
+    let pass = graph
+        .nodes
+        .iter()
+        .find(|n| n.name == graph.nodes[draw].op.args[0])
+        .unwrap();
+    let mut bad = graph.clone();
+    bad.edges.push(Edge {
+        from: pass.op.args[1].clone(),
+        to: pass.op.args[0].clone(),
+        kind: EdgeKind::Effect,
+    });
+    assert!(emit_registered(&bad, "frame").is_err());
+    let mut bad = graph.clone();
+    let target = bad
+        .nodes
+        .iter_mut()
+        .find(|n| n.name == pass.op.args[0])
+        .unwrap();
+    target.op.args[0] = "bgra8_unorm".into();
+    assert!(emit_registered(&bad, "frame").is_err());
+}
+
+#[test]
+fn native_packet_uniform_requires_local_received_window_and_literal_slot() {
+    use yir_core::{Edge, EdgeKind};
+    use yir_lower_llvm::native_session::emit_registered;
+    let project = Fixture::new("binding-admission");
+    let m = nuisc::pipeline::compile_project(&project.0).unwrap().yir;
+    let ir = emit_registered(&m, "frame_binding").unwrap().llvm_ir;
+    assert_eq!(ir.matches("insertvalue { i32, i32, [4 x i64] }").count(), 5);
+    assert!(
+        !ir.contains("nuis_packet_submit"),
+        "a constructor is not a draw"
+    );
+    let i = m
+        .nodes
+        .iter()
+        .position(|n| {
+            n.op.full_name() == "shader.uniform_binding"
+                && m.node_lanes
+                    .get(&n.name)
+                    .is_some_and(|l| l == "fn:frame_binding_event")
+        })
+        .unwrap();
+    let name = &m.nodes[i].name;
+    let mut bad = m.clone();
+    bad.nodes[i].op.args[0] = "31".into();
+    assert!(emit_registered(&bad, "frame_binding")
+        .unwrap_err()
+        .contains("literal slot"));
+    let mut bad = m.clone();
+    bad.edges
+        .retain(|e| !(e.to == *name && e.kind == EdgeKind::CrossDomainExchange));
+    assert!(emit_registered(&bad, "frame_binding").is_err());
+    let mut bad = m.clone();
+    bad.edges.push(Edge {
+        from: "project_profile_shader_PixelMagicImageSurface_packet_color_slot".into(),
+        to: name.clone(),
+        kind: EdgeKind::Effect,
+    });
+    assert!(emit_registered(&bad, "frame_binding")
+        .unwrap_err()
+        .contains("rejects effect"));
+    let mut tainted = m.clone();
+    let contract = "scheduler_contract_shader_lane_policy_type";
+    assert!(tainted
+        .edges
+        .iter()
+        .any(|e| e.to == *name && e.from == contract && e.kind == EdgeKind::Dep));
+    tainted.edges.push(Edge {
+        from: "project_profile_shader_PixelMagicImageSurface_packet_color_slot".into(),
+        to: contract.into(),
+        kind: EdgeKind::Effect,
+    });
+    assert!(emit_registered(&tainted, "frame_binding").is_err());
 }
 
 #[test]

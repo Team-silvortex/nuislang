@@ -7,6 +7,7 @@ use yir_core::{
 };
 use yir_exec::{ExecutionTrace, FunctionInvocation};
 
+mod draw;
 mod entry;
 mod pipe_events;
 pub use entry::{

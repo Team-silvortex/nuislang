@@ -11,6 +11,17 @@ pub fn emit_llvm(module: &YirModule) -> Option<(usize, String)> {
     (!sites.is_empty()).then(|| (sites.len(), llvm::emit(&sites)))
 }
 
+/// Strict callbacks call their statically bound submitter rather than an
+/// indirect continuation. Share the projector without linking that second ABI.
+pub fn strict_projector(module: &YirModule) -> Option<(BTreeMap<String, Site>, String)> {
+    let sites = sites(module);
+    if sites.is_empty() {
+        return None;
+    }
+    let ir = llvm::projector(&sites.values().copied().collect::<Vec<_>>());
+    Some((sites, ir))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Site {
     pub ordinal: u32,

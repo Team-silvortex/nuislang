@@ -132,6 +132,20 @@ pub(super) struct ProviderResultFrame {
 
 impl ProviderResultFrame {
     #[cfg(unix)]
+    pub(super) fn strict_draw_receipt(
+        &self,
+        width: usize,
+        height: usize,
+    ) -> Result<String, String> {
+        if self.shape != [width, height] {
+            return Err("strict draw frame dimensions disagree with the native pass".into());
+        }
+        Ok(format!(
+            "request={} rgba8={} completion={}",
+            self.request_id, self.payload_hash, self.completion_wire
+        ))
+    }
+    #[cfg(unix)]
     pub(super) fn from_ipc(
         target: &yir_core::provider_runtime_ipc::DispatchTarget,
         frame: yir_core::provider_runtime_ipc::DispatchFrame,

@@ -18,6 +18,8 @@ pub(crate) mod helper_entries;
 mod i64_prints;
 mod literal_prints;
 mod loop_work;
+mod packet_draw;
+mod packet_uniform;
 mod pipe_events;
 mod profile_reads;
 mod unit_enums;
@@ -49,6 +51,8 @@ pub struct CallbackExport {
 
 #[derive(Debug)]
 pub struct NativeSessionBridge {
+    /// At least one admitted callback needs a live, non-replay draw provider.
+    pub requires_live_draw: bool,
     /// Complete LLVM unit containing admitted roots, reachable scalar helpers and bridges.
     pub llvm_ir: String,
     pub session_id: String,
@@ -170,6 +174,7 @@ fn emit_with_policy(
         .map(|callback| callback.function.as_str())
         .collect::<Vec<_>>();
     let mut llvm_ir = crate::emit_native_scalar_module(&selected, &roots)?;
+    let requires_live_draw = packet_draw::append_sites(&selected, &mut llvm_ir)?;
     if selected
         .nodes
         .iter()
@@ -186,6 +191,7 @@ fn emit_with_policy(
         ));
     }
     Ok(NativeSessionBridge {
+        requires_live_draw,
         llvm_ir,
         session_id: id.to_owned(),
         callbacks,

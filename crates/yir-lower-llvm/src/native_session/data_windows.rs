@@ -1,17 +1,19 @@
 //! Function-local, one-element Data windows over inline value packets.
 //! Verification of the original graph precedes this check. In particular the
 //! verifier requires the correct dep/xfer edge for every semantic operand.
-use super::function::FunctionAdmission;
+use super::{function::FunctionAdmission, packet_draw, packet_uniform};
 use crate::types::{LlvmLoweringState, LlvmValueRef, StructLlvmValueRef};
 use std::collections::{BTreeMap, BTreeSet};
 use yir_core::{Edge, EdgeKind, Node, YirModule};
 
 pub(crate) fn is_site(node: &Node) -> bool {
-    node.op.module == "data"
-        && matches!(
-            node.op.instruction.as_str(),
-            "immutable_window" | "read_window" | "output_pipe" | "input_pipe"
-        )
+    packet_uniform::is_binding(node)
+        || packet_draw::is_site(node)
+        || node.op.module == "data"
+            && matches!(
+                node.op.instruction.as_str(),
+                "immutable_window" | "read_window" | "output_pipe" | "input_pipe"
+            )
 }
 
 pub(super) struct Edges<'a> {
@@ -51,6 +53,62 @@ impl<'a> Edges<'a> {
         body: &BTreeSet<&str>,
         retained: &mut BTreeSet<String>,
     ) -> Result<(), String> {
+        let binding = packet_uniform::is_binding(n);
+        let prefix = if n.op.module == "shader" {
+            "scheduler_contract_shader_"
+        } else {
+            "scheduler_contract_data_"
+        };
+        let incoming = self
+            .incoming
+            .get(n.name.as_str())
+            .into_iter()
+            .flatten()
+            .copied();
+        let is_contract = |e: &&Edge| {
+            let p = a.nodes[e.from.as_str()];
+            e.kind == EdgeKind::Dep
+                && p.op.full_name() == "cpu.text"
+                && p.op.args.len() == 1
+                && p.name.starts_with(prefix)
+                && p.name.ends_with("_type")
+                && a.module
+                    .node_lanes
+                    .get(&p.name)
+                    .is_some_and(|l| l == "contract")
+                && !self.owned.contains(p.name.as_str())
+                && !a.incoming.contains_key(p.name.as_str())
+        };
+        retained.extend(incoming.clone().filter(is_contract).map(|e| e.from.clone()));
+        let incoming = incoming.filter(|e| !is_contract(e));
+        if packet_draw::is_site(n) {
+            return packet_draw::check(
+                n,
+                a,
+                body,
+                &self.owned,
+                incoming,
+                self.outgoing
+                    .get(n.name.as_str())
+                    .into_iter()
+                    .flatten()
+                    .copied(),
+                retained,
+            );
+        }
+        if binding {
+            return packet_uniform::check(
+                n,
+                a,
+                body,
+                incoming,
+                self.outgoing
+                    .get(n.name.as_str())
+                    .into_iter()
+                    .flatten()
+                    .copied(),
+            );
+        }
         let op = n.op.instruction.as_str();
         let capture = op == "immutable_window";
         let (base, bounds): (&str, &[usize]) = match n.op.args.as_slice() {
@@ -105,7 +163,7 @@ impl<'a> Edges<'a> {
                 return Err(format!("native inline Data window `{}` requires constant {label} {expected}, got `{arg}`", n.name));
             }
         }
-        for e in self.incoming.get(n.name.as_str()).into_iter().flatten() {
+        for e in incoming {
             if body.contains(e.from.as_str()) {
                 continue;
             }
@@ -113,18 +171,7 @@ impl<'a> Edges<'a> {
             let bound = e.kind == EdgeKind::CrossDomainExchange
                 && p.name.parse::<usize>().is_err()
                 && n.op.args[1..].contains(&p.name);
-            let contract = e.kind == EdgeKind::Dep
-                && p.op.full_name() == "cpu.text"
-                && p.op.args.len() == 1
-                && p.name.starts_with("scheduler_contract_data_")
-                && p.name.ends_with("_type")
-                && a.module
-                    .node_lanes
-                    .get(&p.name)
-                    .is_some_and(|l| l == "contract")
-                && !self.owned.contains(p.name.as_str())
-                && !a.incoming.contains_key(p.name.as_str());
-            if !(bound || contract) {
+            if !bound {
                 return Err(format!(
                     "native inline Data window `{}` rejects external {} from `{}`",
                     n.name,
@@ -151,7 +198,16 @@ impl<'a> Edges<'a> {
                     consumes && matches!(dst.op.instruction.as_str(), "read_window" | "output_pipe")
                 }
                 "output_pipe" => consumes && dst.op.instruction == "input_pipe",
-                "input_pipe" => consumes && dst.op.instruction == "read_window",
+                "input_pipe" => {
+                    (consumes && dst.op.instruction == "read_window")
+                        || (e.kind == EdgeKind::CrossDomainExchange
+                            && packet_uniform::is_binding(dst)
+                            && dst.op.args.get(1) == Some(&n.name))
+                        || (e.kind == EdgeKind::CrossDomainExchange
+                            && dst.op.full_name() == "shader.draw_instanced"
+                            && dst.op.args.get(1) == Some(&n.name)
+                            && packet_draw::matching_binding(dst, &a.nodes).is_some())
+                }
                 _ => true, // read_window has produced an ordinary packet.
             };
             if !body.contains(e.to.as_str()) || (reads && !valid) {
@@ -187,10 +243,12 @@ impl<'a> Edges<'a> {
 pub(crate) struct LocalHandles {
     windows: BTreeMap<String, StructLlvmValueRef>,
     pipes: BTreeMap<String, StructLlvmValueRef>,
+    uniforms: BTreeMap<String, String>,
 }
 
 pub(crate) fn lower(
     n: &Node,
+    nodes: &BTreeMap<&str, &Node>,
     handles: &mut LocalHandles,
     state: &mut LlvmLoweringState,
 ) -> Result<bool, String> {
@@ -204,7 +262,33 @@ pub(crate) fn lower(
         return Ok(false);
     }
     let base = &n.op.args[0];
-    if n.op.instruction == "immutable_window" {
+    if packet_draw::is_site(n) {
+        if n.op.instruction == "draw_instanced" {
+            let packet = handles
+                .windows
+                .get(&n.op.args[1])
+                .ok_or("native draw has no received packet")?;
+            for field in ["color", "speed"] {
+                if !packet
+                    .fields
+                    .iter()
+                    .any(|(name, _)| name == field || name == &format!("slider_{field}"))
+                {
+                    return Err(format!("native draw packet requires field `{field}`"));
+                }
+            }
+        }
+        packet_draw::lower(n, nodes, &handles.uniforms, state)?;
+    } else if packet_uniform::is_binding(n) {
+        let (slot, source) = packet_uniform::operands(n)?;
+        let packet = handles
+            .windows
+            .get(source)
+            .ok_or("native packet binding has no received window")?;
+        let value =
+            packet_uniform::materialize(slot, packet, &mut state.body, &mut state.next_reg)?;
+        handles.uniforms.insert(n.name.clone(), value);
+    } else if n.op.instruction == "immutable_window" {
         let Some(LlvmValueRef::Struct(packet)) = state.registers.get(base) else {
             return Err(format!(
                 "native Data window packet `{base}` did not materialize"

@@ -101,15 +101,30 @@ submissions* `0,1,1,2,2`, not merely conversions. Replay independently
 computes the reference uniform and verifies dispatch arguments and pixel bytes.
 
 This is a native CPU fragment plus native GPU execution, not a fully
-LLVM-lowered frame callback or zero-copy device memory. The strict scalar
-`native-session-aot-bundle:window` still rejects the received window at
-`shader.uniform_binding`; it must not silently fall back to the reference host.
+LLVM-lowered frame callback or zero-copy device memory. In the strict scalar
+session a function-local `shader.uniform_binding` can now capture the received
+window as a by-value descriptor (slot, width, up to four original i64 words).
+Creating this descriptor neither projects to f32 nor submits a draw.
+The separate [strict packet frame](../examples/projects/domains/ns_nova_packet_draw)
+consumes that descriptor at the executed `shader.draw_instanced` site. Its
+fixed RGBA8 pass and single uniform refer to the same pipeline and the same
+received window. The CPU callback projects the words and synchronously issues
+one request to the registered live provider, without executing YIR. A skipped
+event issues none. The Metal test checks both dispatch payloads, Data event
+order and the red/blue channels of every returned pixel. No provider or replay
+in place of a live provider is an error, even before open.
+
+This is an effect-only draw: its returned frame cannot yet be consumed by a
+strict callback. The full image showcase still needs a second storage binding
+and frame/completion consumers; it remains rejected, without fallback.
 Reproduce with:
 
 ```sh
 cargo test -p nuis --test headless_image_loop --locked -j1  # macOS render provider
+cargo test -p nuis --test strict_packet_draw --locked -j1  # native callback + Metal
 cargo test -p yir-domain-shader --lib packet_projection --locked -j1  # no GPU required
 cargo test -p yir-runtime-host --lib native_packet_submit --locked -j1
+cargo test -p nuisc --test ns_nova_application_session native_received_packet_binding --locked -j1
 cargo test -p nuisc --test ns_nova_application_session --locked -j1 native_outcome
 cargo test -p nuisc --test ns_nova_application_session --locked -j1 native_profile_reads
 cargo run -p nuisc --bin nuisc --locked -j1 -- compile examples/projects/domains/ns_nova_image_showcase target/ns-nova-native-window-probe --packaging-mode native-session-aot-bundle:window
