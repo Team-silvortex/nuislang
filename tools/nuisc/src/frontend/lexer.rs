@@ -133,21 +133,42 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
 
 const STAGE_NEUTRAL_TOKEN_STREAM_PROTOCOL: &str = "nuis-token-stream-v1";
 
+#[cfg(nuis_token_hex_native)]
+#[path = "native_token_records.rs"]
+mod native_token_records;
+
 pub(super) fn render_stage_neutral_token_stream(input: &str) -> Result<String, String> {
-    let tokens = tokenize(input)?;
+    render_selected_tokens(tokenize(input)?)
+}
+
+#[cfg(nuis_token_hex_native)]
+use native_token_records::render as render_selected_tokens;
+
+#[cfg(not(nuis_token_hex_native))]
+fn render_selected_tokens(tokens: Vec<Token>) -> Result<String, String> {
+    Ok(render_reference_tokens(tokens))
+}
+
+fn render_reference_tokens(tokens: Vec<Token>) -> String {
     let mut out = format!("{STAGE_NEUTRAL_TOKEN_STREAM_PROTOCOL}\n");
+    let hex_token = |out: &mut String, kind: &str, bytes: &[u8]| {
+        out.push_str(kind);
+        out.push('\t');
+        push_reference_hex(out, bytes);
+        out.push('\n');
+    };
     for token in tokens {
         match token {
-            Token::Word(value) => push_hex_token(&mut out, "word", value.as_bytes()),
+            Token::Word(value) => hex_token(&mut out, "word", value.as_bytes()),
             Token::Integer(value) => out.push_str(&format!("integer\t{value}\n")),
-            Token::Float(value) => push_hex_token(&mut out, "float", value.as_bytes()),
+            Token::Float(value) => hex_token(&mut out, "float", value.as_bytes()),
             Token::Symbol(value) => out.push_str(&format!("symbol\t{}\n", value as u32)),
             Token::Arrow => out.push_str("arrow\n"),
-            Token::String(value) => push_hex_token(&mut out, "string", value.as_bytes()),
-            Token::DocComment(value) => push_hex_token(&mut out, "doc-comment", value.as_bytes()),
+            Token::String(value) => hex_token(&mut out, "string", value.as_bytes()),
+            Token::DocComment(value) => hex_token(&mut out, "doc-comment", value.as_bytes()),
         }
     }
-    Ok(out)
+    out
 }
 
 pub(super) fn verify_stage_neutral_token_stream(input: &str, rendered: &str) -> Result<(), String> {
@@ -156,7 +177,7 @@ pub(super) fn verify_stage_neutral_token_stream(input: &str, rendered: &str) -> 
     if decoded != expected {
         return Err("stage-neutral token stream does not match source tokenization".to_owned());
     }
-    if render_stage_neutral_token_stream(input)? != rendered {
+    if render_reference_tokens(expected) != rendered {
         return Err("stage-neutral token stream is not canonically rendered".to_owned());
     }
     Ok(())
@@ -206,13 +227,75 @@ fn parse_stage_neutral_token_stream(source: &str) -> Result<Vec<Token>, String> 
     Ok(tokens)
 }
 
-fn push_hex_token(out: &mut String, kind: &str, bytes: &[u8]) {
-    out.push_str(kind);
-    out.push('\t');
+fn push_reference_hex(out: &mut String, bytes: &[u8]) {
     for byte in bytes {
         out.push_str(&format!("{byte:02x}"));
     }
-    out.push('\n');
+}
+
+#[cfg(test)]
+mod token_hex_component_tests {
+    use super::*;
+
+    #[test]
+    fn complete_records_match_stage0() {
+        let mut tokens = vec![
+            Token::Arrow,
+            Token::String(String::new()),
+            Token::DocComment(String::new()),
+            Token::String("\0\t\r\n\u{1f3a8}".repeat(512)),
+            Token::Float("00.0100".into()),
+            Token::Symbol('\u{10ffff}'),
+            Token::Word("tool".into()),
+            Token::Integer(i64::MIN),
+            Token::Integer(i64::MAX),
+        ];
+        for exponent in 0..=18 {
+            let power = 10_i64.pow(exponent);
+            for delta in -1..=1 {
+                tokens.push(Token::Integer(power + delta));
+                tokens.push(Token::Integer(-power + delta));
+            }
+        }
+        let expected = render_reference_tokens(tokens.clone());
+        let actual = render_selected_tokens(tokens.clone()).unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(parse_stage_neutral_token_stream(&actual).unwrap(), tokens);
+    }
+
+    #[test]
+    fn mixed_token_payloads_are_independently_verified() {
+        let src = "/// \u{753b}\u{5e03}\nfn x() -> i64 { \"\u{1f3a8}\"; 1.25; return 0; }";
+        let tokens = render_stage_neutral_token_stream(src).unwrap();
+        for record in [
+            "word\t666e",
+            "doc-comment\te794bbe5b883",
+            "string\tf09f8ea8",
+            "float\t312e3235",
+        ] {
+            assert!(tokens.contains(record), "{tokens}");
+        }
+        verify_stage_neutral_token_stream(src, &tokens).unwrap();
+        assert!(verify_stage_neutral_token_stream(src, &tokens.replace("f09f", "F09F")).is_err());
+    }
+
+    #[test]
+    fn reader_rejects_noncanonical_numeric_records_even_if_values_match() {
+        let source = "0 + 1";
+        let canonical = render_stage_neutral_token_stream(source).unwrap();
+        for (from, to) in [
+            ("integer\t0", "integer\t-0"),
+            ("integer\t1", "integer\t01"),
+            ("symbol\t43", "symbol\t043"),
+        ] {
+            let changed = canonical.replace(from, to);
+            assert_eq!(
+                parse_stage_neutral_token_stream(&changed).unwrap(),
+                tokenize(source).unwrap()
+            );
+            assert!(verify_stage_neutral_token_stream(source, &changed).is_err());
+        }
+    }
 }
 
 fn decode_hex_utf8(value: &str, kind: &str) -> Result<String, String> {

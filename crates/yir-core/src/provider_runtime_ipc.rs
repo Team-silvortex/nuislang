@@ -16,6 +16,26 @@ pub use drain::{SessionDrain, SESSION_DRAIN_CONTRACT};
 mod outcome;
 pub use outcome::ProviderRuntimeSessionOutcome;
 
+#[derive(Debug)]
+pub enum WireError {
+    Transport(String),
+    Protocol(String),
+}
+
+impl From<String> for WireError {
+    fn from(detail: String) -> Self {
+        Self::Protocol(detail)
+    }
+}
+
+impl WireError {
+    fn detail(self) -> String {
+        match self {
+            Self::Transport(s) | Self::Protocol(s) => s,
+        }
+    }
+}
+
 pub const CONTRACT: &str = "nuis-yir-provider-runtime-ipc-v4";
 pub const SOCKET_ENV: &str = "NUIS_YIR_PROVIDER_DISPATCH_SOCKET";
 pub const MAX_DISPATCHES: usize = 256;
@@ -98,6 +118,10 @@ pub enum Message {
 
 impl Message {
     pub fn write_to(&self, writer: &mut impl Write) -> Result<(), String> {
+        self.write_typed(writer).map_err(WireError::detail)
+    }
+
+    pub fn write_typed(&self, writer: &mut impl Write) -> Result<(), WireError> {
         let mut fields = vec![CONTRACT.to_owned()];
         let mut payload: &[u8] = &[];
         let mut uploads = Vec::new();
@@ -121,7 +145,8 @@ impl Message {
                 }
             }
             Self::Frame(frame) => {
-                validate_frame(frame)?;
+                validate_frame_descriptor(frame)?;
+                crate::ProviderPhysicalCompletion::parse(&frame.completion_wire)?;
                 fields.extend([
                     "frame".to_owned(),
                     frame.sequence.to_string(),
@@ -162,33 +187,48 @@ impl Message {
             }
         }
         if !valid_fields(&fields) {
-            return Err("runtime IPC field is invalid".to_owned());
+            return Err("runtime IPC field is invalid".to_owned().into());
         }
         let header = fields.join("\n");
         if header.len() > MAX_HEADER_BYTES {
-            return Err("runtime IPC header exceeds limit".to_owned());
+            return Err("runtime IPC header exceeds limit".to_owned().into());
         }
         writer
             .write_all(&(header.len() as u32).to_le_bytes())
             .and_then(|_| writer.write_all(header.as_bytes()))
             .and_then(|_| writer.write_all(payload))
-            .map_err(|error| format!("runtime IPC write failed: {error}"))?;
+            .map_err(|error| WireError::Transport(format!("runtime IPC write failed: {error}")))?;
         for bytes in uploads {
-            writer
-                .write_all(bytes)
-                .map_err(|error| format!("runtime upload write failed: {error}"))?;
+            writer.write_all(bytes).map_err(|error| {
+                WireError::Transport(format!("runtime upload write failed: {error}"))
+            })?;
         }
         writer
             .flush()
-            .map_err(|error| format!("runtime IPC flush failed: {error}"))
+            .map_err(|error| WireError::Transport(format!("runtime IPC flush failed: {error}")))
     }
 
     pub fn read_from(reader: &mut impl Read) -> Result<Self, String> {
+        Self::read_typed(reader).map_err(WireError::detail)
+    }
+
+    pub fn read_typed(reader: &mut impl Read) -> Result<Self, WireError> {
+        let msg = Self::read_envelope_typed(reader)?;
+        if let Self::Frame(frame) = &msg {
+            crate::ProviderPhysicalCompletion::parse(&frame.completion_wire)?;
+        }
+        Ok(msg)
+    }
+
+    /// Decode the complete envelope and verify payload integrity. A dispatch
+    /// consumer must still match the reply to its request and admit its fence;
+    /// use `read_typed` when malformed physical evidence is a protocol error.
+    pub fn read_envelope_typed(reader: &mut impl Read) -> Result<Self, WireError> {
         let mut size = [0u8; 4];
         read_exact(reader, &mut size)?;
         let size = u32::from_le_bytes(size) as usize;
         if size == 0 || size > MAX_HEADER_BYTES {
-            return Err("runtime IPC header size is invalid".to_owned());
+            return Err("runtime IPC header size is invalid".to_owned().into());
         }
         let mut header = vec![0; size];
         read_exact(reader, &mut header)?;
@@ -196,7 +236,9 @@ impl Message {
             .map_err(|_| "runtime IPC header is not UTF-8".to_owned())?;
         let fields = header.split('\n').collect::<Vec<_>>();
         if !valid_fields(&fields) || fields[0] != CONTRACT {
-            return Err("runtime IPC contract or fields are invalid".to_owned());
+            return Err("runtime IPC contract or fields are invalid"
+                .to_owned()
+                .into());
         }
         match fields.get(1).copied() {
             Some("hello") if fields.len() == 7 => {
@@ -207,7 +249,9 @@ impl Message {
                 let target = DispatchTarget::parse(&fields[3..8])?;
                 let mut arguments = DispatchArguments::parse(fields[8])?;
                 if sequence >= MAX_DISPATCHES {
-                    return Err("runtime IPC dispatch sequence exceeds budget".to_owned());
+                    return Err("runtime IPC dispatch sequence exceeds budget"
+                        .to_owned()
+                        .into());
                 }
                 for upload in arguments.uploads.values_mut() {
                     upload.read_payload(reader)?;
@@ -232,12 +276,12 @@ impl Message {
             Some("frame") if fields.len() == 13 => {
                 let length = number(fields[9])?;
                 if length == 0 || length > MAX_PAYLOAD_BYTES {
-                    return Err("runtime IPC payload size is invalid".to_owned());
+                    return Err("runtime IPC payload size is invalid".to_owned().into());
                 }
                 let mut payload = vec![0; length];
                 read_exact(reader, &mut payload)?;
                 if hash_bytes(&payload) != fields[10] {
-                    return Err("runtime IPC payload identity mismatch".to_owned());
+                    return Err("runtime IPC payload identity mismatch".to_owned().into());
                 }
                 let frame = DispatchFrame {
                     sequence: number(fields[2])?,
@@ -251,15 +295,15 @@ impl Message {
                     payload,
                     completion_wire: fields[11].to_owned(),
                 };
-                validate_frame(&frame)?;
+                validate_frame_descriptor(&frame)?;
                 Ok(Self::Frame(frame))
             }
-            _ => Err("runtime IPC message shape is invalid".to_owned()),
+            _ => Err("runtime IPC message shape is invalid".to_owned().into()),
         }
     }
 }
 
-fn validate_frame(frame: &DispatchFrame) -> Result<(), String> {
+fn validate_frame_descriptor(frame: &DispatchFrame) -> Result<(), String> {
     if frame.sequence >= MAX_DISPATCHES
         || frame.shape.is_empty()
         || frame.shape.len() > 8
@@ -270,7 +314,6 @@ fn validate_frame(frame: &DispatchFrame) -> Result<(), String> {
     {
         return Err("runtime IPC result descriptor is invalid".to_owned());
     }
-    crate::ProviderPhysicalCompletion::parse(&frame.completion_wire)?;
     Ok(())
 }
 
@@ -304,10 +347,10 @@ fn number(value: &str) -> Result<usize, String> {
         .ok_or_else(|| "runtime IPC integer is invalid".to_owned())
 }
 
-fn read_exact(reader: &mut impl Read, bytes: &mut [u8]) -> Result<(), String> {
+fn read_exact(reader: &mut impl Read, bytes: &mut [u8]) -> Result<(), WireError> {
     reader
         .read_exact(bytes)
-        .map_err(|error| format!("runtime IPC read failed: {error}"))
+        .map_err(|error| WireError::Transport(format!("runtime IPC read failed: {error}")))
 }
 
 pub fn hash_bytes(bytes: &[u8]) -> String {

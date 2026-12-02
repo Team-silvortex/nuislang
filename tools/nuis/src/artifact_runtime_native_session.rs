@@ -8,7 +8,7 @@ use std::{
 pub(crate) fn handle_run_artifact_with_native_session(
     input: PathBuf,
     arguments: Vec<String>,
-) -> Result<(), String> {
+) -> Result<std::process::ExitCode, String> {
     let doctor = super::probe_artifact_doctor(&input);
     let manifest = doctor.manifest_path.as_deref().ok_or(
         "native session launch requires a verified build manifest; unpack standalone artifacts first",
@@ -70,22 +70,30 @@ pub(crate) fn handle_run_artifact_with_native_session(
     };
     let mut command = Command::new(&binary);
     command.args(arguments);
-    let status = if live_draw {
+    if live_draw {
+        use crate::artifact_runtime_provider_results::NativeDrawRun;
         let prepared =
             crate::artifact_runtime_provider_results::prepare_runtime_provider_results(output)?
                 .ok_or("strict draw requires a registered live provider; no fallback")?;
-        let (status, count) = prepared.run_command(&mut command)?;
-        println!("  native_draw_provider_invocations: {count}");
-        status
-    } else {
-        command
-            .status()
-            .map_err(|error| format!("failed to launch native session binary: {error}"))?
-    };
+        return Ok(match prepared.run_native_draw(&mut command)? {
+            NativeDrawRun::Completed(count) => {
+                println!("  native_draw_provider_invocations: {count}");
+                std::process::ExitCode::SUCCESS
+            }
+            NativeDrawRun::Terminal(failure) => failure.exit_code().into(),
+        });
+    }
+    let status = command
+        .status()
+        .map_err(|error| format!("failed to launch native session binary: {error}"))?;
+    let host_input = yir_core::native_scalar_session::NativeSessionTerminal::HostInputInterrupted;
+    if scalar.is_some() && status.code() == Some(i32::from(host_input.exit_code())) {
+        return Ok(host_input.exit_code().into());
+    }
     if !status.success() {
         return Err(format!(
             "native session process failed: {status}; no fallback was attempted"
         ));
     }
-    Ok(())
+    Ok(std::process::ExitCode::SUCCESS)
 }

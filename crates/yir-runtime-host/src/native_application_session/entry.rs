@@ -3,6 +3,8 @@ use crate::ApplicationSession;
 use std::{ffi::CStr, os::raw::c_char};
 use yir_core::native_scalar_session::MAX_BINDING_SOURCE_BYTES;
 
+#[path = "event_stream.rs"]
+mod event_stream;
 #[path = "input.rs"]
 mod input;
 
@@ -52,13 +54,13 @@ unsafe fn run(
     argc: i32,
     argv: *const *const c_char,
     draw: bool,
-) -> Result<(), String> {
+) -> Result<(), super::failure::RunFailure> {
     if descriptor.is_null() || argv.is_null() || !(1..=input::MAX_ARGC as i32).contains(&argc) {
-        return Err("invalid native application entry arguments".to_owned());
+        return Err("invalid native application entry arguments".into());
     }
     let descriptor = unsafe { &*descriptor };
     if descriptor.version != 1 {
-        return Err("unsupported native application descriptor version".to_owned());
+        return Err("unsupported native application descriptor version".into());
     }
     let expected = unsafe { utf8(source, length, MAX_BINDING_SOURCE_BYTES)? };
     let compiled = unsafe {
@@ -75,7 +77,7 @@ unsafe fn run(
     let module = yir_syntax::parse_explicit_module(expected)?;
     let compiled_module = yir_syntax::parse_explicit_module(compiled)?;
     if module != compiled_module {
-        return Err("native application session artifact identity mismatch".to_owned());
+        return Err("native application session artifact identity mismatch".into());
     }
     let callbacks = [
         descriptor.open.ok_or("native open export is missing")?,
@@ -96,7 +98,7 @@ unsafe fn run(
                 .map_err(|_| "native application script argument is not UTF-8")
         })
         .collect::<Result<Vec<_>, _>>()?;
-    // Admit the entire script before open, including every later event and close.
+    // Scripted inputs are admitted in full; streamed commands bind to the same layout.
     let script = input::parse(
         &arguments,
         id,
@@ -106,16 +108,29 @@ unsafe fn run(
     super::draw::with_live(draw, expected, &module, || {
         let (mut session, opened) =
             ApplicationSession::open_native_registered(&module, id, binding, script.open)?;
+        let (events, close) = match script.input {
+            input::EventInput::Script { events, close } => (events, close),
+            input::EventInput::Stdin { event, close } => {
+                return event_stream::drive(
+                    &mut session,
+                    &opened,
+                    &event,
+                    &close,
+                    std::io::stdin().lock(),
+                    std::io::stdout().lock(),
+                )
+            }
+        };
         report_pipe_events(&opened);
         eprintln!("nuis: native_session_state=open:{}", session.state());
-        for event in script.events {
+        for event in events {
             let Ok(delivery) = session.event(event) else {
                 break;
             };
             report_pipe_events(&delivery);
             eprintln!("nuis: native_session_state=event:{}", session.state());
         }
-        if let Ok(closed) = session.close(script.close) {
+        if let Ok(closed) = session.close(close) {
             if let Some(trace) = closed {
                 report_pipe_events(&trace);
             }
@@ -197,8 +212,8 @@ unsafe fn entry(
     {
         Ok(Ok(())) => 0,
         Ok(Err(error)) => {
-            eprintln!("nuis native application: {error}");
-            1
+            eprintln!("nuis native application: {}", error.detail);
+            error.terminal.map_or(1, |t| t.exit_code().into())
         }
         Err(_) => 1,
     }

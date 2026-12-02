@@ -279,7 +279,7 @@ pub(super) fn append_sites(module: &YirModule, ir: &mut String) -> Result<bool, 
         ir.push_str(super::packet_storage::HELPERS);
     }
     ir.push_str(
-        "\ndeclare i32 @nuis_native_packet_draw_v2(ptr, i64, i32, ptr, i64, i64, i64, i64, ptr)\n",
+        "\ndeclare i32 @nuis_native_packet_draw_v2(ptr, i64, i32, ptr, i64, i64, i64, i64, ptr)\ndeclare void @nuis_native_draw_terminate_v1(i32) noreturn\n",
     );
     Ok(true)
 }
@@ -342,6 +342,7 @@ pub(super) fn lower(
     let (slot, width, words, buf, out, id, status, ok) =
         (reg(), reg(), reg(), reg(), reg(), reg(), reg(), reg());
     let dispatch = fresh_block(&mut s.next_block, "draw.submit");
+    let terminal = fresh_block(&mut s.next_block, "draw.terminal");
     let fail = fresh_block(&mut s.next_block, "draw.fail");
     let done = fresh_block(&mut s.next_block, "draw.done");
     let (slots, sent, success, receipt) = (reg(), reg(), reg(), reg());
@@ -370,7 +371,8 @@ pub(super) fn lower(
         format!("  br i1 {ok}, label %{dispatch}, label %{fail}"),format!("{dispatch}:"),
         format!("  {slots} = alloca [3 x i64], align 8"),
         format!("  {sent} = call i32 {call}"),
-        format!("  {success} = icmp eq i32 {sent}, 0"), format!("  br i1 {success}, label %{done}, label %{fail}"),
+        format!("  {success} = icmp eq i32 {sent}, 0"), format!("  br i1 {success}, label %{done}, label %{terminal}"),
+        format!("{terminal}:"),format!("  call void @nuis_native_draw_terminate_v1(i32 {sent})"), "  unreachable".into(),
         format!("{fail}:"),"  call void @llvm.trap()".into(),"  unreachable".into(),format!("{done}:"),
         format!("  {receipt} = load [3 x i64], ptr {slots}, align 8")
     ]);

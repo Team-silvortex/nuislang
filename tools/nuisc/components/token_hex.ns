@@ -1,0 +1,75 @@
+/// Streaming writer for the seven canonical token record kinds.
+mod cpu Main {
+  fn hex_payload_chunk(byte: i64) -> i64 {
+    let high: i64 = byte / 16;
+    let low: i64 = byte % 16;
+    let first: i64 = if high < 10 { 48 + high } else { 87 + high };
+    let second: i64 = if low < 10 { 48 + low } else { 87 + low };
+    return first + second * 256;
+  }
+
+  // Up to four ASCII bytes, in output order. Unused high bytes are zero.
+  fn pack4(a: i64, b: i64, c: i64, d: i64) -> i64 {
+    return a + 256 * (b + 256 * (c + 256 * d));
+  }
+
+  // Kind IDs are shared with StdCompilerTokenEmit. Arrow has no TAB.
+  fn record_prefix(kind: i64, slot: i64) -> i64 {
+    if slot == 0 {
+      if kind == 1 { return pack4(119, 111, 114, 100); } // word
+      if kind == 2 { return pack4(105, 110, 116, 101); } // inte
+      if kind == 3 { return pack4(102, 108, 111, 97); }  // floa
+      if kind == 4 { return pack4(115, 121, 109, 98); }  // symb
+      if kind == 5 { return pack4(97, 114, 114, 111); }  // arro
+      if kind == 6 { return pack4(115, 116, 114, 105); } // stri
+      return pack4(100, 111, 99, 45);                    // doc-
+    }
+    if slot == 1 {
+      if kind == 1 { return 9; }
+      if kind == 2 { return pack4(103, 101, 114, 9); }
+      if kind == 3 { return pack4(116, 9, 0, 0); }
+      if kind == 4 { return pack4(111, 108, 9, 0); }
+      if kind == 5 { return 119; }
+      if kind == 6 { return pack4(110, 103, 9, 0); }
+      return pack4(99, 111, 109, 109);
+    }
+    if kind == 7 { return pack4(101, 110, 116, 9); }
+    return 0;
+  }
+
+  fn decimal_group(value: i64, scale: i64) -> i64 {
+    let quotient: i64 = value / scale;
+    if quotient == 0 && scale != 1 { return 0; }
+    // Only negate the remainder, never the full signed integer.
+    let tail: i64 = quotient % 10000;
+    let n: i64 = if tail < 0 { -tail } else { tail };
+    let d: i64 = 48 + n % 10;
+    let c: i64 = 48 + n / 10 % 10;
+    let b: i64 = 48 + n / 100 % 10;
+    let a: i64 = 48 + n / 1000;
+    if quotient <= -1000 || quotient >= 1000 { return pack4(a, b, c, d); }
+    if n >= 100 { return pack4(b, c, d, 0); }
+    if n >= 10 { return pack4(c, d, 0, 0); }
+    return d;
+  }
+
+  // Bit 32 consumes the offered byte. Bit 33 finishes the record.
+  @export(name = "nuis_token_record_chunk_v1")
+  fn token_record_chunk_v1(kind: i64, slot: i64, scalar: i64, byte: i64) -> i64 {
+    if slot < 3 { return record_prefix(kind, slot); }
+    if kind == 2 || kind == 4 {
+      if slot == 3 { return if scalar < 0 { 45 } else { 0 }; }
+      if slot == 4 { return decimal_group(scalar, 10000000000000000); }
+      if slot == 5 { return decimal_group(scalar, 1000000000000); }
+      if slot == 6 { return decimal_group(scalar, 100000000); }
+      if slot == 7 { return decimal_group(scalar, 10000); }
+      if slot == 8 { return decimal_group(scalar, 1); }
+    }
+    if kind != 5 && byte >= 0 { return 4294967296 + hex_payload_chunk(byte); }
+    return 8589934592 + 10;
+  }
+
+  fn main() -> i64 {
+    return token_record_chunk_v1(1, 0, 0, -1);
+  }
+}

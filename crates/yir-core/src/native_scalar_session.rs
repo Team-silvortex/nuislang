@@ -3,6 +3,8 @@
 
 mod frame_downlink;
 pub use frame_downlink::{FrameDownlink, FramePresentation};
+mod terminal;
+pub use terminal::{NativeProviderTerminal, NativeSessionTerminal};
 
 use crate::{
     ApplicationSessionSignature, OwnedStructFieldLayout, OwnedStructLayout,

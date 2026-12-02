@@ -1,4 +1,6 @@
 //! Live-only synchronous draw capability, scoped to a statically bound session.
+#[cfg(unix)]
+use crate::application_failure::ProviderFailure;
 use yir_core::YirModule;
 #[cfg(unix)]
 use {crate::provider_runtime_ipc::ProviderRuntimeClient, std::cell::RefCell, yir_core::Node};
@@ -17,8 +19,8 @@ pub(super) fn with_live<T>(
     required: bool,
     source: &str,
     module: &YirModule,
-    run: impl FnOnce() -> Result<T, String>,
-) -> Result<T, String> {
+    run: impl FnOnce() -> Result<T, super::failure::RunFailure>,
+) -> Result<T, super::failure::RunFailure> {
     if !required {
         return run();
     }
@@ -34,8 +36,7 @@ pub(super) fn with_live<T>(
         }
         let path = std::env::var_os(crate::PROVIDER_DISPATCH_SOCKET_ENV)
             .ok_or("strict draw requires a live provider; no reference fallback")?;
-        let client =
-            crate::provider_runtime_ipc::connect_provider_runtime(source, module, path.as_ref())?;
+        let client = crate::provider_runtime_ipc::connect_typed(source, module, path.as_ref())?;
         let node = module
             .nodes
             .iter()
@@ -60,7 +61,7 @@ pub(super) fn with_live<T>(
             downlink,
         }));
         let result = run()?;
-        ACTIVE.with_borrow_mut(|a| a.as_mut().unwrap().client.finish().map_err(|e| e.detail))?;
+        ACTIVE.with_borrow_mut(|a| a.as_mut().unwrap().client.finish())?;
         Ok(result)
     }
 }
@@ -147,7 +148,7 @@ unsafe fn submit(
     }
     #[cfg(unix)]
     {
-        let attempt = std::panic::catch_unwind(|| -> Result<(), String> {
+        let attempt = std::panic::catch_unwind(|| -> Result<(), ProviderFailure> {
             if site.is_null()
                 || words.is_null()
                 || receipt_out.is_null()
@@ -195,8 +196,7 @@ unsafe fn submit(
                 }
                 let (message, fence, frame) = live
                     .client
-                    .take(&live.target, &args)
-                    .map_err(|e| e.detail)?
+                    .take(&live.target, &args)?
                     .strict_draw_receipt(w as usize, h as usize)?;
                 let receipt = live.completion.complete(&live.target, fence)?;
                 if let Some(route) = &live.downlink {
@@ -215,11 +215,21 @@ unsafe fn submit(
         match attempt {
             Ok(Ok(())) => 0,
             Ok(Err(e)) => {
-                eprintln!("nuis: strict draw rejected: {e}");
-                1
+                eprintln!("nuis: strict draw failed: {e}");
+                e.exit_code()
             }
             Err(_) => 1,
         }
+    }
+}
+
+/// A submitted native draw cannot resume a partially executed callback. Only
+/// its dedicated process terminator interprets these statuses, never the caller's state.
+#[no_mangle]
+pub extern "C" fn nuis_native_draw_terminate_v1(status: i32) -> ! {
+    match yir_core::native_scalar_session::NativeProviderTerminal::from_exit_code(status) {
+        Some(failure) => std::process::exit(failure.exit_code().into()),
+        None => std::process::abort(),
     }
 }
 

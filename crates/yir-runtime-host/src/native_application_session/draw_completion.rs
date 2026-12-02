@@ -1,5 +1,6 @@
 //! A session's YIR completion ledger, not a graph executor. Pass preparation
 //! advances logical order; only a checked physical fence can complete a draw.
+use crate::application_failure::ProviderFailure;
 use std::collections::BTreeMap;
 use yir_core::{
     issue_provider_completion_receipt, ExecutionState, Node, ProviderCompletionReceipt,
@@ -40,17 +41,23 @@ impl DrawCompletion {
         &mut self,
         draw: &Node,
         fence: ProviderPhysicalCompletion,
-    ) -> Result<ProviderCompletionReceipt, String> {
+    ) -> Result<ProviderCompletionReceipt, ProviderFailure> {
         let reg = ShaderMod
             .provider_completion_registration(draw)
             .ok_or("missing shader draw clock")?;
         self.ledger.begin_registered_provider_completion(draw)?;
         self.ledger
             .stage_provider_physical_completion(draw, fence)?;
-        let witness = self.ledger.finish_registered_provider_completion(
-            ProviderCompletionRegistration::physical_fence_required(reg.family, reg.clock_domain),
-            draw,
-        )?;
+        let witness = self
+            .ledger
+            .finish_registered_provider_completion(
+                ProviderCompletionRegistration::physical_fence_required(
+                    reg.family,
+                    reg.clock_domain,
+                ),
+                draw,
+            )
+            .map_err(ProviderFailure::invalid_completion)?;
         Ok(issue_provider_completion_receipt(
             reg.family,
             &draw.resource,

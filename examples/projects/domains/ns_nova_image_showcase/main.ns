@@ -47,6 +47,15 @@ mod cpu Main {
   ) -> NovaAppState {
     let frame: NovaFrameTransaction =
       NovaAppRuntime.begin_frame(state, state.timeline_tick + 1);
+    let pixels: ref Buffer = alloc_buffer(768, 0);
+    let filled: bool = PixelMagicPixels.fill_checkerboard(pixels, 32, 24, 4, frame_index / 2);
+    // Mark only the first same-color run in green; the GPU will invert it to magenta.
+    let marker: PixelRunStats = PixelMagicPixels.recolor_run(pixels, 0, 32, pixels[0], 4278255360);
+    let snapshot: Bytes = copy_bytes(pixels);
+    pixels[0] = 0;
+    free(pixels);
+    if filled == false { return state; }
+    if marker.end != 4 || marker.written != 4 || marker.checksum != 17113021440 { return state; }
     let packet: PixelMagicImageSurfacePacket =
       lower_showcase_packet(4101 + frame_index, 160, 120, frame_index);
 
@@ -58,15 +67,6 @@ mod cpu Main {
       shader_profile_vertex_count("PixelMagicImageSurface") - 1 - frame_index % 2;
     let instance_count: i64 =
       shader_profile_instance_count("PixelMagicImageSurface") + frame_index;
-    let pixels: ref Buffer = alloc_buffer(768, 0);
-    let filled: bool = PixelMagicPixels.fill_checkerboard(pixels, 32, 24, 4, frame_index / 2);
-    // Mark only the first same-color run in green; the GPU will invert it to magenta.
-    let marker: PixelRunStats = PixelMagicPixels.recolor_run(pixels, 0, 32, pixels[0], 4278255360);
-    let snapshot: Bytes = copy_bytes(pixels);
-    pixels[0] = 0;
-    free(pixels);
-    if filled == false { return state; }
-    if marker.end != 4 || marker.written != 4 || marker.checksum != 17113021440 { return state; }
     let storage: Binding = shader_storage_binding(3, snapshot);
     let packet_uniform: Binding = shader_uniform_binding(2, gpu_packet);
     let pipeline: Pipeline = shader_profile_pipeline("PixelMagicImageSurface");

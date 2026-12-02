@@ -40,7 +40,6 @@ fn literal(nodes: &Nodes<'_>, name: &str) -> Option<usize> {
 pub(super) fn region(
     a: &FunctionAdmission<'_>,
     f: &YirFunction,
-    callback: bool,
     body: &BTreeSet<&str>,
 ) -> Result<bool, String> {
     let members = || f.body_nodes.iter().map(|id| a.nodes[id.as_str()]);
@@ -48,11 +47,13 @@ pub(super) fn region(
         return Ok(false);
     }
     let error = "strict storage requires one bounded local snapshot held through one draw";
-    if !callback {
-        return Err(format!(
-            "strict storage must stay in its registered callback, not helper `{}`",
-            f.name
-        ));
+    // This activation owns both stack slots. It must not also carry another
+    // resource across its call boundary; checked synchronous reborrows stay local.
+    if f.parameters
+        .iter()
+        .any(|p| p.ownership != yir_core::YirValueOwnership::Value)
+    {
+        return Err("strict storage requires value-only function parameters".into());
     }
     let one = |op: &str| {
         let mut it = members().filter(|n| n.op.full_name() == op);

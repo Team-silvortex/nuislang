@@ -25,7 +25,23 @@ pub(crate) struct PreparedRuntimeProviderResults {
     output_dir: PathBuf,
 }
 
+pub(crate) enum NativeDrawRun {
+    Completed(usize),
+    Terminal(yir_core::native_scalar_session::NativeSessionTerminal),
+}
+
 impl PreparedRuntimeProviderResults {
+    pub(crate) fn run_native_draw(&self, command: &mut Command) -> Result<NativeDrawRun, String> {
+        #[cfg(unix)]
+        {
+            ipc::run_native_draw(&self.output_dir, command)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = command;
+            Err("no native draw transport on this host".into())
+        }
+    }
     pub(crate) fn run_command_with_policy(
         &self,
         command: &mut Command,

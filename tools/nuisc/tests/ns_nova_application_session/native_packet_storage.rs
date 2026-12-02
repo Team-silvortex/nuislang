@@ -130,7 +130,7 @@ fn mixed_packet_set_requires_an_ordered_bounded_snapshot() {
     let mut unordered = graph.clone();
     unordered
         .edges
-        .retain(|e| !(e.from == input && e.to == present.name && e.kind == EdgeKind::Effect));
+        .retain(|e| !(e.from == input && e.kind == EdgeKind::Effect));
     assert!(emit_registered(&unordered, "frame").is_err());
     let mut direct = graph.clone();
     let value = graph.nodes[index("shader.value")].name.clone();

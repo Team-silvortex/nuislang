@@ -55,10 +55,52 @@ pub(super) fn run_command_with_policy(
 }
 
 fn run_supervised_command(
-    mut server: RuntimeProviderServer,
+    server: RuntimeProviderServer,
     command: &mut Command,
     timeout: Option<Duration>,
 ) -> Result<(ExitStatus, ProviderLaunchOutcome), String> {
+    let (status, provider) = collect_supervised_command(server, command, timeout)?;
+    Ok((status, provider?))
+}
+
+pub(super) fn run_native_draw(
+    output_dir: &Path,
+    command: &mut Command,
+) -> Result<super::NativeDrawRun, String> {
+    let (status, provider) =
+        collect_supervised_command(RuntimeProviderServer::start(output_dir)?, command, None)?;
+    native_draw_result(status, provider)
+}
+
+fn native_draw_result(
+    status: ExitStatus,
+    provider: Result<ProviderLaunchOutcome, String>,
+) -> Result<super::NativeDrawRun, String> {
+    if let Some(failure) = status
+        .code()
+        .and_then(yir_core::native_scalar_session::NativeSessionTerminal::from_exit_code)
+    {
+        if let Err(detail) = provider {
+            eprintln!("native draw provider: {detail}");
+        }
+        return Ok(super::NativeDrawRun::Terminal(failure));
+    }
+    let count = provider?.into_finished_count()?;
+    if !status.success() {
+        return Err(format!(
+            "native session process failed: {status}; no fallback was attempted"
+        ));
+    }
+    Ok(super::NativeDrawRun::Completed(count))
+}
+
+// Always finish the server. Strict callers need the child's failure identity
+// even when the server also reports failure; neither can authorize success alone.
+fn collect_supervised_command(
+    mut server: RuntimeProviderServer,
+    command: &mut Command,
+    timeout: Option<Duration>,
+) -> Result<(ExitStatus, Result<ProviderLaunchOutcome, String>), String> {
     command
         .env_remove(yir_runtime_host::PROVIDER_RESULT_STREAM_ENV)
         .env(
@@ -76,12 +118,15 @@ fn run_supervised_command(
     });
     // A child that cleaned up (or even exited zero) cannot erase provider failure.
     match (child_result, server.finish()) {
-        (Ok(status), Ok(outcome)) => {
-            server.policy.admit_exit(&outcome, status.code())?;
-            Ok((status, outcome))
-        }
+        (Ok(status), provider) => Ok((
+            status,
+            provider.and_then(|outcome| {
+                server.policy.admit_exit(&outcome, status.code())?;
+                Ok(outcome)
+            }),
+        )),
         (Err(child), Err(provider)) => Err(format!("{provider}; {child}")),
-        (Err(error), _) | (_, Err(error)) => Err(error),
+        (Err(error), _) => Err(error),
     }
 }
 

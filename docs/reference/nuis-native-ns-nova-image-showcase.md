@@ -53,7 +53,7 @@ The open/draw/ignored/draw/close script observes cumulative *completed
 submissions* `0,1,1,2,2`, not merely conversions. Replay independently
 computes the reference uniform and verifies dispatch arguments and pixel bytes.
 
-This is a native CPU fragment plus native GPU execution, not a fully
+That headless packaging mode is a native CPU fragment plus native GPU execution, not a fully
 LLVM-lowered frame callback or zero-copy device memory. In the strict scalar
 session a function-local `shader.uniform_binding` can now capture the received
 window as a by-value descriptor (slot, width, up to four original i64 words).
@@ -77,7 +77,7 @@ receipt. The callback cannot supply its own observation clock or dereference
 the frame payload.
 
 The [strict mixed-binding example](../../examples/projects/domains/ns_nova_packet_storage/README.md)
-adds one read-only fragment storage upload. Only a non-escaping callback-local
+adds one read-only fragment storage upload. Only a non-escaping function-local
 Buffer and its distinct Bytes snapshot are admitted: 1 to 1024 i64 elements,
 at most 32 callback access sites (literal loads before the copy, literal
 stores or checked helper calls), one copy and free before draw. Conflicting
@@ -101,13 +101,128 @@ present. The rejected runs cover a wrong end, a short run and a wrong checksum
 with the correct end and count. The headless consumer's digests match physical
 readbacks one and three; the released readback has a distinct pixel marker.
 The independent reference checks per-event presentation counts and state.
-This does not cover arbitrary frame access, multiple mutable buffer arguments,
-moving the whole storage region into the full showcase's non-registered
-`render_showcase_frame` helper, or a system window.
+
+The full showcase also builds in `native-session-aot-bundle:window` mode.
+`window_event` calls `render_showcase_frame`: the helper owns both stack
+allocations and returns only scalar application state. It verifies the fill and
+all three recolor statistics before the uplink or pass begins. After a draw,
+the received frame stays in that helper through the presentation decision;
+the intervening transaction call must be ordered by local effect edges.
+The macOS test drives the strict binary with a live Metal provider and compares
+each state with a separate reference run. A temporary test copy changes only
+the replacement color on frame 2: four pixels still change, but the checksum
+fails. That event releases its resources, sends no Data and submits no draw;
+the following good event presents normally. Neither a general resource ABI,
+an OS window event pump, nor a second hardware backend is established here.
+
+Provider rejection is a different boundary from bad pixel statistics. In a test
+copy the first frame requests one instance and presents normally. The second
+requests 257 instances, passes Nuis validation, and is rejected by the live Metal
+adapter (limit: 256) before a second GPU draw. An observer on the provider socket
+checks for exactly two requests, sequences 0 and 1, no bytes sent after rejection,
+and no reconnect. The strict process publishes just the first frame and its
+state; it fails rather than running a subsequent good event or reporting a
+successful close. An independent live YIR run checks the first frame's pixels
+and the last accepted state at the failed event. This tests adapter refusal, not
+device loss, and does not imply that a native session can resume after failure.
+
+For strict native sessions, the binary and `nuis run-artifact
+--native-session` both expose a process exit contract. Callers can use
+`status.code().and_then(NativeSessionTerminal::from_exit_code)` from
+`yir_core::native_scalar_session`. The narrower `NativeProviderTerminal`
+decoder still recognizes only provider outcomes. Neither stderr text nor a
+persisted success stream is a terminal receipt.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The session completed successfully. |
+| 81 through 86 | Validated peer rejection: Request, Budget, Execution, Result, Finalization or Exchange, respectively. |
+| 87 | Local transport failure (e.g. connection loss while awaiting a reply); no valid rejection was received. |
+| 88 | `InvalidCompletion`: a matching dispatch returned a complete frame, but its physical fence could not be decoded or admitted to the session clock. |
+| 89 | `HostInputInterrupted`: the host command reader hit EOF before an explicit close (including an unterminated line), or stdin could not be read. Not a provider rejection or provider transport loss. |
+
+Other errors or signals do not decode as any of these outcomes. In particular,
+a stale rejection, or a complete but invalid message, is not proof that the
+provider rejected this request. The paired disconnect test half-closes the reply
+direction after observing the second dispatch. Both this case and a real Metal
+refusal leave the first frame as the last delivered frame and accepted state.
+An interrupted exchange makes **no claim** about whether device work completed;
+it is not permission to retry.
+
+For the completion test, nsdb executes both real Metal draws. The test checks
+both RGBA8 payloads, then damages only the second fence's contract tag or
+replaces it with the first draw's fence. Neither case is a provider refusal:
+the native process returns 88. Only the first frame reaches the Data downlink,
+presentation and event State. A queued third event does not dispatch; the
+last successful result stream is unchanged. Exit 88 concerns publication
+authority, not rollback of work the device has already done.
+
+The same test explicitly reopens the unchanged artifact after the stale-fence
+exit, in the same output directory with the previous success stream still there.
+An ignored event leaves the fresh open State untouched and delivers no frame.
+Two Space-key events then draw phases 0 and 1, publish one frame each and
+advance the session's logical completion tick from 0 to 2 to 4. Each observed
+physical fence matches the corresponding record persisted by the new provider
+session on Finish. Physical time must advance within that session; it need not
+restart at zero across processes. This establishes a fresh launch, not resuming
+a failed callback or reusing its device work.
+
+### Host-driven native events
+
+Launch the same bundle with `nuis run-artifact OUT --native-session window
+--open-args 160,120 --event-input stdin`. Pipe stdout to the host reader,
+not a terminal: it carries binary pixels. No event or close arguments are
+predeclared. Wait for the open reply, send one UTF-8 line such as
+`event 1,32\n`, read the reply, then choose the next input. End explicitly
+with e.g. `close 1,0\n`. For a zero-argument callback send just the verb
+and newline. CRLF is also accepted. The registered callback determines the
+scalar types; the script bounds still apply (64 events, 4096 argument bytes).
+EOF, a partial line or invalid command fails the session without synthesizing
+a close. Mixing this mode with scripted event or close arguments is an error.
+After a frame acknowledgement, closing stdin with no more bytes or with
+`event 1,32` missing its newline yields 89. No further frame or callback
+acknowledgement is emitted; nsdb sees EOF, not another dispatch, Drain or
+Finish. The preceding successful result manifest and its RGBA payloads remain
+unchanged. A complete invalid or over-limit command is an input error, not 89.
+
+On stdout each callback has a sequence number (open = 0). For each presented
+frame the host reads a line of tab-separated fields
+`nuis-event-v1, frame, sequence, width, height, byte_length`, then exactly
+`byte_length` raw row-major RGBA8 bytes, **without** a trailing separator.
+After the last frame comes the tab-separated line
+`nuis-event-v1, open|event|close, sequence, frame_count, State`, flushed
+before the next command is read. Treat frames as belonging to that callback
+only after its matching state line. Non-protocol CLI lines are not replies.
+For close, also wait for successful process exit: a callback acknowledgement
+is not the provider's Finish receipt. This is synchronous host input, not a
+native OS window, asynchronous cancellation, or an idle timeout.
+
+The reusable host API is
+`yir_runtime_host::native_event_reply::NativeEventReplyReader`. Wrap child
+stdout in a `BufReader` and call `read_reply(ApplicationPumpOperation::Open)`;
+after sending one command call `read_reply(Event)` or `read_reply(Close)` for
+that command. Each reply owns its ordered RGBA8 surfaces and scalar State text.
+The reader checks the operation, sequence, positive dimensions, exact byte
+length and acknowledged frame count. A full pixel payload alone is never
+deliverable. A truncated or mismatched reply discards its staged frames and
+makes the reader terminal; it does not scan later bytes for a replacement.
+
+Bounds apply before allocating pixels: 16 MiB per frame, 64 MiB and at most
+256 frames per callback, 128 KiB per header/State line including LF. Launcher
+diagnostics are bounded to 1 MiB before a reply or in the trailer. After close
+(or deliberate input loss), `read_end` drains trailing diagnostics and rejects
+unsolicited protocol records. The host still supplies timeouts and checks the
+process exit status separately; EOF is not a provider receipt.
+
 Reproduce with:
 
 ```sh
 cargo test -p nuis --test headless_image_loop --locked -j1  # macOS render provider
+cargo test -p nuis --test headless_image_loop --locked -j1 second_provider_failure -- --test-threads=1
+cargo test -p nuis --test headless_image_loop --locked -j1 invalid_second_completion -- --test-threads=1
+cargo test -p nuis --test headless_image_loop --locked -j1 host_selects_each_native_event -- --test-threads=1
+cargo test -p nuis --test headless_image_loop --locked -j1 losing_host_input_after_first_frame -- --test-threads=1
+cargo test -p yir-runtime-host --lib --locked -j1 native_event_reply  # no GPU required
 cargo test -p nuis --test strict_packet_draw --locked -j1  # native callback + Metal
 cargo test -p yir-domain-shader --lib packet_projection --locked -j1  # no GPU required
 cargo test -p yir-runtime-host --lib native_packet_submit --locked -j1

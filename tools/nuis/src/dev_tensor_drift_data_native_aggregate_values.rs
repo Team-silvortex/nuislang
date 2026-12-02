@@ -41,7 +41,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
             "inline_window_bounds_types_and_handoffs_fail_closed",
             "native-session-aot-bundle:window_probe",
             "strict_draw_admission_refuses_wrong_window_or_mutable_pass",
-            "strict storage must stay in its registered callback",
+            "native_showcase_draw_helper_keeps_storage_private",
             "native_packet_uniform_requires_local_received_window_and_literal_slot",
             "native_received_packet_binding_matches_reference_deliveries_without_draw",
         ],

@@ -42,9 +42,9 @@ Rank  Actionable now                         Required for
       (active/95)
 ```
 
-**Next proof:** drive the same fixed-size ns-nova input through native dispatch
-and the retained embedded-YIR reference. Identify the actual CPU execution
-route and compare State, output bytes, event/completion order and close outcome.
+**Next proof:** feed acknowledged native event replies to the window presentation
+adapter. An event with no presented frame must not repaint the previous frame;
+an event with one frame must hand it off once, without re-executing YIR.
 A native executable silently falling back to embedded YIR does not pass.
 General resource callbacks still gate `standard-library/ns-nova/persistent-application-session`,
 not the start of this experiment. Reopen a lowering case when the application reproduces it.
@@ -62,8 +62,27 @@ eight inputs, three draws produce two headless frame digests, matching GPU
 readbacks one and three. Invalid fills and rejected runs release their snapshot
 before Data or draw; a subsequent valid frame still presents. Callback state
 and per-event presentation counts match the reference. The full showcase keeps
-this storage region in a helper rather than directly in its registered callback;
-that strict native route is not yet admitted.
+this storage region in its native `render_showcase_frame` helper rather than in
+the registered callback. A paired live-Metal and reference test checks the
+complete window script, including a bad-checksum variant followed by a good frame.
+When the provider instead rejects the second dispatch, the script stops. The
+provider observes no retry or reconnect, and only the first frame and its state
+are published. Cutting the reply connection after the same request also stops
+the session without retry. Callers distinguish refusal from transport loss via
+the strict native exit contract, not stderr. If the second draw executes but
+its complete reply carries a malformed or stale fence, the same artifact returns
+`InvalidCompletion` (88). Only the first draw is published. A fresh launch on
+the same bundle then ignores a no-op without delivery, presents phases 0 and 1,
+and closes on its own two physical receipts. This is not in-process recovery.
+The strict launcher also admits host-driven events with `--event-input stdin`:
+after open the host observes a no-op, then uses the first Metal frame's RGBA
+bytes to choose the next key. Both frames arrive before close, without replay.
+Losing stdin after the first acknowledged frame instead exits 89: no new
+callback, provider retry or Finish, and no replacement of the last successful
+result stream. This identifies host input loss, not provider transport loss.
+The host now reads these callbacks with a bounded reader that publishes State
+and frames together. An invalid or incomplete second reply cannot reissue the
+first frame. This is a host library boundary, not yet an OS window presentation.
 
 The [2026-11-13 recalibration](reference/nuis-development-tensor-recalibration-2026-11-13.md)
 retains the preceding early/0 checkpoint. Current resource evidence is the

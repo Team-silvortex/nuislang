@@ -59,7 +59,7 @@ pub(super) fn select(
         if selected_functions.contains_key(name) {
             continue;
         }
-        if selected_functions.len() == calls::MAX_FUNCTIONS {
+        if selected_functions.len() == calls::MAX_STORAGE_FRAME_FUNCTIONS {
             return Err("native scalar bridge exceeds its reachable-function bound".to_owned());
         }
         let function = functions[name];
@@ -85,6 +85,13 @@ pub(super) fn select(
         }
         graph.insert(name.to_owned(), callees);
         selected_functions.insert(name, function.clone());
+    }
+    if selected_functions.len() > calls::MAX_FUNCTIONS
+        && !selected_nodes
+            .iter()
+            .any(|id| admission.nodes[id.as_str()].op.full_name() == "shader.storage_binding")
+    {
+        return Err("native scalar bridge exceeds its reachable-function bound".into());
     }
     calls::validate_graph(&graph)?;
     selected_nodes.extend(metadata);

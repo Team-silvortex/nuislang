@@ -13,6 +13,19 @@ normal completion and explicit provider drain. Ordinary `nuis build` selects
 uses the same scalar script after capability and binary-identity admission.
 The linked contract includes reproducible build, event, close and drain commands.
 
+For a strictly native CPU callback with a live Metal draw, use the same project
+and the `window` registration in explicit native-session mode:
+
+```sh
+cargo run -p nuis -- build examples/projects/domains/ns_nova_image_showcase target/showcase-window --packaging-mode native-session-aot-bundle:window
+cargo run -p nuis -- run-artifact target/showcase-window --native-session window --open-args 160,120 --event-args 0,0 --event-args 9,0 --event-args 1,32 --close-args 1,0
+```
+
+Expect two draws and two presented 160x120 frames, with none on the ignored
+middle event. `render_showcase_frame` owns the Buffer and snapshot; failed
+pixel validation returns the input state before either pipe or pass. This
+headless script requires a live provider and does not fall back to execution of YIR.
+
 ## Data Path
 
 1. `PixelMagicPixels.fill_checkerboard` fills a 32x24 image using packed RGBA8

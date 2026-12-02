@@ -1,5 +1,16 @@
 #![cfg(target_os = "macos")]
 
+#[path = "headless_image_loop/completion_failure.rs"]
+mod completion_failure;
+#[path = "headless_image_loop/host_events.rs"]
+mod host_events;
+#[path = "headless_image_loop/provider_failure.rs"]
+mod provider_failure;
+#[path = "headless_image_loop/strict_window.rs"]
+mod strict_window;
+#[path = "headless_image_loop/terminal_probe.rs"]
+mod terminal_probe;
+
 use std::{
     fs,
     path::{Path, PathBuf},

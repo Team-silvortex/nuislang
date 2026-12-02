@@ -418,13 +418,54 @@ fn inline_window_bounds_types_and_handoffs_fail_closed() {
     invalid.nodes.push(flag);
     let err = emit_registered(&invalid, "window_probe").unwrap_err();
     assert!(err.contains("flat packet of distinct i64 fields"), "{err}");
+}
 
-    let err = emit_registered(&m, "window").unwrap_err();
-    assert!(
-        err.contains("strict storage must stay in its registered callback")
-            && err.contains("render_showcase_frame"),
-        "{err}"
+#[test]
+fn native_showcase_draw_helper_keeps_storage_private() {
+    use yir_core::{Edge, EdgeKind};
+    use yir_lower_llvm::native_session::emit_registered;
+    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/projects/domains/ns_nova_image_showcase");
+    let m = nuisc::pipeline::compile_project(&project).unwrap().yir;
+    let bridge = emit_registered(&m, "window").unwrap();
+    assert!(bridge.requires_live_draw);
+    let body = bridge
+        .llvm_ir
+        .lines()
+        .skip_while(|l| {
+            !(l.starts_with("define ") && l.contains("@nuis_fn_render_showcase_frame("))
+        })
+        .take_while(|l| *l != "}")
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(body.matches("alloca [768 x i64]").count(), 2);
+    assert_eq!(
+        body.matches("call i32 @nuis_native_packet_draw_v3(")
+            .count(),
+        1
     );
+    let caller = m
+        .functions
+        .iter()
+        .find(|f| f.name == "window_event")
+        .unwrap();
+    for op in ["cpu.alloc_buffer", "cpu.copy_buffer_owned"] {
+        let src = m
+            .nodes
+            .iter()
+            .find(|n| n.op.full_name() == op && m.node_lanes[&n.name] == "fn:render_showcase_frame")
+            .unwrap();
+        let mut escaped = m.clone();
+        escaped.edges.push(Edge {
+            from: src.name.clone(),
+            to: caller.result.as_ref().unwrap().node.clone(),
+            kind: EdgeKind::Lifetime,
+        });
+        assert!(
+            emit_registered(&escaped, "window").is_err(),
+            "{op} escaped the helper"
+        );
+    }
 }
 
 #[test]

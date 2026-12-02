@@ -1,3 +1,4 @@
+use crate::provider_runtime_ipc::WireError;
 use std::{io::Read, sync::Arc};
 
 pub const MAX_UPLOAD_BYTES: usize = 16 * 1024 * 1024;
@@ -108,13 +109,13 @@ impl DispatchUpload {
         Ok(result)
     }
 
-    pub(crate) fn read_payload(&mut self, reader: &mut impl Read) -> Result<(), String> {
+    pub(crate) fn read_payload(&mut self, reader: &mut impl Read) -> Result<(), WireError> {
         self.validate()?;
         let mut bytes = vec![0; self.byte_length];
-        reader
-            .read_exact(&mut bytes)
-            .map_err(|error| format!("runtime upload read failed: {error}"))?;
+        reader.read_exact(&mut bytes).map_err(|error| {
+            WireError::Transport(format!("runtime upload read failed: {error}"))
+        })?;
         self.payload = Some(bytes.into());
-        self.validate()
+        Ok(self.validate()?)
     }
 }

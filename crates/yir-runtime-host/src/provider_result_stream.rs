@@ -153,8 +153,9 @@ impl ProviderResultFrame {
     pub(super) fn from_ipc(
         target: &yir_core::provider_runtime_ipc::DispatchTarget,
         frame: yir_core::provider_runtime_ipc::DispatchFrame,
-    ) -> Result<Self, String> {
-        let completion = ProviderPhysicalCompletion::parse(&frame.completion_wire)?;
+    ) -> Result<Self, ProviderFailure> {
+        let completion = ProviderPhysicalCompletion::parse(&frame.completion_wire)
+            .map_err(ProviderFailure::invalid_completion)?;
         let result = Self {
             arguments: frame.arguments,
             request_id: frame.request_id,

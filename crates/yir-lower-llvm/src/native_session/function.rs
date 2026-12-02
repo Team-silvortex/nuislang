@@ -48,9 +48,9 @@ impl<'a> FunctionAdmission<'a> {
         }
         let mut returns = Vec::new();
         let mut enums = BTreeMap::new();
-        let storage = super::packet_storage::region(self, function, callback, &body)?;
+        let storage = super::packet_storage::region(self, function, &body)?;
         let borrowed = super::buffer_borrows::check(self, function, callback, &body)?;
-        super::frame_downlink::validate(self, &body, callback)?;
+        super::frame_downlink::validate(self, &body, callback || storage)?;
         for name in &function.body_nodes {
             let node = self.nodes[name.as_str()];
             let resource = self.resources[node.resource.as_str()];

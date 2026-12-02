@@ -1,5 +1,6 @@
 use super::*;
 use std::thread;
+use yir_core::native_scalar_session::NativeProviderTerminal;
 use yir_core::{provider_runtime_ipc::DispatchFrame, Operation, ProviderPhysicalCompletion};
 
 #[path = "provider_runtime_ipc_drain_tests.rs"]
@@ -120,6 +121,51 @@ fn live_client_rejects_disconnect_and_wrong_target() {
 }
 
 #[test]
+fn malformed_fence_is_typed_only_for_an_intact_matching_dispatch_reply() {
+    use std::io::Write;
+    for (seq, truncated, expected) in [
+        (0, false, Some(NativeProviderTerminal::InvalidCompletion)),
+        (0, true, Some(NativeProviderTerminal::TransportInterrupted)),
+        (1, false, None),
+    ] {
+        let (target, node, mut frame) = fixture();
+        frame.sequence = seq;
+        let args = frame.arguments.clone();
+        let wire = frame.completion_wire.clone();
+        let mut bytes = Vec::new();
+        Message::Frame(frame).write_to(&mut bytes).unwrap();
+        let at = bytes
+            .windows(wire.len())
+            .position(|s| s == wire.as_bytes())
+            .unwrap();
+        bytes[at] = b'!';
+        if truncated {
+            bytes.pop();
+        }
+        assert!(Message::read_from(&mut bytes.as_slice()).is_err());
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        let worker = thread::spawn(move || {
+            assert!(matches!(
+                Message::read_from(&mut peer).unwrap(),
+                Message::Dispatch { sequence: 0, .. }
+            ));
+            peer.write_all(&bytes).unwrap();
+        });
+        let mut client = ProviderRuntimeClient {
+            stream,
+            target,
+            sequence: 0,
+            frontier: true,
+        };
+        let err = client.take(&node, &args).err().unwrap();
+        assert_eq!(err.terminal, expected);
+        assert_eq!(client.sequence, 0);
+        assert!(!client.frontier);
+        worker.join().unwrap();
+    }
+}
+
+#[test]
 fn typed_remote_rejections_are_admitted_before_category_delivery_and_never_advance() {
     for (phase, sequence, code, expected) in [
         (
@@ -186,6 +232,14 @@ fn typed_remote_rejections_are_admitted_before_category_delivery_and_never_advan
         };
         let error = client.take(&node, &frame.arguments).err().unwrap();
         assert_eq!(error.kind, expected);
+        let terminal = (sequence == 0
+            && matches!(phase, RejectionPhase::Dispatch | RejectionPhase::Receive))
+        .then_some(NativeProviderTerminal::Rejected(code));
+        assert_eq!(error.terminal, terminal);
+        assert_eq!(
+            NativeProviderTerminal::from_exit_code(error.exit_code()),
+            terminal
+        );
         assert_eq!(client.sequence, 0);
         worker.join().unwrap();
     }
@@ -244,6 +298,37 @@ fn finish_rejection_requires_finish_identity_and_cannot_become_closed() {
         };
         assert_eq!(client.finish().unwrap_err().kind, expected);
         assert_eq!(client.sequence, 1);
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn malformed_reply_is_not_a_refusal_or_an_interrupted_transport() {
+    use std::io::Write;
+    for header in [&[0u8; 4][..], &[1u8, 0][..]] {
+        let (target, node, frame) = fixture();
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        let worker = thread::spawn(move || {
+            assert!(matches!(
+                Message::read_from(&mut peer).unwrap(),
+                Message::Dispatch { sequence: 0, .. }
+            ));
+            peer.write_all(header).unwrap();
+        });
+        let mut client = ProviderRuntimeClient {
+            stream,
+            target,
+            sequence: 0,
+            frontier: true,
+        };
+        let failure = client.take(&node, &frame.arguments).err().unwrap();
+        let expected = (header.len() < 4).then_some(NativeProviderTerminal::TransportInterrupted);
+        assert_eq!(failure.terminal, expected);
+        assert_eq!(
+            NativeProviderTerminal::from_exit_code(failure.exit_code()),
+            expected
+        );
+        assert!(!client.frontier);
         worker.join().unwrap();
     }
 }

@@ -12,19 +12,19 @@ use yir_core::{
 pub(super) fn validate(
     a: &FunctionAdmission<'_>,
     body: &BTreeSet<&str>,
-    callback: bool,
+    owns_frame: bool,
 ) -> Result<(), String> {
     let sites = || body.iter().map(|id| a.nodes[id]);
     if !sites().any(|n| payload(n) || present(n)) {
         return Ok(());
     }
-    let error = "strict frame payload requires one callback-local draw-to-presentation downlink";
+    let error = "strict frame payload requires one function-local draw-to-presentation downlink";
     let mut sinks = sites().filter(|n| present(n));
     let route = sinks
         .next()
         .and_then(|p| FrameDownlink::from_present(p, &a.nodes))
         .ok_or(error)?;
-    if !callback
+    if !owns_frame
         || sinks.next().is_some()
         || sites().filter(|n| payload(n)).count() != 1
         || ![
@@ -50,7 +50,7 @@ pub(super) fn validate(
     .map(|(n, s)| (n.name.as_str(), s.name.as_str()))
     .into();
     let mut after = BTreeMap::<_, Vec<_>>::new();
-    let mut ordered_present = false;
+    let mut effects = BTreeMap::<_, Vec<_>>::new();
     let guard = FramePresentation::parse(route.present).and_then(|p| p.guard);
     let mut local_guard = guard.is_none();
     for e in &a.module.edges {
@@ -65,9 +65,13 @@ pub(super) fn validate(
                 .entry(e.from.as_str())
                 .or_default()
                 .push(e.to.as_str());
+            if e.kind == EdgeKind::Effect {
+                effects
+                    .entry(e.from.as_str())
+                    .or_default()
+                    .push(e.to.as_str());
+            }
         }
-        ordered_present |=
-            e.from == route.input.name && e.to == route.present.name && e.kind == EdgeKind::Effect;
         if let Some(dst) = successors.get(e.from.as_str()) {
             if !body.contains(e.to.as_str())
                 || (matches!(e.kind, EdgeKind::Dep | EdgeKind::CrossDomainExchange)
@@ -84,7 +88,9 @@ pub(super) fn validate(
             return Err(error.into());
         }
     }
-    if !ordered_present {
+    // Committing a transaction may sit between receive and presentation. A
+    // value dependency alone is not evidence of that effect order.
+    if !reachable(&effects, body, &route.input.name).contains(route.present.name.as_str()) {
         return Err("native frame presentation needs an ordered input_pipe".into());
     }
     if !local_guard {

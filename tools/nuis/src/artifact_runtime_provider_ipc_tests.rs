@@ -5,6 +5,27 @@ use std::{
 };
 
 #[test]
+fn strict_launcher_preserves_child_terminal_identity_when_provider_also_fails() {
+    use std::os::unix::process::ExitStatusExt;
+    use yir_core::{
+        native_scalar_session::{NativeProviderTerminal, NativeSessionTerminal},
+        provider_runtime_ipc::RejectionCode,
+    };
+    for terminal in [
+        NativeSessionTerminal::Provider(NativeProviderTerminal::Rejected(RejectionCode::Exchange)),
+        NativeSessionTerminal::Provider(NativeProviderTerminal::TransportInterrupted),
+        NativeSessionTerminal::Provider(NativeProviderTerminal::InvalidCompletion),
+        NativeSessionTerminal::HostInputInterrupted,
+    ] {
+        let status = ExitStatus::from_raw(i32::from(terminal.exit_code()) << 8);
+        assert!(
+            matches!(native_draw_result(status, Err("server stopped".into())), Ok(super::super::NativeDrawRun::Terminal(t)) if t == terminal)
+        );
+    }
+    assert!(native_draw_result(ExitStatus::from_raw(0), Err("no finish receipt".into())).is_err());
+}
+
+#[test]
 fn accepted_connection_waits_for_delayed_dispatch_even_if_nonblocking_was_inherited() {
     let (mut stream, mut peer) = UnixStream::pair().unwrap();
     stream.set_nonblocking(true).unwrap();

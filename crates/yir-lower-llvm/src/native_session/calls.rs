@@ -4,6 +4,7 @@ use super::ScalarKind;
 use yir_core::{Node, YirFunction, YirFunctionRole, YirValueOwnership};
 
 pub(super) const MAX_FUNCTIONS: usize = 64;
+pub(super) const MAX_STORAGE_FRAME_FUNCTIONS: usize = 256;
 pub(super) const MAX_TOTAL_NODES: usize = 16384;
 const MAX_CALL_DEPTH: usize = 32;
 

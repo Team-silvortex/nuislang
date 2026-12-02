@@ -25,24 +25,33 @@ pub(super) fn connect_provider_runtime(
     module: &YirModule,
     socket_path: &Path,
 ) -> Result<ProviderRuntimeClient, String> {
-    let mut stream = UnixStream::connect(socket_path)
-        .map_err(|error| format!("runtime IPC connection failed: {error}"))?;
+    connect_typed(module_source, module, socket_path).map_err(|failure| failure.detail)
+}
+
+pub(super) fn connect_typed(
+    module_source: &str,
+    module: &YirModule,
+    socket_path: &Path,
+) -> Result<ProviderRuntimeClient, ProviderFailure> {
+    let mut stream = UnixStream::connect(socket_path).map_err(|error| {
+        ProviderFailure::exchange(format!("runtime IPC connection failed: {error}"))
+    })?;
     let timeout = Some(Duration::from_secs(120));
     stream
         .set_read_timeout(timeout)
         .and_then(|_| stream.set_write_timeout(timeout))
         .map_err(|error| format!("runtime IPC timeout setup failed: {error}"))?;
-    let Message::Hello(target) = Message::read_from(&mut stream)? else {
-        return Err("runtime IPC expected target admission".to_owned());
+    let Message::Hello(target) = Message::read_typed(&mut stream)? else {
+        return Err("runtime IPC expected target admission".into());
     };
     if target.source_yir_fnv1a64 != hash_bytes(module_source.as_bytes()) {
-        return Err("runtime IPC target belongs to a different YIR module".to_owned());
+        return Err("runtime IPC target belongs to a different YIR module".into());
     }
     if !module.nodes.iter().any(|node| target.matches(node)) {
-        return Err("runtime IPC target is absent from the admitted YIR".to_owned());
+        return Err("runtime IPC target is absent from the admitted YIR".into());
     }
     if target.module != "shader" || target.instruction != "draw_instanced" {
-        return Err("no registered runtime result adapter accepts this IPC target".to_owned());
+        return Err("no registered runtime result adapter accepts this IPC target".into());
     }
     Ok(ProviderRuntimeClient {
         stream,
@@ -86,9 +95,8 @@ impl ProviderRuntimeClient {
             target: self.target.clone(),
             arguments: arguments.clone(),
         }
-        .write_to(&mut self.stream)
-        .map_err(ProviderFailure::exchange)?;
-        let frame = match Message::read_from(&mut self.stream).map_err(ProviderFailure::exchange)? {
+        .write_typed(&mut self.stream)?;
+        let frame = match Message::read_envelope_typed(&mut self.stream)? {
             Message::Frame(frame) if frame.sequence == self.sequence => frame,
             Message::Rejected(error) => return Err(self.rejected(error, RejectionPhase::Dispatch)),
             _ => {
@@ -120,10 +128,8 @@ impl ProviderRuntimeClient {
 
     pub(super) fn finish(&mut self) -> Result<(), ProviderFailure> {
         self.begin_exchange()?;
-        Message::Finish(self.sequence)
-            .write_to(&mut self.stream)
-            .map_err(ProviderFailure::exchange)?;
-        match Message::read_from(&mut self.stream).map_err(ProviderFailure::exchange)? {
+        Message::Finish(self.sequence).write_typed(&mut self.stream)?;
+        match Message::read_typed(&mut self.stream)? {
             Message::Closed(count) if count == self.sequence => Ok(()),
             Message::Rejected(error) => Err(self.rejected(error, RejectionPhase::Finish)),
             _ => Err("runtime IPC close acknowledgement mismatch"
@@ -143,9 +149,8 @@ impl ProviderRuntimeClient {
             sequence: self.sequence,
             target: self.target.clone(),
         })
-        .write_to(&mut self.stream)
-        .map_err(ProviderFailure::exchange)?;
-        match Message::read_from(&mut self.stream).map_err(ProviderFailure::exchange)? {
+        .write_typed(&mut self.stream)?;
+        match Message::read_typed(&mut self.stream)? {
             Message::Drained(receipt) => {
                 receipt.admit(&self.target, self.sequence)?;
                 Ok(Some(self.sequence))
@@ -181,6 +186,9 @@ impl ProviderRuntimeClient {
         ProviderFailure::new(
             kind,
             format!("runtime provider rejected {phase:?}: {error}"),
+        )
+        .with_terminal(
+            yir_core::native_scalar_session::NativeProviderTerminal::Rejected(error.code),
         )
     }
 }

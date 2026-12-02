@@ -1,13 +1,23 @@
 use yir_core::{native_scalar_session::ScalarKind, Value};
 
-pub(super) const MAX_EVENTS: usize = 64;
+pub(super) use crate::native_event_wire::MAX_EVENTS;
 pub(super) const MAX_ARGC: usize = 2 * MAX_EVENTS + 7;
 pub(super) const MAX_ARGUMENT_BYTES: usize = 4096;
 
 pub(super) struct Script {
     pub open: Vec<Value>,
-    pub events: Vec<Vec<Value>>,
-    pub close: Vec<Value>,
+    pub input: EventInput,
+}
+
+pub(super) enum EventInput {
+    Script {
+        events: Vec<Vec<Value>>,
+        close: Vec<Value>,
+    },
+    Stdin {
+        event: Vec<ScalarKind>,
+        close: Vec<ScalarKind>,
+    },
 }
 
 pub(super) fn parse(
@@ -23,6 +33,7 @@ pub(super) fn parse(
     let mut open = None;
     let mut close = None;
     let mut events = Vec::new();
+    let mut stdin = false;
     let mut arguments = arguments.iter();
     while let Some(&option) = arguments.next() {
         let value = arguments
@@ -37,6 +48,7 @@ pub(super) fn parse(
             "--close-args" if close.is_none() => {
                 close = Some(values(value, &kinds[2][state_slots..])?)
             }
+            "--event-input" if !stdin && *value == "stdin" => stdin = true,
             _ => {
                 return Err(format!(
                     "unsupported, duplicate or excess native application option `{option}`"
@@ -49,12 +61,28 @@ pub(super) fn parse(
     }
     Ok(Script {
         open: open.ok_or("--open-args is required (use an empty value for no arguments)")?,
-        events,
-        close: close.ok_or("--close-args is required (use an empty value for no arguments)")?,
+        input: if stdin {
+            if !events.is_empty() || close.is_some() {
+                return Err(
+                    "--event-input stdin cannot be combined with --event-args or --close-args"
+                        .into(),
+                );
+            }
+            EventInput::Stdin {
+                event: kinds[1][state_slots..].to_vec(),
+                close: kinds[2][state_slots..].to_vec(),
+            }
+        } else {
+            EventInput::Script {
+                events,
+                close: close
+                    .ok_or("--close-args is required (use an empty value for no arguments)")?,
+            }
+        },
     })
 }
 
-fn values(raw: &str, kinds: &[ScalarKind]) -> Result<Vec<Value>, String> {
+pub(super) fn values(raw: &str, kinds: &[ScalarKind]) -> Result<Vec<Value>, String> {
     let tokens = if raw.is_empty() {
         Vec::new()
     } else {

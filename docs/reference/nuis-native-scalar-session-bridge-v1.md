@@ -30,8 +30,8 @@ The first admitted profile is deliberately small:
 - Scoped loop-body calls with a discarded scalar result, one i64 carry, or a
   checked flat aggregate of at most 64 i64 carries returned before the induction step.
 - At most 64 input slots, 64 state slots and 4096 body nodes per function.
-- At most 64 reachable functions (including registered roots), 16384 total body
-  nodes and 32 functions on any root-to-leaf call path.
+- At most 64 reachable functions including registered roots (256 for a selected,
+  [verified storage draw](nuis-native-ns-nova-image-showcase.md)); both bounds retain the 16384-node total and 32-function call depth.
 - No recursion, unbounded loops, resource/provider effects, resource-bearing state
   or global init.
 
