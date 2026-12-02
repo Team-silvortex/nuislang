@@ -127,9 +127,10 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         path: "tools/nuis/src/artifact_runtime_native_session.rs",
         required_patterns: &[
             "nuisc::aot::verify_build_manifest(manifest)?",
-            "verify_checkpoint_for_packaging_mode",
+            "nuisc::aot::native_session::verify_bridge_for_packaging_mode(",
             "&report.packaging_mode",
             "validate_native_application_script",
+            "bridge.state_layout.source()",
             "no fallback was attempted",
         ],
     },

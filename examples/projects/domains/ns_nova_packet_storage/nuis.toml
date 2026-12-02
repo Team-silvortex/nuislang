@@ -1,0 +1,7 @@
+name = "ns_nova_packet_storage"
+version = "0.1.0"
+entry = "main.ns"
+modules = ["main.ns", "fabric.ns"]
+galaxy = ["pixelmagic=workspace"]
+application_sessions = ["frame open=open_frame event=render_frame close=close_frame state=state"]
+artifact_provider_metadata = ["@scope(domain=shader)|official.shader:provider-sample=project-render"]

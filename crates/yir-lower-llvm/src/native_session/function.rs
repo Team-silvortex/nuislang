@@ -48,9 +48,24 @@ impl<'a> FunctionAdmission<'a> {
         }
         let mut returns = Vec::new();
         let mut enums = BTreeMap::new();
+        let storage = super::packet_storage::region(self, function, callback, &body)?;
+        let borrowed = super::buffer_borrows::check(self, function, callback, &body)?;
+        super::frame_downlink::validate(self, &body, callback)?;
         for name in &function.body_nodes {
             let node = self.nodes[name.as_str()];
             let resource = self.resources[node.resource.as_str()];
+            if super::frame_downlink::present(node)
+                && self.module.node_lanes.get(name) == Some(&lane)
+            {
+                continue;
+            }
+            if storage
+                && (super::packet_storage::memory(node)
+                    || super::packet_storage::snapshot_guard(node))
+                && self.module.node_lanes.get(name) == Some(&lane)
+            {
+                continue;
+            }
             if super::data_windows::is_site(node) && self.module.node_lanes.get(name) == Some(&lane)
             {
                 if let Some((edges, metadata)) = windows.as_mut() {
@@ -62,6 +77,14 @@ impl<'a> FunctionAdmission<'a> {
                 || node.op.module != "cpu"
                 || !resource.kind.is_family("cpu")
                 || (!admitted(&node.op.instruction)
+                    && !(borrowed == Some(name.as_str())
+                        && node.op.instruction == "param_buffer_ref")
+                    && !(borrowed.is_some()
+                        && matches!(
+                            node.op.instruction.as_str(),
+                            "buffer_len" | "load_at" | "store_at"
+                        )
+                        && node.op.args.first().map(String::as_str) == borrowed)
                     && !self
                         .literal_prints
                         .map(|policy| policy.permit(node, &self.nodes))
@@ -116,10 +139,12 @@ impl<'a> FunctionAdmission<'a> {
                 let parameter = index.and_then(|index| function.parameters.get(index));
                 if !parameter.is_some_and(|p| {
                     p.node == *name
-                        && record.as_ref().map_or_else(
-                            || node.op.instruction == format!("param_{}", p.ty),
-                            |record| !callback && p.ty == record.layout.type_name,
-                        )
+                        && ((super::buffer_borrows::parameter(p)
+                            && node.op.instruction == "param_buffer_ref")
+                            || record.as_ref().map_or_else(
+                                || node.op.instruction == format!("param_{}", p.ty),
+                                |record| !callback && p.ty == record.layout.type_name,
+                            ))
                 }) {
                     return Err("native scalar bridge parameter node/signature drift".to_owned());
                 }
@@ -128,7 +153,10 @@ impl<'a> FunctionAdmission<'a> {
         for (index, parameter) in function.parameters.iter().enumerate() {
             let node = self.nodes[parameter.node.as_str()];
             let record = yir_domain_cpu::value_parameters::parse(node)?;
-            let kind_matches = if let Some(record) = record {
+            let is_borrow = borrowed == Some(parameter.node.as_str());
+            let kind_matches = if is_borrow {
+                node.op.instruction == "param_buffer_ref"
+            } else if let Some(record) = record {
                 !callback && record.layout.type_name == parameter.ty
             } else {
                 ScalarKind::parse(&parameter.ty)?;
@@ -141,7 +169,7 @@ impl<'a> FunctionAdmission<'a> {
                     .first()
                     .and_then(|arg| arg.parse::<usize>().ok())
                     != Some(index)
-                || parameter.ownership != YirValueOwnership::Value
+                || (!is_borrow && parameter.ownership != YirValueOwnership::Value)
             {
                 return Err("native scalar bridge parameter node/signature drift".to_owned());
             }

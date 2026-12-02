@@ -421,7 +421,8 @@ fn inline_window_bounds_types_and_handoffs_fail_closed() {
 
     let err = emit_registered(&m, "window").unwrap_err();
     assert!(
-        err.contains("input_pipe") && err.contains("cannot hand off to shader.draw_instanced"),
+        err.contains("strict storage must stay in its registered callback")
+            && err.contains("render_showcase_frame"),
         "{err}"
     );
 }
@@ -438,7 +439,7 @@ fn strict_draw_admission_refuses_wrong_window_or_mutable_pass() {
     assert_eq!(
         bridge
             .llvm_ir
-            .matches("call i32 @nuis_native_packet_draw_v1(")
+            .matches("call i32 @nuis_native_packet_draw_v2(")
             .count(),
         1
     );
@@ -449,7 +450,36 @@ fn strict_draw_admission_refuses_wrong_window_or_mutable_pass() {
         .position(|n| n.op.full_name() == "shader.draw_instanced")
         .unwrap();
     let name = &graph.nodes[draw].name;
+    let observe = graph
+        .nodes
+        .iter()
+        .position(|n| n.op.full_name() == "shader.observe")
+        .unwrap();
+    for args in [
+        vec![name.clone(), "frame_ready".into(), "42".into()],
+        vec![name.clone(), "pass_ready".into()],
+        vec![graph.nodes[draw].op.args[0].clone(), "frame_ready".into()],
+    ] {
+        let mut bad = graph.clone();
+        bad.nodes[observe].op.args = args;
+        assert!(emit_registered(&bad, "frame").is_err());
+    }
     let received = &graph.nodes[draw].op.args[1];
+    for consumer in ["shader.observe", "shader.completion_clock"] {
+        let node = graph
+            .nodes
+            .iter()
+            .find(|n| n.op.full_name() == consumer)
+            .unwrap();
+        let mut bad = graph.clone();
+        bad.edges.retain(|e| {
+            !(e.to == node.name && e.from == node.op.args[0] && e.kind == EdgeKind::Dep)
+        });
+        assert!(
+            emit_registered(&bad, "frame").is_err(),
+            "{consumer} without its producer edge"
+        );
+    }
     let window = &graph
         .nodes
         .iter()

@@ -2,11 +2,11 @@ use data FabricPlane;
 use shader PixelMagicRenderSurface;
 
 mod cpu Main {
-  struct FrameState { draws: i64 }
+  struct FrameState { draws: i64, clock: i64, token: i64, root: i64 }
   struct TintPacket { color: i64, speed: i64, blue: i64, alpha: i64 }
 
   fn open_frame() -> FrameState {
-    return FrameState {draws: 0};
+    return FrameState {draws: 0, clock: 0, token: 0, root: 0};
   }
 
   fn render_frame(state: FrameState, channel: i64) -> FrameState {
@@ -19,8 +19,13 @@ mod cpu Main {
     let binding: Binding = shader_uniform_binding(2, received);
     let pipeline: Pipeline = shader_profile_pipeline("PixelMagicRenderSurface");
     let set: BindingSet = shader_bind_set(pipeline, binding);
-    let frame: Frame = shader_draw_instanced(pass, received, 3, 1, set);
-    return FrameState {draws: state.draws + 1};
+    let result: ShaderResult<Frame> = shader_result(shader_draw_instanced(pass, received, 3, 1, set));
+    if !shader_frame_ready(result) { return state; }
+    let clock: i64 = shader_completion_clock(result);
+    let token: i64 = shader_completion_token(result);
+    let root: i64 = shader_completion_root(result);
+    if clock <= state.clock { return state; }
+    return FrameState {draws: state.draws + 1, clock: clock, token: token, root: root};
   }
 
   fn close_frame(state: FrameState) -> FrameState { return state; }

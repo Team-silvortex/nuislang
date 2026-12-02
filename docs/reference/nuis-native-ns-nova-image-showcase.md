@@ -67,9 +67,43 @@ event issues none. The Metal test checks both dispatch payloads, Data event
 order and the red/blue channels of every returned pixel. No provider or replay
 in place of a live provider is an error, even before open.
 
-This is an effect-only draw: its returned frame cannot yet be consumed by a
-strict callback. The full image showcase still needs a second storage binding
-and frame/completion consumers; it remains rejected, without fallback.
+The strict callback can observe that same draw as `frame_ready` and read
+`completion_clock`, `completion_token` and `completion_root` without another
+submission. A validated physical fence authorizes the logical YIR completion:
+the clock is not a GPU timestamp. On red/skip/blue the event clocks are 2/2/4;
+all state fields match an independent embedded-YIR run through close. A stale
+fence, a changed fence source or a mismatched clock domain cannot issue a
+receipt. The callback cannot supply its own observation clock or dereference
+the frame payload.
+
+The [strict mixed-binding example](../../examples/projects/domains/ns_nova_packet_storage/README.md)
+adds one read-only fragment storage upload. Only a non-escaping callback-local
+Buffer and its distinct Bytes snapshot are admitted: 1 to 1024 i64 elements,
+at most 32 callback access sites (literal loads before the copy, literal
+stores or checked helper calls), one copy and free before draw. Conflicting
+accesses must be ordered in the graph. A synchronous helper can borrow one
+Buffer, query its length, index it with bounds checks, and reborrow it inside
+the selected acyclic helper graph. The registered callback ABI has no buffer
+parameter. After PixelMagic's nested checkerboard loops, Nuis reads
+`pixels[0]` and calls the same `recolor_run` as the showcase. Once the source
+is freed, an invalid fill or a run whose end, write count or checksum differs
+from `(4, 4, 17113021440)` returns the original state and releases the stack
+snapshot without a dispatch. The draw path retains it through physical completion.
+The value is checked and packed as little-endian u32, not reinterpreted as
+bytes of the host pointer. The Metal test compares storage upload identities,
+uniform bytes, every RGBA8 pixel and callback state through close.
+For that same draw, `shader.value` feeds one immutable frame window, one
+Data output/input pair and a callback-local boolean decision. One arm may
+present the received window; the empty arm releases it without a presentation
+event. Only the completion token and scalar decision are passed, not a pixel
+pointer. On inputs 0/2/3/4/5/6/-1/1 only 0, 2 and 1 draw, and only 0 and 1
+present. The rejected runs cover a wrong end, a short run and a wrong checksum
+with the correct end and count. The headless consumer's digests match physical
+readbacks one and three; the released readback has a distinct pixel marker.
+The independent reference checks per-event presentation counts and state.
+This does not cover arbitrary frame access, multiple mutable buffer arguments,
+moving the whole storage region into the full showcase's non-registered
+`render_showcase_frame` helper, or a system window.
 Reproduce with:
 
 ```sh
@@ -77,8 +111,10 @@ cargo test -p nuis --test headless_image_loop --locked -j1  # macOS render provi
 cargo test -p nuis --test strict_packet_draw --locked -j1  # native callback + Metal
 cargo test -p yir-domain-shader --lib packet_projection --locked -j1  # no GPU required
 cargo test -p yir-runtime-host --lib native_packet_submit --locked -j1
+cargo test -p yir-runtime-host --lib frame_downlink --locked -j1
 cargo test -p nuisc --test ns_nova_application_session native_received_packet_binding --locked -j1
 cargo test -p nuisc --test ns_nova_application_session --locked -j1 native_outcome
 cargo test -p nuisc --test ns_nova_application_session --locked -j1 native_profile_reads
+cargo test -p nuisc --test ns_nova_application_session --locked -j1 native_packet_storage
 cargo run -p nuisc --bin nuisc --locked -j1 -- compile examples/projects/domains/ns_nova_image_showcase target/ns-nova-native-window-probe --packaging-mode native-session-aot-bundle:window
 ```

@@ -4,7 +4,14 @@ use yir_core::YirModule;
 use {crate::provider_runtime_ipc::ProviderRuntimeClient, std::cell::RefCell, yir_core::Node};
 
 #[cfg(unix)]
-thread_local! {static ACTIVE: RefCell<Option<(ProviderRuntimeClient, Node)>> = const { RefCell::new(None) };}
+struct LiveDraw {
+    client: ProviderRuntimeClient,
+    target: Node,
+    completion: super::draw_completion::DrawCompletion,
+    downlink: Option<std::rc::Rc<super::frame_downlink::Route>>,
+}
+#[cfg(unix)]
+thread_local! {static ACTIVE: RefCell<Option<LiveDraw>> = const { RefCell::new(None) };}
 
 pub(super) fn with_live<T>(
     required: bool,
@@ -45,18 +52,25 @@ pub(super) fn with_live<T>(
             }
         }
         let _reset = Reset;
-        ACTIVE.replace(Some((client, node)));
+        let downlink = super::frame_downlink::Route::for_draw(module, &node)?;
+        ACTIVE.replace(Some(LiveDraw {
+            client,
+            target: node,
+            completion: super::draw_completion::DrawCompletion::new(module),
+            downlink,
+        }));
         let result = run()?;
-        ACTIVE.with_borrow_mut(|a| a.as_mut().unwrap().0.finish().map_err(|e| e.detail))?;
+        ACTIVE.with_borrow_mut(|a| a.as_mut().unwrap().client.finish().map_err(|e| e.detail))?;
         Ok(result)
     }
 }
 
 /// # Safety
 /// Only a statically linked checked draw supplies the readable UTF-8 site
-/// bytes and the four aligned words. No borrowed data survives the call.
+/// bytes, the four aligned input words, and three writable, non-overlapping
+/// aligned i64 slots. No borrowed data survives the call. Failure writes none.
 #[no_mangle]
-pub unsafe extern "C" fn nuis_native_packet_draw_v1(
+pub unsafe extern "C" fn nuis_native_packet_draw_v2(
     site: *const u8,
     len: u64,
     slot: u32,
@@ -65,10 +79,70 @@ pub unsafe extern "C" fn nuis_native_packet_draw_v1(
     h: i64,
     v: i64,
     i: i64,
+    receipt_out: *mut [i64; 3],
+) -> i32 {
+    unsafe { submit(site, len, slot, words, w, h, v, i, receipt_out, None) }
+}
+
+/// # Safety
+/// The v2 draw preconditions also apply here. The storage pointer borrows
+/// exactly `count` aligned, initialized i64s from a live immutable snapshot
+/// until this synchronous call returns. It is never retained by the host.
+#[no_mangle]
+pub unsafe extern "C" fn nuis_native_packet_draw_v3(
+    site: *const u8,
+    len: u64,
+    slot: u32,
+    words: *const u32,
+    w: i64,
+    h: i64,
+    v: i64,
+    i: i64,
+    receipt_out: *mut [i64; 3],
+    storage_slot: u32,
+    snapshot: *const i64,
+    count: u64,
+) -> i32 {
+    if snapshot.is_null()
+        || storage_slot > 30
+        || storage_slot == slot
+        || !(1..=yir_core::native_scalar_session::MAX_PACKET_STORAGE_ELEMENTS as u64)
+            .contains(&count)
+    {
+        return 1;
+    }
+    let elements = unsafe { std::slice::from_raw_parts(snapshot, count as usize) };
+    unsafe {
+        submit(
+            site,
+            len,
+            slot,
+            words,
+            w,
+            h,
+            v,
+            i,
+            receipt_out,
+            Some((storage_slot, elements)),
+        )
+    }
+}
+
+unsafe fn submit(
+    site: *const u8,
+    len: u64,
+    slot: u32,
+    words: *const u32,
+    w: i64,
+    h: i64,
+    v: i64,
+    i: i64,
+    receipt_out: *mut [i64; 3],
+    storage: Option<(u32, &[i64])>,
 ) -> i32 {
     #[cfg(not(unix))]
     {
-        let _ = (site, len, slot, words, w, h, v, i);
+        let _ = (site, len, slot, words, w, h, v, i, receipt_out, storage);
         1
     }
     #[cfg(unix)]
@@ -76,6 +150,7 @@ pub unsafe extern "C" fn nuis_native_packet_draw_v1(
         let attempt = std::panic::catch_unwind(|| -> Result<(), String> {
             if site.is_null()
                 || words.is_null()
+                || receipt_out.is_null()
                 || !(1..=yir_core::native_scalar_session::MAX_PIPE_SITE_BYTES as u64).contains(&len)
                 || slot > 30
                 || [w, h, v, i].iter().any(|x| *x <= 0)
@@ -100,27 +175,40 @@ pub unsafe extern "C" fn nuis_native_packet_draw_v1(
                 instance_count: i as u64,
             }
             .to_dispatch();
+            let storage = storage
+                .map(|(slot, elements)| {
+                    yir_domain_shader::ShaderFragmentStorage::from_elements(slot as usize, elements)
+                })
+                .transpose()?;
             yir_domain_shader::bind_fragment_resources(
                 &mut args,
                 Some(yir_domain_shader::ShaderFragmentUniform {
                     slot: slot as usize,
                     bytes,
                 }),
-                None,
+                storage.as_ref(),
             )?;
             ACTIVE.with_borrow_mut(|active| {
-                let (client, node) = active.as_mut().ok_or("no live native draw authority")?;
-                if node.name != name {
+                let live = active.as_mut().ok_or("no live native draw authority")?;
+                if live.target.name != name {
                     return Err("native draw target identity mismatch".into());
                 }
-                let receipt = client
-                    .take(node, &args)
+                let (message, fence, frame) = live
+                    .client
+                    .take(&live.target, &args)
                     .map_err(|e| e.detail)?
                     .strict_draw_receipt(w as usize, h as usize)?;
+                let receipt = live.completion.complete(&live.target, fence)?;
+                if let Some(route) = &live.downlink {
+                    super::pipe_events::hold_frame(route.clone(), receipt.token, frame)?;
+                }
                 super::pipe_events::record_draw(
                     name,
-                    format!("effect shader.draw_instanced {name}: {receipt}"),
+                    format!("effect shader.draw_instanced {name}: {message}"),
                 );
+                unsafe {
+                    receipt_out.write([receipt.token, receipt.completion_clock, receipt.root]);
+                }
                 Ok(())
             })
         });
@@ -131,6 +219,39 @@ pub unsafe extern "C" fn nuis_native_packet_draw_v1(
                 1
             }
             Err(_) => 1,
+        }
+    }
+}
+
+/// # Safety
+/// The compiled pass supplies its readable UTF-8 site name for this call.
+#[no_mangle]
+pub unsafe extern "C" fn nuis_native_packet_pass_v1(site: *const u8, len: u64) -> i32 {
+    #[cfg(not(unix))]
+    {
+        let _ = (site, len);
+        0
+    } // No live draw session is admitted on this host.
+    #[cfg(unix)]
+    {
+        if site.is_null()
+            || !(1..=yir_core::native_scalar_session::MAX_PIPE_SITE_BYTES as u64).contains(&len)
+        {
+            return 1;
+        }
+        let Ok(name) =
+            std::str::from_utf8(unsafe { std::slice::from_raw_parts(site, len as usize) })
+        else {
+            return 1;
+        };
+        match std::panic::catch_unwind(|| {
+            ACTIVE.with_borrow_mut(|live| match live.as_mut() {
+                Some(live) => live.completion.prepare_pass(name),
+                None => Ok(()), // A folded pass in a non-drawing session has no observable clock.
+            })
+        }) {
+            Ok(Ok(())) => 0,
+            _ => 1,
         }
     }
 }

@@ -4,6 +4,7 @@
 use super::{function::FunctionAdmission, packet_draw, packet_uniform};
 use crate::types::{LlvmLoweringState, LlvmValueRef, StructLlvmValueRef};
 use std::collections::{BTreeMap, BTreeSet};
+use yir_core::native_scalar_session::FramePresentation;
 use yir_core::{Edge, EdgeKind, Node, YirModule};
 
 pub(crate) fn is_site(node: &Node) -> bool {
@@ -119,7 +120,9 @@ impl<'a> Edges<'a> {
         };
         let producer = a.nodes[base];
         let local_source = match op {
-            "immutable_window" => producer.op.full_name() == "cpu.struct",
+            "immutable_window" => {
+                producer.op.full_name() == "cpu.struct" || super::frame_downlink::payload(producer)
+            }
             "output_pipe" => producer.op.full_name() == "data.immutable_window",
             "input_pipe" => producer.op.full_name() == "data.output_pipe",
             "read_window" => {
@@ -201,6 +204,8 @@ impl<'a> Edges<'a> {
                 "input_pipe" => {
                     (consumes && dst.op.instruction == "read_window")
                         || (e.kind == EdgeKind::CrossDomainExchange
+                            && FramePresentation::parse(dst).is_some_and(|p| p.input == n.name))
+                        || (e.kind == EdgeKind::CrossDomainExchange
                             && packet_uniform::is_binding(dst)
                             && dst.op.args.get(1) == Some(&n.name))
                         || (e.kind == EdgeKind::CrossDomainExchange
@@ -244,6 +249,9 @@ pub(crate) struct LocalHandles {
     windows: BTreeMap<String, StructLlvmValueRef>,
     pipes: BTreeMap<String, StructLlvmValueRef>,
     uniforms: BTreeMap<String, String>,
+    receipts: super::packet_receipt::Receipts,
+    storage: super::packet_storage::Locals,
+    frames: BTreeMap<String, String>,
 }
 
 pub(crate) fn lower(
@@ -252,11 +260,63 @@ pub(crate) fn lower(
     handles: &mut LocalHandles,
     state: &mut LlvmLoweringState,
 ) -> Result<bool, String> {
+    if n.op.module == "cpu"
+        && matches!(
+            n.op.instruction.as_str(),
+            "buffer_len" | "load_at" | "store_at"
+        )
+        && n.op
+            .args
+            .first()
+            .and_then(|p| nodes.get(p.as_str()))
+            .is_some_and(|p| p.op.full_name() == "cpu.param_buffer_ref")
+    {
+        if !n.op.args[1..]
+            .iter()
+            .all(|id| matches!(state.registers.get(id), Some(LlvmValueRef::I64(_))))
+        {
+            return Err("strict borrowed Buffer indexing requires i64 words".into());
+        }
+        return Ok(false); // Reuse the checked (pointer, length) CPU memory lowering.
+    }
+    if super::packet_storage::memory(n) {
+        handles.storage.lower(n, nodes, state)?;
+        return Ok(true);
+    }
     if !handles.pipes.is_empty()
         && n.op.module == "cpu"
         && (n.op.instruction == "guard_return" || n.op.instruction.starts_with("return_"))
     {
         return Err("native Data pipe handoff cannot straddle a callback or helper return".into());
+    }
+    if super::frame_downlink::payload(n) {
+        let token = handles.receipts.frame_token(n, state)?;
+        handles.frames.insert(n.name.clone(), token);
+        return Ok(true);
+    }
+    let presentation = FramePresentation::parse(n);
+    if presentation.is_some()
+        || (n.op.module == "data"
+            && matches!(
+                n.op.instruction.as_str(),
+                "immutable_window" | "output_pipe" | "input_pipe"
+            ))
+    {
+        let input = presentation
+            .as_ref()
+            .map(|p| p.input)
+            .or_else(|| n.op.args.first().map(String::as_str));
+        if let Some(token) = input.and_then(|p| handles.frames.remove(p)) {
+            if n.op.instruction != "immutable_window" {
+                super::frame_downlink::emit(n, &token, state)?
+            }
+            if presentation.is_none() {
+                handles.frames.insert(n.name.clone(), token);
+            }
+            return Ok(true);
+        } else if presentation.is_some() {
+            return Err("native presentation has no received frame".into());
+        }
     }
     if !is_site(n) {
         return Ok(false);
@@ -278,7 +338,14 @@ pub(crate) fn lower(
                 }
             }
         }
-        packet_draw::lower(n, nodes, &handles.uniforms, state)?;
+        packet_draw::lower(
+            n,
+            nodes,
+            &handles.uniforms,
+            &handles.storage,
+            &mut handles.receipts,
+            state,
+        )?;
     } else if packet_uniform::is_binding(n) {
         let (slot, source) = packet_uniform::operands(n)?;
         let packet = handles

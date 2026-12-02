@@ -293,12 +293,16 @@ pub(crate) fn lower_cpu_call_node(
         } else if signature.native_value_return.is_some() {
             // Native value helpers preserve exact kinds even when called from
             // another helper, where resource callback admission does not run.
-            let exact = kind.scalar().and_then(|scalar| {
-                registers
-                    .get(arg)
-                    .and_then(|value| lower_scalar_value_arg(value, &scalar))
-            });
-            if exact.is_none() {
+            let exact = kind
+                .scalar()
+                .zip(registers.get(arg))
+                .is_some_and(|(scalar, value)| {
+                    lower_scalar_value_arg(value, &scalar).is_some()
+                        || (!signature.implicit_parameters.is_empty()
+                            && scalar == CpuCallScalarKind::BorrowedBuffer
+                            && matches!(value, LlvmValueRef::BorrowedBuffer { .. }))
+                });
+            if !exact {
                 return Err(format!(
                     "native value helper `{callee}` argument {index} must match its declared scalar kind"
                 ));

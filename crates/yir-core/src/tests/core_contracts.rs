@@ -534,6 +534,11 @@ fn parses_open_branch_effect_action_sequences_and_profiles_registered_operands()
         "head".to_owned(),
     ];
     let parsed = crate::parse_branch_effect_args(&encoded).expect("branch effect protocol");
+    for index in [2, 6] {
+        let mut bad = encoded.clone();
+        bad[index] = usize::MAX.to_string();
+        assert!(crate::parse_branch_effect_args(&bad).is_none());
+    }
     assert_eq!(parsed.then_actions.len(), 1);
     assert_eq!(parsed.else_actions.len(), 2);
     assert_eq!(parsed.else_actions[0].instruction, "load_value");

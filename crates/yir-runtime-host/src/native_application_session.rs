@@ -8,6 +8,9 @@ use yir_core::{
 use yir_exec::{ExecutionTrace, FunctionInvocation};
 
 mod draw;
+mod frame_downlink;
+#[cfg(unix)]
+mod draw_completion;
 mod entry;
 mod pipe_events;
 pub use entry::{

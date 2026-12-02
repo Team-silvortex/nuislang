@@ -51,10 +51,19 @@ not the start of this experiment. Reopen a lowering case when the application re
 
 The [ns-nova image showcase proofs](reference/nuis-native-ns-nova-image-showcase.md)
 track native control, packet windows/uplink, and the packaged headless
-LLVM projection plus live Metal draw. The strict packet frame admits an
-effect-only draw; the complete strict showcase still needs the second storage
-binding and frame/completion consumers. The reference records the limits and
-reproduction commands for both routes.
+LLVM projection plus live Metal draw. The strict packet frame updates Nuis state
+from a validated draw completion. The mixed-binding callback sends both a
+packet uniform and an owned pixel snapshot in one dispatch. It passes the
+returned RGBA8 frame through the Data output/input pair before Nuis decides
+whether to present it or release it. PixelMagic's Nuis checkerboard helper
+writes the callback's borrowed buffer. Nuis then reads the first pixel, calls
+`recolor_run`, and checks the returned end, write count and checksum. Across
+eight inputs, three draws produce two headless frame digests, matching GPU
+readbacks one and three. Invalid fills and rejected runs release their snapshot
+before Data or draw; a subsequent valid frame still presents. Callback state
+and per-event presentation counts match the reference. The full showcase keeps
+this storage region in a helper rather than directly in its registered callback;
+that strict native route is not yet admitted.
 
 The [2026-11-13 recalibration](reference/nuis-development-tensor-recalibration-2026-11-13.md)
 retains the preceding early/0 checkpoint. Current resource evidence is the

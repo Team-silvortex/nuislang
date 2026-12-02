@@ -10,9 +10,10 @@ use yir_exec::ExecutionTrace;
 pub(super) enum Event {
     Pipe(String, Vec<i64>),
     #[cfg(unix)]
-    Draw {
+    Site {
         site: String,
         message: String,
+        presented: Option<yir_core::FrameSurface>,
     },
 }
 #[cfg(unix)]
@@ -30,9 +31,10 @@ pub(super) fn record_draw(site: &str, message: String) {
             .as_mut()
             .expect("active strict callback")
             .events
-            .push(Event::Draw {
+            .push(Event::Site {
                 site: site.to_owned(),
                 message,
+                presented: None,
             })
     });
 }
@@ -40,6 +42,34 @@ pub(super) fn record_draw(site: &str, message: String) {
 struct Batch {
     events: Vec<Event>,
     overflow: bool,
+    #[cfg(unix)]
+    frame: super::frame_downlink::Slot,
+}
+#[cfg(unix)]
+pub(super) fn hold_frame(
+    route: std::rc::Rc<super::frame_downlink::Route>,
+    token: i64,
+    frame: yir_core::FrameSurface,
+) -> Result<(), String> {
+    ACTIVE.with_borrow_mut(|batch| {
+        let batch = batch.as_mut().ok_or("no active frame callback")?;
+        batch.frame.hold(route, token, frame)
+    })
+}
+#[cfg(unix)]
+pub(super) fn step_frame(site: &str, token: i64, choice: Option<bool>) -> Result<(), String> {
+    ACTIVE.with_borrow_mut(|batch| {
+        let batch = batch.as_mut().ok_or("no active frame callback")?;
+        let Some(event) = batch.frame.step(site, token, choice)? else {
+            return Ok(());
+        };
+        if batch.overflow || batch.events.len() >= 4096 {
+            batch.overflow = true;
+            return Err("strict frame event limit exceeded".into());
+        }
+        batch.events.push(event);
+        Ok(())
+    })
 }
 thread_local! { static ACTIVE: RefCell<Option<Batch>> = const { RefCell::new(None) }; }
 
@@ -53,6 +83,8 @@ pub(super) fn capture<T>(f: impl FnOnce() -> T) -> Result<(T, Vec<Event>), Strin
     let _scope = Restore(ACTIVE.replace(Some(Batch::default())));
     let value = f();
     let batch = ACTIVE.take().expect("active native callback");
+    #[cfg(unix)]
+    batch.frame.finish()?;
     if batch.overflow {
         return Err("native Data pipe event limit exceeded".into());
     }
@@ -125,7 +157,11 @@ impl<'a> SiteIndex<'a> {
             let (name, words) = match event {
                 Event::Pipe(name, words) => (name, words),
                 #[cfg(unix)]
-                Event::Draw { site, message } => {
+                Event::Site {
+                    site,
+                    message,
+                    presented,
+                } => {
                     text_bytes += message.len();
                     if text_bytes > 4 * 1024 * 1024 {
                         return Err("native callback trace byte limit exceeded".into());
@@ -145,6 +181,9 @@ impl<'a> SiteIndex<'a> {
                         .or_default()
                         .push(message.clone());
                     trace.events.push(message);
+                    if let Some(frame) = presented {
+                        trace.presented_frames.push(frame);
+                    }
                     continue;
                 }
             };

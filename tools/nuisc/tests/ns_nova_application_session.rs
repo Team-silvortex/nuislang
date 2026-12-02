@@ -5,6 +5,8 @@ use yir_runtime_host::{ApplicationSession, ApplicationSessionPhase};
 
 #[path = "ns_nova_application_session/native_outcome.rs"]
 mod native_outcome;
+#[path = "ns_nova_application_session/native_packet_storage.rs"]
+mod native_packet_storage;
 #[path = "ns_nova_application_session/native_profile_reads.rs"]
 mod native_profile_reads;
 

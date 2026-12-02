@@ -7,18 +7,22 @@ pub use yir_core::native_scalar_session::{
 use yir_core::YirModule;
 
 mod admission;
+mod buffer_borrows;
 pub(crate) mod aggregate_values;
 pub(crate) mod aggregates;
 mod build_policy;
 mod calls;
 pub(crate) mod data_windows;
 mod emit;
+mod frame_downlink;
 mod function;
 pub(crate) mod helper_entries;
 mod i64_prints;
 mod literal_prints;
 mod loop_work;
 mod packet_draw;
+mod packet_receipt;
+mod packet_storage;
 mod packet_uniform;
 mod pipe_events;
 mod profile_reads;

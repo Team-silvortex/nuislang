@@ -163,6 +163,9 @@ fn parse_actions<'a>(
 ) -> Option<Vec<BranchEffectAction<'a>>> {
     let count = args.get(*cursor)?.parse::<usize>().ok()?;
     *cursor += 1;
+    if count > (args.len() - *cursor) / 4 {
+        return None;
+    }
     let mut actions = Vec::with_capacity(count);
     for _ in 0..count {
         let module = args.get(*cursor)?.as_str();
@@ -170,6 +173,9 @@ fn parse_actions<'a>(
         let result = BranchEffectResult::parse(args.get(cursor.checked_add(2)?)?)?;
         let arity = args.get(cursor.checked_add(3)?)?.parse::<usize>().ok()?;
         *cursor = cursor.checked_add(4)?;
+        if arity > (args.len() - *cursor) / 2 {
+            return None;
+        }
         let mut operands = Vec::with_capacity(arity);
         for _ in 0..arity {
             let access = BranchEffectAccess::parse(args.get(*cursor)?)?;

@@ -24,6 +24,7 @@ the [versioning history](../docs/versioning/README.md), not the shortest start p
 | Current image application | [ns_nova_image_showcase](projects/domains/ns_nova_image_showcase/README.md). | Real Metal pixel work and explicit AppKit sessions through an embedded-YIR host, not fully native CPU or private-Nsld application closure. |
 | Smaller framework slice | [ns_nova_showcase](projects/domains/ns_nova_showcase). | Bounded frame/resource composition; see its own provider and platform requirements. |
 | Strict packet draw | [ns_nova_packet_draw](projects/domains/ns_nova_packet_draw/README.md). | A native CPU callback and a live Metal draw; a skipped input produces no GPU request. |
+| Strict image storage | [ns_nova_packet_storage](projects/domains/ns_nova_packet_storage/README.md). | A packet and pixel snapshot bind to one physical draw; Nuis presents or releases the RGBA8 frame after Data input. |
 | Linker pressure | [native_artifact_closure_demo](projects/tooling/native_artifact_closure_demo). | Inspect admission/finalizer evidence; a planned image is not automatically runnable. |
 | Domain or control stress | [kernel_tensor_demo](projects/kernel_tensor_demo), [window_controls_demo](projects/window_controls_demo). | Registered hardware/profile requirements and source admission still apply. |
 

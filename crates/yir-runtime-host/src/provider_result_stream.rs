@@ -133,16 +133,20 @@ pub(super) struct ProviderResultFrame {
 impl ProviderResultFrame {
     #[cfg(unix)]
     pub(super) fn strict_draw_receipt(
-        &self,
+        self,
         width: usize,
         height: usize,
-    ) -> Result<String, String> {
+    ) -> Result<(String, ProviderPhysicalCompletion, FrameSurface), String> {
         if self.shape != [width, height] {
             return Err("strict draw frame dimensions disagree with the native pass".into());
         }
-        Ok(format!(
-            "request={} rgba8={} completion={}",
-            self.request_id, self.payload_hash, self.completion_wire
+        Ok((
+            format!(
+                "request={} rgba8={} completion={}",
+                self.request_id, self.payload_hash, self.completion_wire
+            ),
+            self.completion,
+            FrameSurface::from_rgba8(width, height, self.payload)?,
         ))
     }
     #[cfg(unix)]

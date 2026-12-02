@@ -43,8 +43,13 @@ impl ShaderFragmentStorage {
                 "fragment u32 storage requires an owned integer buffer snapshot".to_owned(),
             );
         };
+        Self::from_elements(binding.slot, elements)
+    }
+
+    /// Snapshot the same Nuis i64 word representation for reference and native draws.
+    pub fn from_elements(slot: usize, elements: &[i64]) -> Result<Self, String> {
         let capability = ShaderFragmentStorageCapability {
-            slot: binding.slot,
+            slot,
             element_count: elements.len(),
         };
         capability.validate()?;

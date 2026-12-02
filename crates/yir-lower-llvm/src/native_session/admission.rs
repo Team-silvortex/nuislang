@@ -165,6 +165,14 @@ pub(super) fn select(
     admission
         .profile_reads
         .localize(&mut selected, &admission.nodes)?;
+    // In this profile the owned snapshot is an alloca, not a heap object.
+    // Returning reclaims it; on fallthrough the same snapshot stays live.
+    for n in &mut selected.nodes {
+        if super::packet_storage::snapshot_guard(n) {
+            n.op.instruction = "guard_return".into();
+            n.op.args.remove(1);
+        }
+    }
     Ok((selected, callbacks, state_layout))
 }
 

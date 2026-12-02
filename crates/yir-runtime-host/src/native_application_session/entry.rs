@@ -136,6 +136,19 @@ fn report_pipe_events(trace: &yir_exec::ExecutionTrace) {
             eprintln!("nuis: native_session_data_event={event}");
         } else if event.starts_with("effect shader.draw_instanced ") {
             eprintln!("nuis: native_session_draw_event={event}");
+        } else if event.starts_with("effect cpu.present_frame ") {
+            eprintln!("nuis: native_session_present_event={event}");
+        }
+    }
+    for frame in &trace.presented_frames {
+        if let Some(bytes) = &frame.rgba8 {
+            eprintln!(
+                "nuis: native_session_frame={}x{};rgba8_fnv1a64={};bytes={}",
+                frame.width,
+                frame.height,
+                yir_core::provider_runtime_ipc::hash_bytes(bytes),
+                bytes.len()
+            );
         }
     }
 }

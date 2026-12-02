@@ -1,0 +1,48 @@
+use data FabricPlane;
+use cpu PixelMagicPixels;
+use shader PixelMagicImageSurface;
+
+mod cpu Main {
+  struct FrameState { draws: i64, clock: i64 }
+  struct TintPacket { color: i64, speed: i64, blue: i64, alpha: i64 }
+
+  fn open_frame() -> FrameState { return FrameState {draws: 0, clock: 0}; }
+
+  fn render_frame(state: FrameState, channel: i64) -> FrameState {
+    if channel < 0 { return state; }
+    let pixels: ref Buffer = alloc_buffer(768, 0);
+    let phase: i64 = if channel == 3 { 2 } else { channel % 2 };
+    let filled: bool = PixelMagicPixels.fill_checkerboard(pixels, 32, 24, 4, phase);
+    // Exercise the same run validation as the showcase, including rejected edits.
+    let start: i64 = if channel == 4 { 8 } else { if channel == 5 { 1 } else { 0 } };
+    let green: i64 = if channel == 6 { 4278255361 } else { 4278255360 };
+    let marker: PixelRunStats = PixelMagicPixels.recolor_run(pixels, start, 32, pixels[0], green);
+    let snapshot: Bytes = copy_bytes(pixels);
+    pixels[0] = 0;
+    free(pixels);
+    if filled == false { return state; }
+    if marker.end != 4 || marker.written != 4 || marker.checksum != 17113021440 { return state; }
+    let packet: TintPacket = TintPacket {color: 10 + channel, speed: 1, blue: 2, alpha: 1};
+    let window: Window<TintPacket> = data_immutable_window(packet, 0, 1);
+    let pipe: Pipe<Window<TintPacket>> = data_output_pipe(window);
+    let received: Window<TintPacket> = data_input_pipe(pipe);
+    let pass: Pass = shader_profile_begin_pass("PixelMagicImageSurface");
+    let storage: Binding = shader_storage_binding(3, snapshot);
+    let uniform: Binding = shader_uniform_binding(2, received);
+    let pipeline: Pipeline = shader_profile_pipeline("PixelMagicImageSurface");
+    let set: BindingSet = shader_bind_set(pipeline, uniform, storage);
+    let result: ShaderResult<Frame> = shader_result(shader_draw_instanced(pass, received, 3, 1, set));
+    let frame: Window<Frame> = data_immutable_window(shader_value(result), 0, 1);
+    let downlink: Pipe<Window<Frame>> = data_output_pipe(frame);
+    let host_frame: Window<Frame> = data_input_pipe(downlink);
+    if channel != 2 { cpu_present_frame(host_frame); }
+    return FrameState {draws: state.draws + 1, clock: shader_completion_clock(result)};
+  }
+
+  fn close_frame(state: FrameState) -> FrameState { return state; }
+  fn main() {
+    let initial: FrameState = open_frame();
+    let drawn: FrameState = render_frame(initial, 0);
+    print(drawn.draws);
+  }
+}

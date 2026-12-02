@@ -1,6 +1,6 @@
-//! Strict, effect-only packet draw. Immutable pass facts are folded; the
+//! Strict packet draw. Immutable pass facts are folded; the
 //! received SSA binding and draw counts are consumed at the executed site.
-use super::{function::FunctionAdmission, packet_uniform::DESCRIPTOR};
+use super::{function::FunctionAdmission, packet_receipt, packet_uniform::DESCRIPTOR};
 use crate::{
     emit_utils::{fresh_block, fresh_global, fresh_reg, llvm_c_string_bytes},
     types::{LlvmLoweringState, LlvmValueRef},
@@ -14,10 +14,45 @@ use yir_core::{Edge, EdgeKind, Node, YirModule};
 type Nodes<'a> = BTreeMap<&'a str, &'a Node>;
 pub(super) fn is_site(n: &Node) -> bool {
     n.op.module == "shader"
-        && matches!(
-            n.op.instruction.as_str(),
-            "begin_pass" | "bind_set" | "draw_instanced"
-        )
+        && (packet_receipt::projection(&n.op.instruction)
+            || matches!(
+                n.op.instruction.as_str(),
+                "begin_pass"
+                    | "bind_set"
+                    | "draw_instanced"
+                    | "observe"
+                    | "storage_binding"
+                    | "value"
+            ))
+}
+
+fn set_bindings<'a>(set: &Node, nodes: &Nodes<'a>) -> Option<(&'a Node, Option<&'a Node>)> {
+    let (_, args) = set.op.args.split_first()?;
+    let mut uniform = None;
+    let mut storage = None;
+    for id in args {
+        let b = *nodes.get(id.as_str())?;
+        if b.resource != set.resource {
+            return None;
+        }
+        match b.op.full_name().as_str() {
+            "shader.uniform_binding" if uniform.is_none() => uniform = Some(b),
+            "shader.storage_binding" if storage.is_none() => storage = Some(b),
+            _ => return None,
+        }
+    }
+    let u = uniform?;
+    let (u_slot, _) = super::packet_uniform::operands(u).ok()?;
+    if let Some(b) = storage {
+        let [slot, _] = b.op.args.as_slice() else {
+            return None;
+        };
+        let slot = slot.parse::<u32>().ok()?;
+        if slot > 30 || slot == u_slot {
+            return None;
+        }
+    }
+    Some((u, storage))
 }
 
 pub(super) fn matching_binding<'a>(draw: &Node, nodes: &Nodes<'a>) -> Option<&'a Node> {
@@ -25,10 +60,8 @@ pub(super) fn matching_binding<'a>(draw: &Node, nodes: &Nodes<'a>) -> Option<&'a
         return None;
     };
     let (pass, set) = (nodes.get(pass.as_str())?, nodes.get(set.as_str())?);
-    let [pipe, binding] = set.op.args.as_slice() else {
-        return None;
-    };
-    let binding = *nodes.get(binding.as_str())?;
+    let pipe = set.op.args.first()?;
+    let (binding, _) = set_bindings(set, nodes)?;
     (pass.op.full_name() == "shader.begin_pass"
         && pass.op.args.get(1) == Some(pipe)
         && set.op.full_name() == "shader.bind_set"
@@ -76,7 +109,7 @@ pub(super) fn check<'a>(
     a: &FunctionAdmission<'_>,
     body: &BTreeSet<&str>,
     owned: &BTreeSet<&str>,
-    incoming: impl Iterator<Item = &'a Edge>,
+    incoming: impl Iterator<Item = &'a Edge> + Clone,
     outgoing: impl Iterator<Item = &'a Edge>,
     retained: &mut BTreeSet<String>,
 ) -> Result<(), String> {
@@ -86,11 +119,25 @@ pub(super) fn check<'a>(
             extent(n, &a.nodes)?;
         }
         "bind_set"
+            if set_bindings(n, &a.nodes).is_some()
+                && n.op.args[1..].iter().all(|b| body.contains(b.as_str())) => {}
+        "storage_binding"
             if n.op.args.len() == 2
-                && a.nodes.get(n.op.args[1].as_str()).is_some_and(|b| {
-                    body.contains(b.name.as_str()) && super::packet_uniform::is_binding(b)
-                }) => {}
+                && body.contains(n.op.args[1].as_str())
+                && incoming
+                    .clone()
+                    .any(|e| e.kind == EdgeKind::CrossDomainExchange && e.from == n.op.args[1]) => {
+        }
         "draw_instanced" if matching_binding(n, &a.nodes).is_some() => {}
+        op if op == "observe" || op == "value" || packet_receipt::projection(op) => {
+            if !packet_receipt::admits(n, &a.nodes, body)
+                || !incoming
+                    .clone()
+                    .any(|e| e.kind == EdgeKind::Dep && n.op.args.first() == Some(&e.from))
+            {
+                return Err(format!("native shader.{op} requires a local frame receipt and its producer dependency: {}", n.name));
+            }
+        }
         _ => {
             return Err(format!(
             "native packet draw requires a single uniform bound to the same received window: {}",
@@ -142,12 +189,34 @@ pub(super) fn check<'a>(
     }
     for e in outgoing {
         let dst = a.nodes[e.to.as_str()];
-        if !body.contains(e.to.as_str())
-            || (matches!(e.kind, EdgeKind::Dep | EdgeKind::CrossDomainExchange)
-                && !(op != "draw_instanced"
-                    && dst.op.full_name() == "shader.draw_instanced"
-                    && dst.op.args.get(if op == "begin_pass" { 0 } else { 4 }) == Some(&n.name)))
-        {
+        let reads = matches!(e.kind, EdgeKind::Dep | EdgeKind::CrossDomainExchange);
+        let consumer = match op {
+            "storage_binding" => {
+                dst.op.full_name() == "shader.bind_set"
+                    && e.kind == EdgeKind::Dep
+                    && dst.op.args.iter().skip(1).any(|id| id == &n.name)
+            }
+            "begin_pass" | "bind_set" => {
+                dst.op.full_name() == "shader.draw_instanced"
+                    && dst.op.args.get(if op == "begin_pass" { 0 } else { 4 }) == Some(&n.name)
+            }
+            "draw_instanced" => {
+                dst.op.full_name() == "shader.observe" && dst.op.args.first() == Some(&n.name)
+            }
+            "observe" => {
+                dst.op.module == "shader"
+                    && (packet_receipt::projection(&dst.op.instruction)
+                        || super::frame_downlink::payload(dst))
+                    && dst.op.args.first() == Some(&n.name)
+            }
+            "value" => {
+                dst.op.full_name() == "data.immutable_window"
+                    && dst.op.args.first() == Some(&n.name)
+                    && e.kind == EdgeKind::CrossDomainExchange
+            }
+            _ => dst.op.module == "cpu" && e.kind == EdgeKind::CrossDomainExchange,
+        };
+        if !body.contains(e.to.as_str()) || (reads && !consumer) {
             return Err(format!(
                 "native packet {op} cannot export a value to {}",
                 dst.op.full_name()
@@ -164,6 +233,13 @@ fn site_symbol(name: &str) -> String {
     )
 }
 pub(super) fn append_sites(module: &YirModule, ir: &mut String) -> Result<bool, String> {
+    if module
+        .nodes
+        .iter()
+        .any(|n| n.op.full_name() == "shader.begin_pass")
+    {
+        ir.push_str("\ndeclare i32 @nuis_native_packet_pass_v1(ptr, i64)\n");
+    }
     let draws = module
         .nodes
         .iter()
@@ -186,8 +262,24 @@ pub(super) fn append_sites(module: &YirModule, ir: &mut String) -> Result<bool, 
         .unwrap();
     }
     ir.push_str(&projector);
+    if module.nodes.iter().any(super::frame_downlink::payload) {
+        ir.push_str("\ndeclare i32 @nuis_native_frame_step_v1(ptr, i64, i64)\n");
+        if module.nodes.iter().any(|n| {
+            yir_core::native_scalar_session::FramePresentation::parse(n)
+                .is_some_and(|p| p.guard.is_some())
+        }) {
+            ir.push_str("declare i32 @nuis_native_frame_choose_v1(ptr, i64, i64, i32)\n");
+        }
+    }
+    if module
+        .nodes
+        .iter()
+        .any(|n| n.op.full_name() == "shader.storage_binding")
+    {
+        ir.push_str(super::packet_storage::HELPERS);
+    }
     ir.push_str(
-        "\ndeclare i32 @nuis_native_packet_draw_v1(ptr, i64, i32, ptr, i64, i64, i64, i64)\n",
+        "\ndeclare i32 @nuis_native_packet_draw_v2(ptr, i64, i32, ptr, i64, i64, i64, i64, ptr)\n",
     );
     Ok(true)
 }
@@ -196,9 +288,41 @@ pub(super) fn lower(
     n: &Node,
     nodes: &Nodes<'_>,
     bindings: &BTreeMap<String, String>,
+    storage: &super::packet_storage::Locals,
+    receipts: &mut packet_receipt::Receipts,
     s: &mut LlvmLoweringState,
 ) -> Result<(), String> {
-    if n.op.instruction != "draw_instanced" {
+    if n.op.instruction == "observe" || packet_receipt::projection(&n.op.instruction) {
+        return receipts.lower(n, s);
+    }
+    if n.op.instruction == "bind_set" || n.op.instruction == "storage_binding" {
+        return Ok(());
+    }
+    if n.name.len() > yir_core::native_scalar_session::MAX_PIPE_SITE_BYTES {
+        return Err("native draw site name exceeds its bound".into());
+    }
+    let site = fresh_global(&mut s.next_global);
+    let (bytes, len) = llvm_c_string_bytes(&n.name);
+    s.globals.push(format!(
+        "{site} = private unnamed_addr constant [{len} x i8] c\"{bytes}\""
+    ));
+    if n.op.instruction == "begin_pass" {
+        let status = fresh_reg(&mut s.next_reg);
+        let ok = fresh_reg(&mut s.next_reg);
+        let fail = fresh_block(&mut s.next_block, "pass.fail");
+        let done = fresh_block(&mut s.next_block, "pass.done");
+        s.body.extend([
+            format!(
+                "  {status} = call i32 @nuis_native_packet_pass_v1(ptr {site}, i64 {})",
+                n.name.len()
+            ),
+            format!("  {ok} = icmp eq i32 {status}, 0"),
+            format!("  br i1 {ok}, label %{done}, label %{fail}"),
+            format!("{fail}:"),
+            "  call void @llvm.trap()".into(),
+            "  unreachable".into(),
+            format!("{done}:"),
+        ]);
         return Ok(());
     }
     let binding = matching_binding(n, nodes).ok_or("native draw binding mismatch")?;
@@ -214,21 +338,25 @@ pub(super) fn lower(
             .map_err(|_| "native draw requires i64 counts"),
     };
     let (v, i) = (count(&n.op.args[2])?, count(&n.op.args[3])?);
-    if n.name.len() > yir_core::native_scalar_session::MAX_PIPE_SITE_BYTES {
-        return Err("native draw site name exceeds its bound".into());
-    }
-    let site = fresh_global(&mut s.next_global);
-    let (bytes, len) = llvm_c_string_bytes(&n.name);
-    s.globals.push(format!(
-        "{site} = private unnamed_addr constant [{len} x i8] c\"{bytes}\""
-    ));
     let mut reg = || fresh_reg(&mut s.next_reg);
     let (slot, width, words, buf, out, id, status, ok) =
         (reg(), reg(), reg(), reg(), reg(), reg(), reg(), reg());
     let dispatch = fresh_block(&mut s.next_block, "draw.submit");
     let fail = fresh_block(&mut s.next_block, "draw.fail");
     let done = fresh_block(&mut s.next_block, "draw.done");
-    let (sent, success) = (reg(), reg());
+    let (slots, sent, success, receipt) = (reg(), reg(), reg(), reg());
+    let (_, storage_binding) =
+        set_bindings(nodes[n.op.args[4].as_str()], nodes).ok_or("invalid draw set")?;
+    let base=format!("ptr {site}, i64 {}, i32 {slot}, ptr {out}, i64 {w}, i64 {h}, i64 {v}, i64 {i}, ptr {slots}",n.name.len());
+    let call = if let Some(b) = storage_binding {
+        let (snapshot, count) = storage.snapshot(b)?;
+        let slot = b.op.args[0]
+            .parse::<u32>()
+            .map_err(|_| "invalid storage slot")?;
+        format!("@nuis_native_packet_draw_v3({base}, i32 {slot}, ptr {snapshot}, i64 {count})")
+    } else {
+        format!("@nuis_native_packet_draw_v2({base})")
+    };
     s.body.extend([
         format!("  {slot} = extractvalue {DESCRIPTOR} {descriptor}, 0"),
         format!("  {width} = extractvalue {DESCRIPTOR} {descriptor}, 1"),
@@ -240,9 +368,12 @@ pub(super) fn lower(
         format!("  {status} = call i32 @nuis_packet_projection_v1(i32 {id}, i32 {slot}, i32 {width}, ptr {buf}, ptr {out})"),
         format!("  {ok} = icmp eq i32 {status}, 0"),
         format!("  br i1 {ok}, label %{dispatch}, label %{fail}"),format!("{dispatch}:"),
-        format!("  {sent} = call i32 @nuis_native_packet_draw_v1(ptr {site}, i64 {}, i32 {slot}, ptr {out}, i64 {w}, i64 {h}, i64 {v}, i64 {i})",n.name.len()),
+        format!("  {slots} = alloca [3 x i64], align 8"),
+        format!("  {sent} = call i32 {call}"),
         format!("  {success} = icmp eq i32 {sent}, 0"), format!("  br i1 {success}, label %{done}, label %{fail}"),
-        format!("{fail}:"),"  call void @llvm.trap()".into(),"  unreachable".into(),format!("{done}:")
+        format!("{fail}:"),"  call void @llvm.trap()".into(),"  unreachable".into(),format!("{done}:"),
+        format!("  {receipt} = load [3 x i64], ptr {slots}, align 8")
     ]);
+    receipts.bind(n, receipt);
     Ok(())
 }

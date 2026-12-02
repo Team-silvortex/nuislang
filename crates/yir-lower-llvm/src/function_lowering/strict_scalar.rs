@@ -298,6 +298,14 @@ fn require_value(
     kind: CpuCallScalarKind,
     registers: &BTreeMap<String, LlvmValueRef>,
 ) -> Result<(), String> {
+    if kind == CpuCallScalarKind::BorrowedBuffer
+        && matches!(
+            registers.get(name),
+            Some(LlvmValueRef::BorrowedBuffer { .. })
+        )
+    {
+        return Ok(());
+    }
     if registers
         .get(name)
         .and_then(|value| crate::call_lowering::lower_scalar_value_arg(value, &kind))
