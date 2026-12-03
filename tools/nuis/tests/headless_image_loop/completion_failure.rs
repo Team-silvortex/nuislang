@@ -1,85 +1,17 @@
 use super::terminal_probe::{accept_peer, accepted_states, assert_only_first_frame};
 use super::*;
 use std::{
-    io::{self, Read, Write},
-    os::unix::{
-        fs::DirBuilderExt,
-        net::{UnixListener, UnixStream},
-    },
+    io::{self, Read},
+    os::unix::{fs::DirBuilderExt, net::UnixListener},
 };
-use yir_core::{
-    native_scalar_session::NativeProviderTerminal, provider_runtime_ipc::Message,
-    ProviderPhysicalCompletion,
-};
+use yir_core::{native_scalar_session::NativeProviderTerminal, provider_runtime_ipc::Message};
 
 #[path = "fresh_session.rs"]
 mod fresh_session;
 
-#[derive(Clone, Copy, Debug)]
-enum Fault {
-    Malformed,
-    Stale,
-}
-
-// The production nsdb server flushes each whole IPC message. Intercept a reply
-// only after device execution; neither the dispatch nor its pixels are faked.
-struct ReplyTap {
-    socket: UnixStream,
-    pending: Vec<u8>,
-    fault: Fault,
-    first: Option<ProviderPhysicalCompletion>,
-    frames: usize,
-}
-
-impl Read for ReplyTap {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.socket.read(buf)
-    }
-}
-
-impl Write for ReplyTap {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.pending.extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        let mut bytes = std::mem::take(&mut self.pending);
-        let mut input = bytes.as_slice();
-        let message = Message::read_from(&mut input).unwrap();
-        assert!(input.is_empty());
-        if let Message::Frame(mut frame) = message {
-            assert_eq!(frame.sequence, self.frames);
-            assert!(self.frames < 2);
-            assert_eq!(frame.payload, expected_frame(self.frames));
-            let fence = ProviderPhysicalCompletion::parse(&frame.completion_wire).unwrap();
-            if let Some(first) = &self.first {
-                assert!(fence.source_clock > first.source_clock);
-                match self.fault {
-                    Fault::Malformed => {
-                        // Damage only the fence contract tag, not the framing,
-                        // payload hash or byte count. Deliver the entire reply.
-                        let at = bytes
-                            .windows(frame.completion_wire.len())
-                            .position(|s| s == frame.completion_wire.as_bytes())
-                            .unwrap();
-                        bytes[at] = b'!';
-                    }
-                    Fault::Stale => {
-                        frame.completion_wire = first.to_wire();
-                        bytes.clear();
-                        Message::Frame(frame).write_to(&mut bytes).unwrap();
-                    }
-                }
-            } else {
-                self.first = Some(fence);
-            }
-            self.frames += 1;
-        }
-        self.socket.write_all(&bytes)?;
-        self.socket.flush()
-    }
-}
+#[path = "../support/completion_tap.rs"]
+mod completion_tap;
+use completion_tap::{Fault, ReplyTap};
 
 #[test]
 fn invalid_second_completion_does_not_retry_redeliver_or_commit() {
@@ -124,13 +56,10 @@ fn invalid_second_completion_does_not_retry_redeliver_or_commit() {
         listener.set_nonblocking(true).unwrap();
         let (status, _, log) = thread::scope(|scope| {
             let server = scope.spawn(|| {
-                let mut tap = ReplyTap {
-                    socket: accept_peer(&listener),
-                    pending: Vec::new(),
-                    fault,
-                    first: None,
-                    frames: 0,
-                };
+                let mut tap = ReplyTap::new(accept_peer(&listener), fault, |sequence, pixels| {
+                    assert_eq!(pixels, expected_frame(sequence));
+                    Ok(())
+                });
                 let mut requests = Vec::new();
                 let err =
                     nsdb::serve_runtime_provider_session_with_request_reader(&out, &mut tap, |s| {

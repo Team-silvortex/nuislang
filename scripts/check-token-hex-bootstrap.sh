@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Compare two built compilers without sharing project caches or rebuilding Cargo.
 set -euo pipefail
-if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window ) ]]; then
-    echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window]" >&2
+if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window && $3 != --showcase-window-live && $3 != --showcase-window-reject-live && $3 != --showcase-window-disconnect-live && $3 != --showcase-window-completion-live && $3 != --showcase-image && $3 != --showcase-image-live && $3 != --showcase-tile-live && $3 != --showcase-reload-live ) ]]; then
+    echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-tile-live|--showcase-reload-live]" >&2
+    exit 2
+fi
+if [[ ${3:-} == *-live && $(uname -s)/$(uname -m) != Darwin/arm64 ]]; then
+    echo "the live showcase gates require an Apple Silicon Metal host" >&2
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -223,12 +227,29 @@ cmp "$work/quoted.expected" "$work/quote-candidate/stdout"
 cmp "$work/quoted.expected" "$work/quote-stage0/stdout"
 echo "token-scan: cold quoted-string handoffs identical; both binaries wrote the expected bytes"
 
-if [[ ${3:-} == --showcase-window ]]; then
+if [[ $# == 3 ]]; then
+    registration=${3#--showcase-}
+    registration=${registration%-live}
+    registration=${registration%-disconnect}
+    registration=${registration%-completion}
     demo="$root/examples/projects/domains/ns_nova_image_showcase"
-    dir="$work/showcase-window"
+    if [[ $3 == --showcase-window-reject-live ]]; then
+        registration=window
+        variant="$work/window-reject-source"
+        mkdir "$variant"
+        cp "$demo"/*.ns "$demo"/*.toml "$variant/"
+        # Keep frame zero intact; only the second draw exceeds the real provider budget.
+        awk -v needle='shader_profile_instance_count("PixelMagicImageSurface") + frame_index;' '
+            index($0, needle) { at=index($0, needle)+length(needle)-1; $0=substr($0,1,at-1) " * 128" substr($0,at); n++ }
+            { print }
+            END { if (n != 1) exit 1 }
+        ' "$demo/main.ns" >"$variant/main.ns"
+        demo="$variant"
+    fi
+    dir="$work/showcase-$registration"
     mkdir -p "$dir/project"
     cp "$demo"/*.ns "$demo"/*.toml "$dir/project/"
-    cold_compile "$2" "$dir" --packaging-mode native-session-aot-bundle:window
+    cold_compile "$2" "$dir" --packaging-mode "native-session-aot-bundle:$registration"
     require_native "$dir"
     grep -Fxq "$quote_marker" "$dir/log" || { echo "no native quote scan in showcase build" >&2; exit 1; }
     grep -Fxq "$single_comparison" "$dir/log" || { echo "no native comparison recognized in showcase build" >&2; exit 1; }
@@ -239,7 +260,44 @@ if [[ ${3:-} == --showcase-window ]]; then
     reference="$work/showcase-stage0"
     mkdir -p "$reference/project"
     cp "$demo"/*.ns "$demo"/*.toml "$reference/project/"
-    cold_compile "$1" "$reference" --packaging-mode native-session-aot-bundle:window
+    cold_compile "$1" "$reference" --packaging-mode "native-session-aot-bundle:$registration"
+    if grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$reference/log"; then
+        echo "showcase stage0 unexpectedly used Nuis frontend components" >&2; exit 1
+    fi
+    "$1" verify-build-manifest "$reference/out/nuis.build.manifest.toml" >/dev/null
     compare_handoffs "$reference/out" "$dir/out" ns_nova_image_showcase
-    echo "token-hex: strict showcase window cold handoffs identical and candidate manifest verified by stage0 (no GPU execution)"
+    cmp "$reference/out/ns_nova_image_showcase.ll" "$dir/out/ns_nova_image_showcase.ll"
+    if [[ $registration == image ]]; then
+        for lane in "$reference" "$dir"; do
+            if (cd "$lane/out" && unset NUIS_YIR_PROVIDER_DISPATCH_SOCKET NUIS_YIR_PROVIDER_RESULT_STREAM &&
+                PATH='' ./ns_nova_image_showcase --application-session image --open-args 640,400,60,0 --close-args 17) >"$lane/no-provider.log" 2>&1; then
+                echo "strict image started without a draw provider" >&2
+                exit 1
+            fi
+            grep -Fq 'strict draw requires a live provider; no reference fallback' "$lane/no-provider.log"
+            if grep -Eq '^nuis: native_session_(state|completed|draw_event)=' "$lane/no-provider.log"; then
+                echo "strict image reported delivery without a draw provider" >&2
+                exit 1
+            fi
+        done
+    fi
+    echo "token-hex: strict showcase $registration cold handoffs and LLVM identical; both manifests verified by stage0"
+    if [[ $3 == --showcase-window-completion-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --completion-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-window-disconnect-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --disconnect-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-window-reject-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --rejection-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-tile-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --tile-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-reload-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --reload-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-window-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --bundle-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-image-live ]]; then
+        NUIS_BOOTSTRAP_STAGE0_IMAGE="$reference/out" NUIS_BOOTSTRAP_CANDIDATE_IMAGE="$dir/out" \
+            cargo test --manifest-path "$root/Cargo.toml" --locked -j1 -p nuis --test headless_image_loop \
+            strict_image::bootstrap_pair_draws_and_closes -- --exact --ignored --nocapture 2>&1 | tee "$work/live.log"
+        grep -Fxq 'strict-image-live: both native deliveries verified' "$work/live.log"
+    fi
 fi

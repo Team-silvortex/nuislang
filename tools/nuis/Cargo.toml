@@ -8,6 +8,16 @@ repository.workspace = true
 readme.workspace = true
 description = "Front-door workflow tool for the Nuis toolchain."
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nuis_window_wire_probe)'] }
+
+[features]
+live-window-probes = []
+
+[[example]]
+name = "window_wire_probe"
+required-features = ["live-window-probes"]
+
 [dependencies]
 nuis-artifact = { path = "../../crates/nuis-artifact" }
 nuis-semantics = { path = "../../crates/nuis-semantics" }

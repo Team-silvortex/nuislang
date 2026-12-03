@@ -413,6 +413,7 @@ pub(super) fn verify_expr_tree(
         | NirExpr::CastF64ToI64(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::CopyBufferOwned(inner)
         | NirExpr::BytesLen(inner)

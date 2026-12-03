@@ -87,6 +87,17 @@ Text order is not the execution model.
 
 Execution order is derived from the graph.
 
+`unit-enum <parent> <case> [<case> ...]` is optional module metadata, not
+an instruction, a resource, or an ordering edge. It declares the complete set
+of distinct unit cases of one nominal enum; case names are leaves, and each
+parent may be declared once. The compiler emits this for predicates on
+non-generic unit-only declarations, including after helper inlining. Strict
+CPU session lowering checks the predicate and every literal/select input
+against this set (at most 64 cases with distinct discriminants). When a
+private call or return also supplies an enum layout, the two must agree. YIR
+without this metadata can still use its existing private layout witness; a
+dotted type name alone does not prove membership.
+
 ## Preferred Style
 
 The current repository now tries to keep handwritten `YIR` examples in one
@@ -384,6 +395,17 @@ Current model:
 * `cpu.alloc_buffer` allocates one buffer object
 * pointers are currently modeled as a narrow object-handle surface, not a
   full general memory model
+
+## Read-only session input
+
+Separate from heap pointers, `cpu.session_input_byte <node> <cpu> <i64-offset>`
+reads one unsigned octet as i64 from an optional immutable session attachment.
+Absence, negative offsets and offsets beyond the last byte return -1. The
+instruction neither opens a file nor exposes an address. The strict packaged
+launcher can bind one regular file with `--input-file PATH` (at most 1 MiB)
+before opening the session. The snapshot stays fixed through close; ordinary
+AOT entries have no attachment. This is not an owned Nuis `Bytes` return or
+a way to replace an attachment mid-session.
 
 ## Rust-like verifier rules
 

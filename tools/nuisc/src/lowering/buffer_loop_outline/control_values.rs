@@ -52,6 +52,9 @@ pub(super) fn value_type(
 ) -> Option<NirTypeRef> {
     match expr {
         NirExpr::Int(_) => Some(scalar_type("i64")),
+        NirExpr::SessionInputByte(index) => (value_type(index, scope, catalog, layouts)?
+            == scalar_type("i64"))
+        .then(|| scalar_type("i64")),
         NirExpr::Bool(_) => Some(scalar_type("bool")),
         NirExpr::F32(_) if layouts.scalar("f32") => Some(scalar_type("f32")),
         NirExpr::F64(_) if layouts.scalar("f64") => Some(scalar_type("f64")),
@@ -168,6 +171,7 @@ pub(super) fn collect_inputs(expr: &NirExpr, inputs: &mut BTreeSet<String>) {
         // Enclosing branch capture runs after loop normalization, which inserts
         // these private conversions. Source admission still uses value_type.
         NirExpr::FieldAccess { base, .. }
+        | NirExpr::SessionInputByte(base)
         | NirExpr::CastI64ToI32(base)
         | NirExpr::CastI32ToI64(base)
         | NirExpr::PackF64Word(base)

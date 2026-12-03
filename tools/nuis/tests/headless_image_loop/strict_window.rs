@@ -27,11 +27,11 @@ fn run(bad_checksum: bool) {
             fs::copy(project.join(path), copy.join(path)).unwrap();
         }
         let source = fs::read_to_string(project.join("main.ns")).unwrap();
-        let needle = "pixels[0], 4278255360)";
+        let needle = "pixels[0], marker_word)";
         assert_eq!(source.matches(needle).count(), 1);
         fs::write(
             copy.join("main.ns"),
-            source.replace(needle, "pixels[0], 4278255360 + frame_index)"),
+            source.replace(needle, "pixels[0], marker_word + frame_index)"),
         )
         .unwrap();
         copy

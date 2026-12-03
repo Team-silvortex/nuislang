@@ -83,10 +83,45 @@ finite compiler-module migration plan.
 | `nuisc/native-resource-session-callbacks` | active/95 | Checked Result callbacks preserve ownership across paired joins; explicit/inferred/aliased i64 shadows have lexical identities and source-free delivery. Record helper calls, captured writes, arbitrary layouts, windows and provider completion remain open. |
 | `application-session/lifecycle-failure-resource-safety` | early/0 | Scalar-state failed cleanup is tested, but cancellation, resize and in-flight close must still account for owned resource capabilities. |
 | `shader/shader-resource-bindings` | early/15 | Image and parameter bindings execute through registered, reflected resource contracts. |
-| `ns-nova/interactive-image-workflow` | early/0 | Load, zoom, parameter change, redraw and export operate in one Nuis-owned application. |
+| `ns-nova/interactive-image-workflow` | early/0 | A pending marker edit does not affect the saved frame. Both compiler lanes open the resulting canonical 160x120 P6 in a fresh strict `reload` window. Nuis samples a 32x24 grid; each installed frame matches the independent byte oracle. Replacing an image in the same window, preserving it on failure and zoom remain open. |
 | `ns-nova/sustained-runtime-performance` | early/0 | Repeatable cold/warm and sustained measurements with semantic and resource checks. |
-| `bootstrap/compiler-component-ownership-transfer` | early/70 | Nine [native frontend components](nuis-bootstrap-token-hex.md#seed-the-next-generation); both generations exercise cold handoffs and a CLI with exactly one selected RHS write. The strict window exercises both logical operators. For [strict image](nuis-bootstrap-token-hex.md#strict-image-registration), stage0 and a candidate emitted identical YIR dumps but both stopped on missing nominal enum evidence in `NovaAppRuntime.close`, before artifact handoff. Rust still builds the AST and hosts the compiler. |
-| `nuisc/native-cpu-frame-dispatch` | early/10 | Native stateful frame/event execution matches the retained embedded-YIR reference. |
+| `bootstrap/compiler-component-ownership-transfer` | early/70 | Nine [native frontend components](nuis-bootstrap-token-hex.md#seed-the-next-generation); both generations exercise cold handoffs and a CLI with exactly one selected RHS write. For strict image, both generations match stage0 at build time. On [live M2 Metal](nuis-bootstrap-token-hex.md#live-image-delivery), stage0 and one seeded candidate each delivered two pixel-checked frames with matching Nuis state. The same compiler pair passed the separate window check; neither result transfers AST ownership. |
+| `nuisc/native-cpu-frame-dispatch` | early/10 | [Independent stage0 and first-candidate window builds](nuis-bootstrap-token-hex.md#live-window-comparison) match on M2. Close drains a valid late frame; refusal (83), EOF (87), or invalid completion (88) keep the first image without retry or fabricated close. Explicit relaunch installs fresh frames. The strict `reload` builds consume an immutable file snapshot without wider scalar arguments: one draw and one installation for each valid export or detail fixture; neither for short, malformed or trailing data. Next: explicit replacement during a running session. |
+
+To repeat the window check on an Apple Silicon Mac with a desktop session, run
+`bash scripts/check-native-window-presentation.sh`. It builds the showcase in a
+private temporary directory. Its first scenario sends redraw, ignored key,
+then close, waiting for each acknowledgement. The installed bitmap and the sole Metal draw result
+must both hash to `93b89f8a81019ec7`; the strict launcher must exit successfully.
+No reference renderer or timer supplies the pixels. The check counts image
+assignments, not macOS compositor refreshes. This is separate from the paired
+offscreen `image` registration used for bootstrap comparison.
+
+With `bash scripts/check-native-window-presentation.sh --interactive`, the same
+bundle opens a keyboard-driven window. Click the window to focus it; M or m
+edits the marker without drawing, and Space renders the next checkerboard phase
+with the selected marker. Command-S exports the displayed frame to a new PPM
+through the presenter, without spending a session event. Closing the window discards unsent keys
+and hides the view immediately. If a command is outstanding, the host validates
+its acknowledgement without installing any late pixels, then sends one close
+only if the outstanding callback succeeded.
+The input budget is still the native protocol's 64 events (including the initial
+redraw); reaching it closes the session. An idle window has no pending-command
+deadline. This adapter does not cancel an already submitted GPU command.
+
+The desktop check exercises that close race by relaunching the same binary
+after moving the first launch's Metal result and pixels out of the bundle. It
+injects AppKit key events through the window responder (not physical keyboard
+input): A does nothing, Space starts a draw, another Space queues. Two close
+requests arrive after the draw command is written but before its acknowledgement
+is read. The M2 result is one Metal draw, one drained 160x120 frame, zero image
+assignments and one close acknowledgement followed by successful process exit.
+In the visible-first variant both builds retained the same first image object
+through close. Each recorded two ordered Metal completions, one image assignment,
+one drained second frame and one close acknowledgement. Installed and drained
+RGBA8 bytes matched their respective Metal results and matched across builds;
+the first and second frame hashes were `93b89f8a81019ec7` and `6596dae1f893a161`.
+This orders host input against the **unconsumed reply**, not the physical GPU fence.
 
 These are new scope-specific coordinates, not retroactive changes to the five
 self-hosting preparation gates. `required = false` and `bootstrap_critical = false`

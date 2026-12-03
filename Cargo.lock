@@ -244,6 +244,7 @@ dependencies = [
  "nuis-semantics",
  "yir-core",
  "yir-domain-shader",
+ "yir-exec",
  "yir-lower-llvm",
  "yir-runtime-host",
  "yir-syntax",
@@ -542,6 +543,7 @@ dependencies = [
 name = "yir-runtime-host"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "yir-core",
  "yir-domain-shader",
  "yir-exec",

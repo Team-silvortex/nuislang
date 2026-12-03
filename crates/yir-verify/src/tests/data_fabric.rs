@@ -30,6 +30,7 @@ fn rejects_invalid_project_bridge_stage_contract() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -75,6 +76,7 @@ fn rejects_nested_data_window_values() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -115,6 +117,7 @@ fn rejects_mutable_window_payload_across_data_pipe() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -157,6 +160,7 @@ fn accepts_frozen_window_payload_across_data_pipe() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -202,6 +206,7 @@ fn rejects_write_window_on_immutable_input() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap_err();
@@ -241,6 +246,7 @@ fn accepts_read_window_on_immutable_input() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -288,6 +294,7 @@ fn rejects_bridge_payload_shape_mismatch() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();

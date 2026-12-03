@@ -18,6 +18,23 @@ pub(super) fn lower_buffer_call(
         struct_table,
     } = context;
     match callee {
+        "session_input_byte" => {
+            let [index] = args else {
+                return Err("session_input_byte expects one i64 offset".into());
+            };
+            if current_domain != "cpu" {
+                return Err("session_input_byte requires mod cpu".into());
+            }
+            let index = lower_expr(
+                index,
+                current_domain,
+                bindings,
+                signatures,
+                struct_table,
+                Some(&i64_type()),
+            )?;
+            Ok(Some(NirExpr::SessionInputByte(Box::new(index))))
+        }
         "bytes_len" | "drop_bytes" => {
             if !is_host_execution_domain(current_domain) {
                 return Err(format!(

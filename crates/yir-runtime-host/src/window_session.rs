@@ -242,13 +242,20 @@ fn validate_window_trace(
     operation: ApplicationPumpOperation,
     trace: &yir_exec::ExecutionTrace,
 ) -> Result<(), String> {
-    if trace.presented_frames.len() > 1 {
+    validate_window_frames(operation, &trace.presented_frames)
+}
+
+pub(crate) fn validate_window_frames(
+    operation: ApplicationPumpOperation,
+    frames: &[yir_core::FrameSurface],
+) -> Result<(), String> {
+    if frames.len() > 1 {
         return Err("window callback presented more than one frame".to_owned());
     }
-    if operation == ApplicationPumpOperation::Close && !trace.presented_frames.is_empty() {
+    if operation == ApplicationPumpOperation::Close && !frames.is_empty() {
         return Err("window close callback must not present a frame".to_owned());
     }
-    for frame in &trace.presented_frames {
+    for frame in frames {
         let rgba8 = frame
             .rgba8
             .as_ref()

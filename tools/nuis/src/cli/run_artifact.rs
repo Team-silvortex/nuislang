@@ -33,6 +33,7 @@ pub(super) fn parse(args: &mut impl Iterator<Item = String>) -> Result<CommandKi
             }
             "--application-session"
             | "--open-args"
+            | "--input-file"
             | "--event-args"
             | "--event-input"
             | "--close-args"

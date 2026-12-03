@@ -484,6 +484,7 @@ fn lower_expr(
         | NirExpr::AllocBuffer { .. }
         | NirExpr::LoadValue(_)
         | NirExpr::LoadNext(_)
+        | NirExpr::SessionInputByte(_)
         | NirExpr::BufferLen(_)
         | NirExpr::OwnedObjectSize(_)
         | NirExpr::OwnedObjectReadI64 { .. }

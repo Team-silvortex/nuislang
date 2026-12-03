@@ -83,6 +83,9 @@ pub(super) fn lower_core_expr(
         NirExpr::BufferLen(value) => {
             Some(lower_unary_cpu_expr("buffer_len", value, state, bindings))
         }
+        NirExpr::SessionInputByte(index) => {
+            Some(lower_unary_cpu_expr("session_input_byte", index, state, bindings))
+        }
         NirExpr::OwnedObjectSize(value) => Some(lower_unary_cpu_expr(
             "ffi_object_size",
             value,
@@ -545,6 +548,22 @@ fn lower_variant_is(
 ) -> Result<String, String> {
     let base_name = lower_expr(base, state, bindings)?;
     let name = next_name(state, "variant_is");
+    if let Some((parent, _)) = variant.rsplit_once('.') {
+        if let Some(def) = state.enum_defs.get(parent) {
+            if state.yir.unit_enums.get(parent).is_none()
+                && def.generic_params.is_empty()
+                && def
+                    .variants
+                    .iter()
+                    .all(|v| matches!(v.kind, nuis_semantics::model::NirEnumVariantKind::Unit))
+            {
+                state
+                    .yir
+                    .unit_enums
+                    .declare(parent, def.variants.iter().map(|v| v.name.as_str()))?;
+            }
+        }
+    }
     state.yir.nodes.push(Node {
         name: name.clone(),
         resource: "cpu0".to_owned(),

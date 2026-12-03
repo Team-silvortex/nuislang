@@ -10,6 +10,10 @@ use std::{
 use yir_core::{ApplicationOutcome, Value, YirModule};
 use yir_runtime_host::ApplicationSession;
 
+#[cfg(unix)]
+#[path = "ns_nova_application_session/showcase_state.rs"]
+mod showcase_state;
+
 struct Project(PathBuf);
 
 impl Project {
@@ -351,8 +355,9 @@ fn actual_late_finish_snapshot_reaches_nuis_without_reopening_the_image_session(
     let detail = closed.frame.unwrap_err();
     assert!(detail.contains("publication failed"), "{detail}");
     let old_state = closed.state.unwrap();
-    assert_eq!(field(&old_state, "status"), 2);
-    assert_eq!(field(&old_state, "failure_kind"), 0);
+    let app = showcase_state::app(&old_state);
+    assert_eq!(field(app, "status"), 2);
+    assert_eq!(field(app, "failure_kind"), 0);
     let outcome = closed.outcome.unwrap();
     assert_eq!(outcome.codes(), [2, 1, 11]);
     assert_eq!(consume(outcome.codes()), [2, 1, 11, 0, 1]);

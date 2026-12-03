@@ -23,6 +23,7 @@ pub(crate) fn walk_child_exprs<'a>(expr: &'a NirExpr, f: &mut dyn FnMut(&'a NirE
         | NirExpr::Move(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::OwnedObjectSize(inner)
         | NirExpr::CopyBufferOwned(inner)

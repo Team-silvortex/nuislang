@@ -2,6 +2,78 @@ use super::*;
 use yir_lower_llvm::native_session::emit_registered;
 
 #[test]
+fn native_image_close_uses_serialized_unit_enum_evidence_after_inlining() {
+    let source = nuisc::render::render_yir(image_module());
+    let parsed = yir_syntax::parse_explicit_module(&source).unwrap();
+    assert_eq!(parsed.unit_enums, image_module().unit_enums);
+    let ir = emit_registered(&parsed, "image").unwrap().llvm_ir;
+    let close = ir
+        .split_once("define [12 x i64] @nuis_fn_NovaAppRuntime.close(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert!(close.contains("ret [12 x i64]"));
+    assert!(!close.contains("deferred lowering"));
+
+    let rejected = |graph: &YirModule, session| {
+        let err = emit_registered(graph, session)
+            .err()
+            .expect("unproven predicate emitted");
+        assert!(err.contains("requires a matching unit variant"), "{err}");
+    };
+    let mut old = parsed.clone();
+    old.unit_enums = Default::default();
+    rejected(&old, "image");
+    // The old call-layout witness still suffices where the call survives.
+    assert!(emit_registered(&old, "window").is_ok());
+
+    for (site, from, to) in [
+        (
+            "variant_is",
+            "NovaCloseReason.Requested",
+            "NovaCloseReason.NotDeclared",
+        ),
+        (
+            "variant_is",
+            "NovaCloseReason.Requested",
+            "NovaFailureKind.None",
+        ),
+        // Poison a non-first arm of the selected failure value, not its predicate.
+        (
+            "struct",
+            "NovaFailureKind.Callback",
+            "NovaCloseReason.EventFailed",
+        ),
+    ] {
+        let mut drift = parsed.clone();
+        let node = drift
+            .nodes
+            .iter_mut()
+            .find(|n| {
+                drift
+                    .node_lanes
+                    .get(&n.name)
+                    .is_some_and(|lane| lane == "fn:NovaAppRuntime.close")
+                    && n.op.instruction == site
+                    && n.op.args.last().is_some_and(|s| s == from)
+            })
+            .unwrap();
+        *node.op.args.last_mut().unwrap() = to.into();
+        rejected(&drift, "image");
+    }
+    // A complete superset would admit every tested case but disagrees with the call ABI.
+    old.unit_enums
+        .declare(
+            "NovaCloseReason",
+            ["Requested", "EventFailed", "HostFailed", "Unknown", "Other"],
+        )
+        .unwrap();
+    rejected(&old, "window");
+}
+
+#[test]
 fn native_parent_checks_enum_identity_before_emitting_discriminants() {
     let module = image_module();
     let bridge = emit_registered(module, "parent").unwrap();

@@ -164,6 +164,7 @@ fn infer_network_param_requirements_in_expr(
         | NirExpr::Move(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::CopyBufferOwned(inner)
         | NirExpr::BytesLen(inner)

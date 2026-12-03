@@ -1,10 +1,78 @@
 /// Packed RGBA8 image construction. Each Buffer element is one unsigned 32-bit pixel.
 mod cpu PixelMagicPixels {
+  fn header3(i: i64, a: i64, b: i64, c: i64) -> bool {
+    let x: i64 = session_input_byte(i);
+    let y: i64 = session_input_byte(i + 1);
+    let z: i64 = session_input_byte(i + 2);
+    return x == a && y == b && z == c;
+  }
+
+  /// Exact P6 header "P6\n160 120\n255\n" and exactly 160*120 RGB triplets.
+  pub fn valid_saved_ppm() -> bool {
+    let last: i64 = session_input_byte(57614);
+    let extra: i64 = session_input_byte(57615);
+    if last < 0 || extra >= 0 { return false; }
+    let magic: bool = header3(0, 80, 54, 10);
+    let width: bool = header3(3, 49, 54, 48);
+    let height: bool = header3(6, 32, 49, 50);
+    let max0: bool = header3(9, 48, 10, 50);
+    let max1: bool = header3(12, 53, 53, 10);
+    return magic && width && height && max0 && max1;
+  }
+
+  fn sample_saved_ppm(i: i64) -> i64 {
+    let offset: i64 = 15 + 3 * (5 * (i % 32) + 800 * (i / 32));
+    return 4278190080 + session_input_byte(offset) + 256 * session_input_byte(offset + 1)
+      + 65536 * session_input_byte(offset + 2);
+  }
+
+  /// The existing 32x24 shader storage samples the top-left of each 5x5 source block.
+  pub fn fill_saved_ppm(pixels: ref Buffer, enabled: bool) -> bool {
+    if !enabled { return false; }
+    if pixels.len != 768 { return false; }
+    if !valid_saved_ppm() { return false; }
+    let i: i64 = 0;
+    while i < 768 {
+      pixels[i] = sample_saved_ppm(i);
+      let i: i64 = i + 1;
+    }
+    return true;
+  }
+
   /// Red-pixel count and sum of packed RGBA8 values. Invalid input returns (-1, 0).
   pub struct CheckerboardStats { pub red_count: i64, pub checksum: i64 }
 
   /// Stop index, number of writes and sum of replacement pixels; invalid input returns (-1, 0, 0).
   pub struct PixelRunStats { pub end: i64, pub written: i64, pub checksum: i64 }
+
+  fn opaque_rgb24(rgb: i64) -> i64 {
+    return 4278190080 + (rgb % 256) * 65536 + ((rgb / 256) % 256) * 256 + rgb / 65536;
+  }
+
+  fn tile_pixel(i: i64, width: i64, height: i64, tl: i64, tr: i64, bl: i64, br: i64) -> i64 {
+    let left: bool = (i % width) * 2 < width;
+    let upper: i64 = if left { tl } else { tr };
+    let lower: i64 = if left { bl } else { br };
+    return if (i / width) * 2 < height { upper } else { lower };
+  }
+
+  /// Nearest-neighbor expansion of two rows of two RGB24 pixels, left pixel first.
+  pub fn fill_rgb24_tile(pixels: ref Buffer, width: i64, height: i64, top: i64, bottom: i64) -> bool {
+    if width < 2 || height < 2 || width > 2048 || height > 2048 { return false; }
+    if pixels.len != width * height { return false; }
+    if top < 0 || bottom < 0 || top > 281474976710655 || bottom > 281474976710655 { return false; }
+    let tl: i64 = opaque_rgb24(top / 16777216);
+    let tr: i64 = opaque_rgb24(top % 16777216);
+    let bl: i64 = opaque_rgb24(bottom / 16777216);
+    let br: i64 = opaque_rgb24(bottom % 16777216);
+    let i: i64 = 0;
+    let end: i64 = width * height;
+    while i < end {
+      pixels[i] = tile_pixel(i, width, height, tl, tr, bl, br);
+      let i: i64 = i + 1;
+    }
+    return true;
+  }
 
   /// Recolors the matching prefix of [start, end), stopping before the first different pixel.
   /// The range is linear, not row-aware. Validate bounds and packed RGBA8 colors before writes.

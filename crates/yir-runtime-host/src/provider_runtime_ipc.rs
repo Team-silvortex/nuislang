@@ -33,6 +33,12 @@ pub(super) fn connect_typed(
     module: &YirModule,
     socket_path: &Path,
 ) -> Result<ProviderRuntimeClient, ProviderFailure> {
+    // Opt-in wire attempts, including unsuccessful writes; never log resource bytes.
+    let trace_requests = std::env::var_os("NUIS_TRACE_PROVIDER_REQUESTS").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    if trace_requests {
+        eprintln!("nuis: provider_request=connect");
+    }
     let mut stream = UnixStream::connect(socket_path).map_err(|error| {
         ProviderFailure::exchange(format!("runtime IPC connection failed: {error}"))
     })?;
@@ -58,6 +64,7 @@ pub(super) fn connect_typed(
         target,
         sequence: 0,
         frontier: true,
+        trace_requests,
     })
 }
 
@@ -68,9 +75,16 @@ pub(super) struct ProviderRuntimeClient {
     // False from the first attempted write until the whole reply is validated.
     // Failed or terminal exchanges never regain authority for another request.
     frontier: bool,
+    trace_requests: bool,
 }
 
 impl ProviderRuntimeClient {
+    fn trace_attempt(&self, kind: &str) {
+        if self.trace_requests {
+            eprintln!("nuis: provider_request={kind}:{}", self.sequence);
+        }
+    }
+
     pub(super) fn targets(&self, node: &Node) -> bool {
         self.target.matches(node)
     }
@@ -90,6 +104,7 @@ impl ProviderRuntimeClient {
             ));
         }
         self.begin_exchange()?;
+        self.trace_attempt("dispatch");
         Message::Dispatch {
             sequence: self.sequence,
             target: self.target.clone(),
@@ -128,6 +143,7 @@ impl ProviderRuntimeClient {
 
     pub(super) fn finish(&mut self) -> Result<(), ProviderFailure> {
         self.begin_exchange()?;
+        self.trace_attempt("finish");
         Message::Finish(self.sequence).write_typed(&mut self.stream)?;
         match Message::read_typed(&mut self.stream)? {
             Message::Closed(count) if count == self.sequence => Ok(()),
@@ -145,6 +161,7 @@ impl ProviderRuntimeClient {
             return Ok(None);
         }
         self.begin_exchange()?;
+        self.trace_attempt("drain");
         Message::Drain(SessionDrain {
             sequence: self.sequence,
             target: self.target.clone(),

@@ -188,6 +188,26 @@ pub(super) fn emit_cpu_function(
         if lower_cpu_async_resource_node(node, &mut state) {
             continue;
         }
+        if node.op.module == "cpu" && node.op.instruction == "session_input_byte" {
+            let Some(LlvmValueRef::I64(offset)) = state.registers.get(&node.op.args[0]) else {
+                return Err("session_input_byte requires an i64 offset".into());
+            };
+            let value = if require_scalar_values {
+                let out = fresh_reg(&mut state.next_reg);
+                state.body.push(format!(
+                    "  {out} = call i64 @nuis_session_input_byte_v1(i64 {offset})"
+                ));
+                out
+            } else {
+                // An ordinary AOT entry has no session attachment.
+                "-1".to_owned()
+            };
+            state
+                .registers
+                .insert(node.name.clone(), LlvmValueRef::I64(value.clone()));
+            state.last_cpu_value = Some(value);
+            continue;
+        }
 
         if lower_false_invariant_post_flow_loop(
             node,

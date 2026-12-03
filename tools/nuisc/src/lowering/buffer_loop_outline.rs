@@ -501,6 +501,9 @@ fn scalar_expr(
             buffer_input(buffer, scope, inputs)?;
             Some(scalar_type("i64"))
         }
+        NirExpr::SessionInputByte(index) => (scalar_expr(index, scope, inputs, reads, catalog)?
+            == scalar_type("i64"))
+        .then(|| scalar_type("i64")),
         NirExpr::LoadAt { buffer, index } if reads => {
             buffer_input(buffer, scope, inputs)?;
             (scalar_expr(index, scope, inputs, reads, catalog)? == scalar_type("i64"))

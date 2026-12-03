@@ -45,6 +45,7 @@ pub(in crate::project) fn expr_walk_any(
         | NirExpr::Move(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::CopyBufferOwned(inner)
         | NirExpr::BytesLen(inner)

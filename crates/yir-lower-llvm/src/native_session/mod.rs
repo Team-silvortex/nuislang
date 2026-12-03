@@ -178,6 +178,13 @@ fn emit_with_policy(
         .map(|callback| callback.function.as_str())
         .collect::<Vec<_>>();
     let mut llvm_ir = crate::emit_native_scalar_module(&selected, &roots)?;
+    if selected
+        .nodes
+        .iter()
+        .any(|n| n.op.full_name() == "cpu.session_input_byte")
+    {
+        llvm_ir.push_str("\ndeclare i64 @nuis_session_input_byte_v1(i64)\n");
+    }
     let requires_live_draw = packet_draw::append_sites(&selected, &mut llvm_ir)?;
     if selected
         .nodes

@@ -10,6 +10,7 @@ pub(in crate::lowering) fn expr_references_names(expr: &NirExpr, names: &BTreeSe
         | NirExpr::HostBufferHandle(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::OwnedObjectSize(inner)
         | NirExpr::CopyBufferOwned(inner)

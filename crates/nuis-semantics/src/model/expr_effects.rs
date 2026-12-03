@@ -32,6 +32,7 @@ pub fn nir_expr_effect_class(expr: &NirExpr) -> NirExprEffectClass {
         | NirExpr::BorrowEnd(_)
         | NirExpr::LoadValue(_)
         | NirExpr::LoadNext(_)
+        | NirExpr::SessionInputByte(_)
         | NirExpr::BufferLen(_)
         | NirExpr::OwnedObjectSize(_)
         | NirExpr::OwnedObjectReadI64 { .. }

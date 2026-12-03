@@ -191,6 +191,7 @@ pub(super) fn admitted(instruction: &str) -> bool {
     matches!(
         instruction,
         "param_bool"
+            | "session_input_byte"
             | "param_value_struct"
             | "param_i32"
             | "param_i64"

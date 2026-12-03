@@ -373,6 +373,14 @@ pub fn render_nir(module: &NirModule) -> String {
 pub fn render_yir(module: &YirModule) -> String {
     let mut out = String::new();
     out.push_str(&format!("yir {}\n\n", module.version));
+    for (parent, cases) in module.unit_enums.iter() {
+        out.push_str(&format!("unit-enum {parent}"));
+        for case in cases {
+            out.push(' ');
+            out.push_str(case);
+        }
+        out.push('\n');
+    }
     for registration in &module.resource_sessions {
         out.push_str(&format!("resource-session {}\n", registration.canonical()));
     }

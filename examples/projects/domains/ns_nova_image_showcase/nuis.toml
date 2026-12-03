@@ -6,8 +6,10 @@ galaxy = ["ns-nova=workspace", "pixelmagic=workspace"]
 galaxy_imports = ["ns-nova:lib/app_runtime.ns"]
 artifact_provider_metadata = ["@scope(domain=shader)|official.shader:provider-sample=project-render"]
 application_sessions = [
-  "image open=NovaAppRuntime.open event=render_showcase_frame close=NovaAppRuntime.close state=state",
+  "image open=NovaAppRuntime.open event=image_event close=NovaAppRuntime.close state=state",
   "window open=window_open event=window_event close=window_close state=state",
+  "reload open=window_open event=reload_event close=window_close state=state",
+  "tile open=tile_open event=tile_event close=tile_close state=state",
   "parent open=parent_open event=parent_event close=parent_close state=state"
 ]
 links = [

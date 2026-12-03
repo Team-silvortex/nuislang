@@ -87,6 +87,7 @@ fn live_client_requires_matching_sequence_layout_and_close_receipt() {
             target,
             sequence: 0,
             frontier: true,
+            trace_requests: false,
         };
         let result = client.take(&node, &arguments);
         if case < 2 || case == 4 {
@@ -109,6 +110,7 @@ fn live_client_rejects_disconnect_and_wrong_target() {
         target,
         sequence: 0,
         frontier: true,
+        trace_requests: false,
     };
     let wrong = Node {
         name: "other".to_owned(),
@@ -156,6 +158,7 @@ fn malformed_fence_is_typed_only_for_an_intact_matching_dispatch_reply() {
             target,
             sequence: 0,
             frontier: true,
+            trace_requests: false,
         };
         let err = client.take(&node, &args).err().unwrap();
         assert_eq!(err.terminal, expected);
@@ -229,6 +232,7 @@ fn typed_remote_rejections_are_admitted_before_category_delivery_and_never_advan
             target,
             sequence: 0,
             frontier: true,
+            trace_requests: false,
         };
         let error = client.take(&node, &frame.arguments).err().unwrap();
         assert_eq!(error.kind, expected);
@@ -295,6 +299,7 @@ fn finish_rejection_requires_finish_identity_and_cannot_become_closed() {
             target,
             sequence: 1,
             frontier: true,
+            trace_requests: false,
         };
         assert_eq!(client.finish().unwrap_err().kind, expected);
         assert_eq!(client.sequence, 1);
@@ -320,6 +325,7 @@ fn malformed_reply_is_not_a_refusal_or_an_interrupted_transport() {
             target,
             sequence: 0,
             frontier: true,
+            trace_requests: false,
         };
         let failure = client.take(&node, &frame.arguments).err().unwrap();
         let expected = (header.len() < 4).then_some(NativeProviderTerminal::TransportInterrupted);
@@ -353,6 +359,7 @@ fn finish_cannot_consume_a_provider_drain_receipt_as_completion() {
         target,
         sequence: 1,
         frontier: true,
+        trace_requests: false,
     };
     assert_eq!(
         client.finish().unwrap_err().kind,

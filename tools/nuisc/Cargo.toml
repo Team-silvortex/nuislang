@@ -20,4 +20,5 @@ yir-syntax = { path = "../../crates/yir-syntax" }
 yir-verify = { path = "../../crates/yir-verify" }
 
 [dev-dependencies]
+yir-exec = { path = "../../crates/yir-exec" }
 yir-runtime-host = { path = "../../crates/yir-runtime-host" }

@@ -87,6 +87,7 @@ pub(in crate::nir_verify) fn apply_guaranteed_expr_effects(
         | NirExpr::CastF64ToI64(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::CopyBufferOwned(inner)
         | NirExpr::BytesLen(inner)

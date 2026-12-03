@@ -1,5 +1,6 @@
 use super::*;
 use yir_core::provider_runtime_ipc::hash_bytes;
+use yir_core::ProviderPhysicalCompletion;
 
 // Explicitly launch a new process on the same verified bundle and output
 // directory. A prior one-frame success stream is still present after failure.

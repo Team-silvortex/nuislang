@@ -6,6 +6,8 @@ use yir_core::{
 };
 
 mod lane_effects;
+#[cfg(test)]
+mod unit_enum_tests;
 use lane_effects::synthesize_lane_effect_edges;
 
 pub fn parse_module(input: &str) -> Result<YirModule, String> {
@@ -38,6 +40,15 @@ pub fn parse_explicit_module(input: &str) -> Result<YirModule, String> {
             Some("function-param") => parse_function_parameter(&mut module, &tokens, line_no)?,
             Some("function-result") => parse_function_result(&mut module, &tokens, line_no)?,
             Some("function-node") => parse_function_node(&mut module, &tokens, line_no)?,
+            Some("unit-enum") => {
+                let parent = tokens
+                    .get(1)
+                    .ok_or_else(|| format!("line {line_no}: missing unit-enum name"))?;
+                module
+                    .unit_enums
+                    .declare(parent, tokens[2..].iter().map(String::as_str))
+                    .map_err(|error| format!("line {line_no}: {error}"))?;
+            }
             Some("resource-session") => {
                 let fields = tokens[1..].iter().map(String::as_str).collect::<Vec<_>>();
                 let session =

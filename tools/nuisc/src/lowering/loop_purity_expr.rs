@@ -40,6 +40,7 @@ pub(in crate::lowering) fn is_terminal_branch_pure_expr(
         | NirExpr::NetworkValue(inner)
         | NirExpr::CastI64ToI32(inner)
         | NirExpr::CastI32ToI64(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::CastI64ToBool(inner)
         | NirExpr::CastBoolToI64(inner)
         | NirExpr::CastI64ToF32(inner)

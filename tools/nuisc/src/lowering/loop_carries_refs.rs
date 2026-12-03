@@ -194,6 +194,7 @@ pub(in crate::lowering) fn expr_contains_loop_variant_name(
         | NirExpr::CastF64ToI64(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::CopyBufferOwned(inner)
         | NirExpr::BytesLen(inner)

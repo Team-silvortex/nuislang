@@ -98,7 +98,13 @@ impl<'a> FunctionAdmission<'a> {
                 ));
             }
             if node.op.instruction == "variant_is" {
-                super::unit_enums::check_predicate(node, &self.nodes, function, &mut enums)?;
+                super::unit_enums::check_predicate(
+                    node,
+                    &self.nodes,
+                    function,
+                    &self.module.unit_enums,
+                    &mut enums,
+                )?;
             }
             super::loops::validate(node, &self.nodes)?;
             if node.op.instruction.starts_with("return_") {

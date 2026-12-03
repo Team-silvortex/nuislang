@@ -24,6 +24,7 @@ fn rejects_mismatched_data_observe_state() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -72,6 +73,7 @@ fn accepts_kernel_result_observe_from_project_profile_ref() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -125,6 +127,7 @@ fn accepts_kernel_result_observe_from_resolved_project_profile_slot() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -148,6 +151,7 @@ fn rejects_task_value_without_join_result_source() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -214,6 +218,7 @@ fn shader_completion_receipt_module() -> YirModule {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     }
 }
 
@@ -258,6 +263,7 @@ fn data_completion_receipt_module(with_clock: bool) -> YirModule {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     }
 }
 

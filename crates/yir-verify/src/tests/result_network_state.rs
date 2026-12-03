@@ -213,6 +213,7 @@ fn accepts_network_control_result_probes() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -334,6 +335,7 @@ fn accepts_network_value_from_connect_result() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -486,6 +488,7 @@ fn accepts_network_observe_from_host_transport_probe() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();

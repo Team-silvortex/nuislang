@@ -9,6 +9,8 @@ mod native_outcome;
 mod native_packet_storage;
 #[path = "ns_nova_application_session/native_profile_reads.rs"]
 mod native_profile_reads;
+#[path = "ns_nova_application_session/showcase_state.rs"]
+mod showcase_state;
 
 fn image_module() -> &'static YirModule {
     static MODULE: OnceLock<YirModule> = OnceLock::new();
@@ -186,23 +188,99 @@ fn compiled_window_selection_skips_ignored_events_and_matches_image_inputs() {
             assert_eq!(trace.presented_frames.len(), 1);
             assert_eq!(trace.presented_frames[0], expected[ordinal]);
             witnesses = trace.provider_completion_witnesses;
-            assert_eq!(field(window.state(), "frame_index"), ordinal as i64 + 1);
-            assert_eq!(
-                field(window.state(), "presented_frames"),
-                ordinal as i64 + 1
-            );
-            assert_eq!(field(window.state(), "dropped_frames"), 0);
+            let app = showcase_state::app(window.state());
+            assert_eq!(field(app, "frame_index"), ordinal as i64 + 1);
+            assert_eq!(field(app, "presented_frames"), ordinal as i64 + 1);
+            assert_eq!(field(app, "dropped_frames"), 0);
         }
         let closed = window
             .close(vec![Value::Int(0), Value::Int(0)])
             .unwrap()
             .unwrap();
         assert!(closed.presented_frames.is_empty());
-        assert_eq!(field(window.state(), "status"), 2);
+        assert_eq!(field(showcase_state::app(window.state()), "status"), 2);
         assert!(window
             .close(vec![Value::Int(0), Value::Int(0)])
             .unwrap()
             .is_none());
+    }
+}
+
+#[test]
+fn compiled_tile_validates_file_groups_before_any_draw() {
+    let registry = yir_verify::default_registry();
+    let word = |bytes: &[u8]| bytes.iter().fold(0i64, |n, &b| n * 256 + i64::from(b));
+    let valid = [
+        23,
+        word(b"P6\n2 2"),
+        word(b"\n255\n"),
+        0x00230aff017f,
+        0x1080f055aa33,
+    ];
+    for change in [
+        None,
+        Some((0, 22)),
+        Some((0, 24)),
+        Some((1, word(b"P3\n2 2"))),
+        Some((2, word(b"\n254\n"))),
+        Some((3, -1)),
+        Some((4, 1 << 48)),
+    ] {
+        let mut args = valid;
+        if let Some((index, bad)) = change {
+            args[index] = bad;
+        }
+        let (mut session, opened) = ApplicationSession::open_registered(
+            image_module(),
+            &registry,
+            "tile",
+            args.map(Value::Int).into(),
+        )
+        .unwrap();
+        assert!(opened.presented_frames.is_empty());
+        let before = session.state().clone();
+        let trace = session.event(vec![Value::Int(0), Value::Int(0)]).unwrap();
+        if change.is_some() {
+            assert_eq!(session.state(), &before);
+            assert!(trace.presented_frames.is_empty());
+            assert!(trace.provider_completion_witnesses.is_empty());
+        } else {
+            assert_eq!(trace.presented_frames.len(), 1);
+            assert_eq!(
+                field(showcase_state::app(session.state()), "presented_frames"),
+                1
+            );
+        }
+    }
+}
+
+#[test]
+fn compiled_reload_requires_one_exact_snapshot_without_extra_scalar_arguments() {
+    let registry = yir_verify::default_registry();
+    let mut ppm = b"P6\n160 120\n255\n".to_vec();
+    ppm.resize(57615, 128);
+    for (input, valid) in [
+        (None, false),
+        (Some(&ppm[..57614]), false),
+        (Some(&ppm[..]), true),
+    ] {
+        yir_core::session_input_bytes::scoped(input.map(Box::from), || {
+            let (mut session, _) = ApplicationSession::open_registered(
+                image_module(),
+                &registry,
+                "reload",
+                vec![Value::Int(160), Value::Int(120)],
+            )
+            .unwrap();
+            let before = session.state().clone();
+            let trace = session.event(vec![Value::Int(0), Value::Int(0)]).unwrap();
+            assert_eq!(trace.presented_frames.len(), usize::from(valid));
+            if !valid {
+                assert_eq!(session.state(), &before);
+                assert!(trace.provider_completion_witnesses.is_empty());
+            }
+        })
+        .unwrap();
     }
 }
 
@@ -232,10 +310,13 @@ fn compiled_registration_roundtrips_and_rejects_signature_drift() {
 fn compiled_nuis_close_reason_sets_and_preserves_failure_without_frame_replay() {
     let module = image_module();
     let registry = yir_verify::default_registry();
-    let legacy_close = &yir_core::registered_application_session(module, "image")
-        .unwrap()
-        .close;
-    let window = yir_core::registered_application_session(module, "window").unwrap();
+    let image = yir_core::registered_application_session(module, "image").unwrap();
+    let legacy_close = module
+        .functions
+        .iter()
+        .find(|f| f.name == image.close)
+        .unwrap();
+    let mut cleanup = yir_exec::FunctionSession::new(module, &registry).unwrap();
     for (reason, failure, expected) in [
         (0, 0, 0),
         (1, 0, 1),
@@ -256,35 +337,37 @@ fn compiled_nuis_close_reason_sets_and_preserves_failure_without_frame_replay() 
         (0, 99, 255),
         (0, 3, 3),
     ] {
-        // Reference-only helper composition checks std failure-state semantics;
-        // the WindowSession transport tests separately enforce failure admission.
-        let (mut session, _) = ApplicationSession::open(
+        let (mut session, _) = ApplicationSession::open_registered(
             module,
             &registry,
-            yir_runtime_host::ApplicationSessionEntries {
-                open: &window.open,
-                event: &window.close,
-                close: legacy_close,
-                state_parameter: "state",
-            },
+            "window",
             vec![Value::Int(640), Value::Int(400)],
         )
         .unwrap();
         let trace = session
-            .event(vec![Value::Int(reason), Value::Int(failure)])
+            .close(vec![Value::Int(reason), Value::Int(failure)])
+            .unwrap()
             .unwrap();
         let status = if expected == 0 { 2 } else { 4 };
-        assert_eq!(field(session.state(), "status"), status);
-        assert_eq!(field(session.state(), "failure_kind"), expected);
-        assert_eq!(field(session.state(), "frame_index"), 0);
-        assert_eq!(field(session.state(), "last_completion_root"), 0);
+        let app = showcase_state::app(session.state());
+        assert_eq!(field(app, "status"), status);
+        assert_eq!(field(app, "failure_kind"), expected);
+        assert_eq!(field(app, "frame_index"), 0);
+        assert_eq!(field(app, "last_completion_root"), 0);
         assert!(trace.presented_frames.is_empty());
         assert!(trace.provider_completion_witnesses.is_empty());
         // A subsequent ordinary std cleanup must not clear an application failure.
-        let trace = session.close(vec![Value::Int(10)]).unwrap().unwrap();
-        assert_eq!(field(session.state(), "status"), status);
-        assert_eq!(field(session.state(), "failure_kind"), expected);
-        assert!(trace.presented_frames.is_empty());
+        let (tick, state_params) = legacy_close.parameters.split_last().unwrap();
+        assert_eq!(tick.name, "observed_tick");
+        let args = state_params
+            .iter()
+            .map(|p| Value::Int(field(app, p.name.strip_prefix("state.").unwrap())))
+            .chain([Value::Int(10)])
+            .collect();
+        let closed = cleanup.invoke(&legacy_close.name, args).unwrap();
+        assert_eq!(field(&closed.value, "status"), status);
+        assert_eq!(field(&closed.value, "failure_kind"), expected);
+        assert!(closed.trace.presented_frames.is_empty());
     }
 }
 

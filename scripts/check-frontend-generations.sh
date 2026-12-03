@@ -2,8 +2,8 @@
 # Manufacture two generations in a single Cargo target tree, keeping the seeds
 # immutable and all evidence private to this run.
 set -euo pipefail
-if [[ $# -gt 1 || ( $# -eq 1 && $1 != --showcase-window ) ]]; then
-    echo "usage: bash scripts/check-frontend-generations.sh [--showcase-window]" >&2
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --showcase-window && $1 != --showcase-window-live && $1 != --showcase-window-reject-live && $1 != --showcase-window-disconnect-live && $1 != --showcase-window-completion-live && $1 != --showcase-image && $1 != --showcase-image-live ) ]]; then
+    echo "usage: bash scripts/check-frontend-generations.sh [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live]" >&2
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)

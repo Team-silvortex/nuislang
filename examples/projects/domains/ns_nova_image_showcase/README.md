@@ -26,6 +26,56 @@ middle event. `render_showcase_frame` owns the Buffer and snapshot; failed
 pixel validation returns the input state before either pipe or pass. This
 headless script requires a live provider and does not fall back to execution of YIR.
 
+To try the strict desktop window on an Apple Silicon Mac, run
+`bash scripts/check-native-window-presentation.sh --interactive`. Press **M**
+to switch marker color and **Space** to redraw. The upper-left 20x5 marker
+changes from magenta to black, stays black on subsequent redraws, and switches
+back after another M and Space. M itself does not submit a draw.
+**Command-S** exports the frame currently displayed to a new binary PPM file
+at its native 160x120 resolution. Try M, Command-S, then Space: the file
+keeps the old marker; only the subsequent redraw shows the edit. Export omits
+alpha, does not send a session event and never replaces an existing file.
+This is a window command, not the one-shot lifecycle export described below.
+The showcase's `ShowcaseWindow` stores the packed source color alongside
+`NovaAppState`; the portable lifecycle and the separate `image` registration
+do not acquire an editor-specific field. Rebuild the window bundle for this
+new callback state layout.
+
+### Open a four-pixel image
+
+```sh
+printf 'P6\n2 2\n255\n\377\000\000\000\377\000\000\000\377\377\377\000' > tile.ppm
+bash scripts/check-native-window-presentation.sh --ppm tile.ppm
+```
+
+This starts a separate strict native `tile` registration. It accepts exactly
+the 11-byte header `P6\n2 2\n255\n` and 12 binary RGB bytes in row order.
+For this red/green/blue/yellow input, the four visible quadrants are cyan,
+magenta, yellow and blue. Space redraws and Command-S saves the displayed
+160x120 result. A truncated file or the wrong header produces no draw.
+
+The presenter reads a bounded regular file and passes its actual length and
+four big-endian byte groups into the scalar callback. Nuis checks the header,
+owns both RGB rows and expands them into the private shader input buffer;
+there is no host image decoder. This first slice does not accept arbitrary PPM
+headers or load files into an already-open document.
+
+### Reopen the saved frame
+
+Save a displayed frame using Command-S, then run:
+
+```sh
+bash scripts/check-native-window-presentation.sh --reload saved.ppm
+```
+
+The strict `reload` registration takes a read-only snapshot of the file at
+launch, not packed pixel arguments. Nuis checks the exact header
+`P6\n160 120\n255\n` and 57,600 RGB bytes; a short file, trailing data or
+wrong header yields no frame. The program samples the top-left pixel of each
+5x5 block into its existing 32x24 texture and **inverts it again** on the GPU.
+This reopens the actual export; it is not a lossless 160x120 editor. An edit
+to the file on disk does not replace the open session's snapshot.
+
 ## Data Path
 
 1. `PixelMagicPixels.fill_checkerboard` fills a 32x24 image using packed RGBA8
@@ -48,7 +98,8 @@ headless script requires a live provider and does not fall back to execution of 
    Private row-range helpers clamp partial rows, and inner counters reset each row.
    Inner loops remain actual function-body YIR loops and share callback fuel.
    The app then calls `PixelMagicPixels.recolor_run` on the first row, marking its
-   first same-color run green. A guarded `break` stops at the first different pixel:
+   first same-color run green by default, or white with the alternate marker.
+   A guarded `break` stops at the first different pixel:
    exactly four pixels are written and the fifth helper invocation exits at index 4.
    The callback checks all three returned fields before submitting the image.
    The range is linear; the app supplies a row boundary rather than teaching the

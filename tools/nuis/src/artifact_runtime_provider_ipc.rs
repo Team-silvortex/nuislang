@@ -21,6 +21,10 @@ pub(crate) mod transport;
 
 const FAILURE_CLEANUP_GRACE: Duration = Duration::from_secs(5);
 use super::lifecycle::{ProviderLaunchLifecycle, ProviderLaunchOutcome, ProviderLaunchPolicy};
+#[cfg(nuis_window_wire_probe)]
+use crate::serve_window_probe as serve_provider;
+#[cfg(not(nuis_window_wire_probe))]
+use nsdb::serve_runtime_provider_session_with_request_reader as serve_provider;
 
 pub(super) fn run_command(
     output_dir: &Path,
@@ -67,8 +71,8 @@ pub(super) fn run_native_draw(
     output_dir: &Path,
     command: &mut Command,
 ) -> Result<super::NativeDrawRun, String> {
-    let (status, provider) =
-        collect_supervised_command(RuntimeProviderServer::start(output_dir)?, command, None)?;
+    let server = RuntimeProviderServer::start(output_dir)?;
+    let (status, provider) = collect_supervised_command(server, command, None)?;
     native_draw_result(status, provider)
 }
 
@@ -232,15 +236,11 @@ impl RuntimeProviderServer {
                         if stop.load(Ordering::Acquire) {
                             break;
                         }
-                        let result = nsdb::serve_runtime_provider_session_with_request_reader(
-                            &output_dir,
-                            &mut stream,
-                            |stream| {
-                                let message = read_request(stream)?;
-                                policy.admit_request(&message)?;
-                                Ok(message)
-                            },
-                        );
+                        let result = serve_provider(&output_dir, &mut stream, |stream| {
+                            let message = read_request(stream)?;
+                            policy.admit_request(&message)?;
+                            Ok(message)
+                        });
                         active
                             .lock()
                             .map_err(|_| "runtime IPC stream lock was poisoned")?

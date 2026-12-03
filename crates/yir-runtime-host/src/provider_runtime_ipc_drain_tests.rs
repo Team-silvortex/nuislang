@@ -18,6 +18,7 @@ fn connection(sequence: usize) -> (ProviderRuntimeClient, UnixStream) {
             target,
             sequence,
             frontier: true,
+            trace_requests: false,
         },
         peer,
     )

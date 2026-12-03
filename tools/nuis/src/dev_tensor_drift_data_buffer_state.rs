@@ -32,8 +32,8 @@ pub(crate) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         id: "pixelmagic-color-run-application-consumer",
         path: "examples/projects/domains/ns_nova_image_showcase/main.ns",
         required_patterns: &[
-            "PixelMagicPixels.recolor_run(pixels, 0, 32, pixels[0], 4278255360)",
-            "marker.end != 4 || marker.written != 4 || marker.checksum != 17113021440",
+            "PixelMagicPixels.recolor_run(pixels, 0, limit, pixels[0], marker_word)",
+            "marker.end != expected || marker.written != expected || marker.checksum != marker_word * expected",
             "let snapshot: Bytes = copy_bytes(pixels)",
             "free(pixels)",
         ],

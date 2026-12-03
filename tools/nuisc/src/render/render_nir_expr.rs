@@ -470,6 +470,9 @@ pub(super) fn render_nir_expr(value: &NirExpr) -> String {
         NirExpr::LoadValue(value) => format!("load_value({})", render_nir_expr(value)),
         NirExpr::LoadNext(value) => format!("load_next({})", render_nir_expr(value)),
         NirExpr::BufferLen(value) => format!("buffer_len({})", render_nir_expr(value)),
+        NirExpr::SessionInputByte(value) => {
+            format!("session_input_byte({})", render_nir_expr(value))
+        }
         NirExpr::OwnedObjectSize(value) => {
             format!("owned_object_size({})", render_nir_expr(value))
         }

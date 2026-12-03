@@ -444,6 +444,7 @@ pub fn nir_glm_profile(expr: &NirExpr) -> Option<NirGlmProfile> {
         }),
         NirExpr::LoadValue(_)
         | NirExpr::LoadNext(_)
+        | NirExpr::SessionInputByte(_)
         | NirExpr::BufferLen(_)
         | NirExpr::LoadAt { .. } => Some(NirGlmProfile {
             result_class: NirGlmValueClass::Val,

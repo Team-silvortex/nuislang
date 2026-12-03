@@ -181,3 +181,6 @@ impl<R: BufRead> NativeEventReplyReader<R> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(unix)]
+mod window_sink;

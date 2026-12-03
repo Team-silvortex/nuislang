@@ -6,6 +6,8 @@ mod completion_failure;
 mod host_events;
 #[path = "headless_image_loop/provider_failure.rs"]
 mod provider_failure;
+#[path = "headless_image_loop/strict_image.rs"]
+mod strict_image;
 #[path = "headless_image_loop/strict_window.rs"]
 mod strict_window;
 #[path = "headless_image_loop/terminal_probe.rs"]

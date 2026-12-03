@@ -10,8 +10,9 @@ The caller supplies a verified module, an explicit Nustar registry and either a
 registered session ID or distinct helper names for `open`, `event`, and `close`.
 No engine, galaxy, function name or
 backend is hardcoded in the carrier. Application transitions remain in Nuis;
-the current acceptance workload reuses `NovaAppRuntime` and the image showcase's
-`render_showcase_frame` without translating their policy to Rust.
+the current acceptance workload reuses `NovaAppRuntime`. The image showcase's
+`image_event` supplies the default marker to `render_showcase_frame` without
+translating image policy to Rust or adding an argument to the registered ABI.
 
 `yir-exec::FunctionSession` prepares one execution context and runs only nodes
 outside all function bodies during initialization. It never implicitly runs an
@@ -78,7 +79,7 @@ application names in compiler or runtime logic:
 
 ```toml
 application_sessions = [
-  "image open=NovaAppRuntime.open event=render_showcase_frame close=NovaAppRuntime.close state=state"
+  "image open=NovaAppRuntime.open event=image_event close=NovaAppRuntime.close state=state"
 ]
 ```
 
@@ -96,7 +97,7 @@ the verifier and runtime consume the same contract rather than separate copies.
 The emitted YIR carries a non-executable record:
 
 ```text
-application-session image nuis-yir-application-session-v1 NovaAppRuntime.open render_showcase_frame NovaAppRuntime.close state
+application-session image nuis-yir-application-session-v1 NovaAppRuntime.open image_event NovaAppRuntime.close state
 ```
 
 Records may precede the function table; verification resolves them after parsing.

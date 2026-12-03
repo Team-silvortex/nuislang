@@ -54,6 +54,61 @@ fn host_selects_each_native_event_after_observing_state_and_rgba() {
     assert_eq!(count, Some(2));
 }
 
+#[test]
+fn marker_edits_change_only_the_window_parameter_until_a_redraw() {
+    let (dir, out) = build("marker");
+    let mut script = script();
+    script.events = [
+        vec![0, 0],
+        vec![1, 77],
+        vec![1, 65],
+        vec![1, 32],
+        vec![1, 32],
+        vec![1, 109],
+        vec![1, 32],
+    ]
+    .into();
+    let args = script.to_arguments().unwrap();
+    let (status, _, log) = bounded(launcher(&out).args(&args[1..]), &dir.0);
+    assert!(status.success(), "{log}");
+    let states: Vec<_> = log
+        .lines()
+        .filter_map(|s| s.strip_prefix("nuis: native_session_state=event:"))
+        .collect();
+    assert_eq!(states.len(), 7, "{log}");
+    let green = ", marker_word: 4278255360}";
+    let white = ", marker_word: 4294967295}";
+    for (before, after, from, to) in [(0, 1, green, white), (4, 5, white, green)] {
+        assert_eq!(
+            states[before].strip_suffix(from).unwrap(),
+            states[after].strip_suffix(to).unwrap()
+        );
+    }
+    assert_eq!(
+        states[1], states[2],
+        "ignored key must preserve the entire State"
+    );
+    for (i, (phase, black)) in [(0, false), (1, true), (0, true), (1, false)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut expected = expected_frame(phase);
+        if black {
+            for y in 0..5 {
+                for x in 0..20 {
+                    let pixel = (y * 160 + x) * 4;
+                    expected[pixel..pixel + 3].fill(0);
+                }
+            }
+        }
+        assert_eq!(
+            fs::read(out.join(format!("nuis.runtime.provider-result.{i:04}.bin"))).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(log.matches("nuis: native_session_draw_event=").count(), 4);
+}
+
 // Some(tail) drops stdin immediately after the first acknowledged frame,
 // leaving stdout open to detect any unsolicited frame, event or close.
 fn drive(mut cmd: Command, err: &Path, tail: Option<&[u8]>) -> (ExitStatus, Option<usize>) {

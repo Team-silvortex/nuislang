@@ -41,21 +41,33 @@ mod cpu Main {
     );
   }
 
+  fn fill_source(pixels: ref Buffer, phase: i64, top: i64, bottom: i64, file: bool) -> bool {
+    let end: i64 = if top < 0 && !file { 768 } else { 0 };
+    let generated: bool = PixelMagicPixels.fill_checkerboard_region(pixels, 0, end, 32, 4, phase);
+    let imported: bool = PixelMagicPixels.fill_rgb24_tile(pixels, 32, 24, top, bottom);
+    let loaded: bool = PixelMagicPixels.fill_saved_ppm(pixels, file);
+    let other: bool = if top < 0 { generated } else { imported };
+    return if file { loaded } else { other };
+  }
+
   fn render_showcase_frame(
     state: NovaAppState,
-    frame_index: i64
+    frame_index: i64,
+    marker_word: i64, top: i64, bottom: i64, file: bool
   ) -> NovaAppState {
     let frame: NovaFrameTransaction =
       NovaAppRuntime.begin_frame(state, state.timeline_tick + 1);
     let pixels: ref Buffer = alloc_buffer(768, 0);
-    let filled: bool = PixelMagicPixels.fill_checkerboard(pixels, 32, 24, 4, frame_index / 2);
-    // Mark only the first same-color run in green; the GPU will invert it to magenta.
-    let marker: PixelRunStats = PixelMagicPixels.recolor_run(pixels, 0, 32, pixels[0], 4278255360);
+    let filled: bool = fill_source(pixels, frame_index / 2, top, bottom, file);
+    // Imported pixels are never marked: an empty run must report zero writes.
+    let limit: i64 = if top < 0 && !file { 32 } else { 0 };
+    let expected: i64 = if top < 0 && !file { 4 } else { 0 };
+    let marker: PixelRunStats = PixelMagicPixels.recolor_run(pixels, 0, limit, pixels[0], marker_word);
     let snapshot: Bytes = copy_bytes(pixels);
     pixels[0] = 0;
     free(pixels);
     if filled == false { return state; }
-    if marker.end != 4 || marker.written != 4 || marker.checksum != 17113021440 { return state; }
+    if marker.end != expected || marker.written != expected || marker.checksum != marker_word * expected { return state; }
     let packet: PixelMagicImageSurfacePacket =
       lower_showcase_packet(4101 + frame_index, 160, 120, frame_index);
 
@@ -94,20 +106,64 @@ mod cpu Main {
     return committed;
   }
 
-  fn window_open(width: i64, height: i64) -> NovaAppState {
-    return NovaAppRuntime.open(width, height, 60, 0);
+  fn image_event(state: NovaAppState, frame_index: i64) -> NovaAppState {
+    return render_showcase_frame(state, frame_index, 4278255360, 0 - 1, 0, false);
   }
 
-  fn window_event(state: NovaAppState, kind: i64, code: i64) -> NovaAppState {
+  struct ShowcaseWindow { app: NovaAppState, marker_word: i64 }
+
+  fn window_open(width: i64, height: i64) -> ShowcaseWindow {
+    let app: NovaAppState = NovaAppRuntime.open(width, height, 60, 0);
+    return ShowcaseWindow { app: app, marker_word: 4278255360 };
+  }
+
+  fn window_event(state: ShowcaseWindow, kind: i64, code: i64) -> ShowcaseWindow {
+    if kind == 1 && (code == 77 || code == 109) {
+      let word: i64 = if state.marker_word == 4278255360 { 4294967295 } else { 4278255360 };
+      return ShowcaseWindow { app: state.app, marker_word: word };
+    }
     if kind != 0 && (kind != 1 || code != 32) { return state; }
-    let frame_index: i64 = if kind == 0 { 0 } else { (state.frame_index % 2) * 2 };
-    return render_showcase_frame(state, frame_index);
+    let frame_index: i64 = if kind == 0 { 0 } else { (state.app.frame_index % 2) * 2 };
+    let app: NovaAppState = render_showcase_frame(state.app, frame_index, state.marker_word, 0 - 1, 0, false);
+    return ShowcaseWindow { app: app, marker_word: state.marker_word };
   }
 
-  fn window_close(state: NovaAppState, reason: i64, failure: i64) -> NovaAppState {
+  fn window_close(state: ShowcaseWindow, reason: i64, failure: i64) -> ShowcaseWindow {
     let cause: NovaCloseReason = NovaAppRuntime.close_reason(reason);
     let fault: NovaFailureKind = NovaAppRuntime.failure_kind(failure);
-    return NovaAppRuntime.close_with_failure(state, state.timeline_tick + 1, cause, fault);
+    let app: NovaAppState = NovaAppRuntime.close_with_failure(state.app, state.app.timeline_tick + 1, cause, fault);
+    return ShowcaseWindow { app: app, marker_word: state.marker_word };
+  }
+
+  fn reload_event(state: ShowcaseWindow, kind: i64, code: i64) -> ShowcaseWindow {
+    if kind != 0 && (kind != 1 || code != 32) { return state; }
+    if !PixelMagicPixels.valid_saved_ppm() { return state; }
+    let app: NovaAppState = render_showcase_frame(state.app, 0, 0, 0 - 1, 0, true);
+    return ShowcaseWindow { app: app, marker_word: state.marker_word };
+  }
+
+  struct TileWindow { app: NovaAppState, valid: bool, top: i64, bottom: i64 }
+
+  // Big-endian byte groups: "P6\n2 2", "\n255\n", then two six-byte RGB rows.
+  fn tile_open(length: i64, prefix: i64, suffix: i64, top: i64, bottom: i64) -> TileWindow {
+    let app: NovaAppState = NovaAppRuntime.open(160, 120, 60, 0);
+    let valid: bool = length == 23 && prefix == 88193029513266 && suffix == 43792020746
+      && top >= 0 && top <= 281474976710655 && bottom >= 0 && bottom <= 281474976710655;
+    return TileWindow { app: app, valid: valid, top: top, bottom: bottom };
+  }
+
+  fn tile_event(state: TileWindow, kind: i64, code: i64) -> TileWindow {
+    if !state.valid { return state; }
+    if kind != 0 && (kind != 1 || code != 32) { return state; }
+    let app: NovaAppState = render_showcase_frame(state.app, 0, 0, state.top, state.bottom, false);
+    return TileWindow { app: app, valid: state.valid, top: state.top, bottom: state.bottom };
+  }
+
+  fn tile_close(state: TileWindow, reason: i64, failure: i64) -> TileWindow {
+    let cause: NovaCloseReason = NovaAppRuntime.close_reason(reason);
+    let fault: NovaFailureKind = NovaAppRuntime.failure_kind(failure);
+    let app: NovaAppState = NovaAppRuntime.close_with_failure(state.app, state.app.timeline_tick + 1, cause, fault);
+    return TileWindow { app: app, valid: state.valid, top: state.top, bottom: state.bottom };
   }
 
   fn main() {
@@ -117,7 +173,7 @@ mod cpu Main {
     let app: NovaAppState = NovaAppRuntime.open(640, 400, 60, 0);
     let frame_index: i64 = 0;
     while frame_index < 3 {
-      let app: NovaAppState = render_showcase_frame(app, frame_index);
+      let app: NovaAppState = image_event(app, frame_index);
       let frame_index: i64 = frame_index + 1;
     }
     let closed: NovaAppState =

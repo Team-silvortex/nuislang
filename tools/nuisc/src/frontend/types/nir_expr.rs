@@ -431,6 +431,7 @@ pub(crate) fn infer_nir_expr_type(
             pipe_ty.generic_args.first().cloned()
         }
         NirExpr::LoadValue(_)
+        | NirExpr::SessionInputByte(_)
         | NirExpr::BufferLen(_)
         | NirExpr::OwnedObjectSize(_)
         | NirExpr::OwnedObjectReadI64 { .. } => Some(i64_type()),

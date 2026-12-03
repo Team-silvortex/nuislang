@@ -13,6 +13,7 @@ pub(super) fn expr_uses_shader_profile_render(expr: &NirExpr, unit: &str) -> boo
         | NirExpr::Move(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::CopyBufferOwned(inner)
         | NirExpr::BytesLen(inner)

@@ -151,6 +151,7 @@ fn scheduler_contract_nodes_validate_lane_and_clock_registration() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -194,6 +195,7 @@ fn scheduler_contract_nodes_reject_lane_defaults_outside_declared_set() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -250,6 +252,7 @@ fn scheduler_contract_nodes_reject_result_lane_outside_declared_set() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -318,6 +321,7 @@ fn scheduler_contract_nodes_reject_invalid_result_capability_label() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -410,6 +414,7 @@ fn scheduler_contract_nodes_reject_invalid_observer_role_variant_label() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -490,6 +495,7 @@ fn scheduler_contract_nodes_reject_invalid_summary_capability_label() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -582,6 +588,7 @@ fn scheduler_contract_nodes_reject_invalid_summary_class_label() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();

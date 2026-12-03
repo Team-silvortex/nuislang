@@ -7,6 +7,8 @@ use yir_core::native_scalar_session::MAX_BINDING_SOURCE_BYTES;
 mod event_stream;
 #[path = "input.rs"]
 mod input;
+#[path = "input_file.rs"]
+mod input_file;
 
 /// Frontdoors and the packaged host use the same typed, bounded script grammar.
 /// This admits arguments only; it never opens a session or resolves a provider.
@@ -105,40 +107,47 @@ unsafe fn run(
         &binding.arguments,
         binding.layout.fields().len(),
     )?;
-    super::draw::with_live(draw, expected, &module, || {
-        let (mut session, opened) =
-            ApplicationSession::open_native_registered(&module, id, binding, script.open)?;
-        let (events, close) = match script.input {
-            input::EventInput::Script { events, close } => (events, close),
-            input::EventInput::Stdin { event, close } => {
-                return event_stream::drive(
-                    &mut session,
-                    &opened,
-                    &event,
-                    &close,
-                    std::io::stdin().lock(),
-                    std::io::stdout().lock(),
-                )
-            }
-        };
-        report_pipe_events(&opened);
-        eprintln!("nuis: native_session_state=open:{}", session.state());
-        for event in events {
-            let Ok(delivery) = session.event(event) else {
-                break;
+    let bytes = script
+        .file
+        .as_deref()
+        .map(input_file::snapshot)
+        .transpose()?;
+    yir_core::session_input_bytes::scoped(bytes, || {
+        super::draw::with_live(draw, expected, &module, || {
+            let (mut session, opened) =
+                ApplicationSession::open_native_registered(&module, id, binding, script.open)?;
+            let (events, close) = match script.input {
+                input::EventInput::Script { events, close } => (events, close),
+                input::EventInput::Stdin { event, close } => {
+                    return event_stream::drive(
+                        &mut session,
+                        &opened,
+                        &event,
+                        &close,
+                        std::io::stdin().lock(),
+                        std::io::stdout().lock(),
+                    )
+                }
             };
-            report_pipe_events(&delivery);
-            eprintln!("nuis: native_session_state=event:{}", session.state());
-        }
-        if let Ok(closed) = session.close(close) {
-            if let Some(trace) = closed {
-                report_pipe_events(&trace);
+            report_pipe_events(&opened);
+            eprintln!("nuis: native_session_state=open:{}", session.state());
+            for event in events {
+                let Ok(delivery) = session.event(event) else {
+                    break;
+                };
+                report_pipe_events(&delivery);
+                eprintln!("nuis: native_session_state=event:{}", session.state());
             }
-            eprintln!("nuis: native_session_state=close:{}", session.state());
-        }
-        session.completion_status()?;
-        Ok(())
-    })?;
+            if let Ok(closed) = session.close(close) {
+                if let Some(trace) = closed {
+                    report_pipe_events(&trace);
+                }
+                eprintln!("nuis: native_session_state=close:{}", session.state());
+            }
+            session.completion_status()?;
+            Ok(())
+        })
+    })??;
     eprintln!("nuis: native_session_completed=1");
     Ok(())
 }

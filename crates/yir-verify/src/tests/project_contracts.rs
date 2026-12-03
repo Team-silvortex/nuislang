@@ -114,6 +114,7 @@ fn project_contract_nodes_validate_data_shader_and_kernel_links() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -152,6 +153,7 @@ fn project_contract_nodes_require_contract_edge() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -194,6 +196,7 @@ fn project_contract_nodes_reject_kernel_slot_mismatch() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -236,6 +239,7 @@ fn project_contract_nodes_validate_kernel_target_config() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -277,6 +281,7 @@ fn project_contract_nodes_reject_kernel_target_runtime_mismatch() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -341,6 +346,7 @@ fn project_contract_nodes_validate_shader_and_network_target_configs() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -382,6 +388,7 @@ fn project_contract_nodes_validate_shader_abi_selection_contract() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -418,6 +425,7 @@ fn project_contract_nodes_validate_project_cpu_abi_summary() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -454,6 +462,7 @@ fn project_contract_nodes_validate_project_abi_graph_summary() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -490,6 +499,7 @@ fn project_contract_nodes_reject_project_data_abi_summary_invalid_mode() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -532,6 +542,7 @@ fn project_contract_nodes_reject_shader_abi_selection_mode_mismatch() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -574,6 +585,7 @@ fn project_contract_nodes_reject_shader_target_runtime_mismatch() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();
@@ -616,6 +628,7 @@ fn project_contract_nodes_reject_network_target_lane_width_mismatch() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();

@@ -6,6 +6,9 @@ pub(crate) fn execute_cpu_memory_node(
     state: &mut ExecutionState,
 ) -> Result<Option<Value>, String> {
     let value = match node.op.instruction.as_str() {
+        "session_input_byte" => Ok(Value::Int(yir_core::session_input_bytes::at(
+            state.expect_int(&node.op.args[0])?,
+        ))),
         "alloc_node" => {
             let value = state.expect_int(&node.op.args[0])?;
             let next = state.expect_pointer(&node.op.args[1])?;

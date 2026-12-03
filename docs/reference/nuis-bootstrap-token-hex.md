@@ -160,37 +160,182 @@ showcase's strictly native `window` registration with both compilers, compare
 their handoffs and verify the candidate manifest with stage0. This does not
 run a graphics provider.
 
-### Strict image registration
+### Live window comparison
 
-On 2026-12-03, Rust stage0 and a candidate seeded by it each compiled a fresh
-copy of the [same project](../../examples/projects/domains/ns_nova_image_showcase/nuis.toml)
-with no cached artifacts. To repeat, run the following from the repository
-root once per compiler. Set `LANE` to a different fresh directory each time
-and copy the project's `*.ns` and `*.toml` into its `project/` subdirectory:
+With the two frozen compilers above, run this on an Apple Silicon Mac with a
+desktop session and Metal:
 
 ```sh
-NUISC_TRACE_TOKEN_HEX=1 "$COMPILER" compile "$LANE/project" "$LANE/out" --packaging-mode native-session-aot-bundle:image
-"$COMPILER" dump-yir "$LANE/project" > "$LANE/inspect.yir"
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-window-live
 ```
 
-Both strict builds exited 1 with the same first diagnostic:
-``native unit enum predicate `variant_is_739` requires a matching unit variant``.
-Only the candidate traced Nuis frontend components; the two independent YIR
-dumps were byte-identical. The node number is diagnostic, not a contract.
-The stable witness is in [`NovaAppRuntime.close`](../../stdlib/ns-nova/lib/app_runtime.ns):
-`close_with_reason(..., NovaCloseReason.Requested)` inlines a match from
-`reason_failure`. Its first `cpu.variant_is` compares a local, empty
-`cpu.struct NovaCloseReason.Requested` with that same case.
+The gate requires independent cold builds, candidate-only native frontend
+traces, matching handoffs and LLVM IR, and manifests verified by stage0. It
+passes those **exact two bundles**, not a rebuilt example, to the same AppKit
+presenter. Each bundle is launched four times:
 
-The [native predicate check](../../crates/yir-lower-llvm/src/native_session/unit_enums.rs)
-requires a nominal case table from a private aggregate call or return in the
-current function. Here the only such layout is the return of `NovaAppState`,
-not an enum. In contrast, `window_close` contains a call to `close_reason`
-with the full `NovaCloseReason` layout. The failure is in strict session
-admission **after verified YIR and before artifact writing or linking**.
-Neither image build produced a handoff or manifest, or ran a provider.
-Carry declaration-backed membership to local literals/selects without trusting
-case-name spelling; then retry the whole image build to discover any later blocker.
+- **Present:** capture the 160x120 RGBA8 bitmap from the image installed in
+  the view. Compare all 76,800 bytes with the single Metal result and with the
+  other compiler's installed bitmap. The following ignored key and close must
+  leave the assignment count at one.
+- **Close during a draw:** after the draw command is written but before its
+  reply is consumed, queue another Space and request close twice. Require one
+  completed Metal draw, one drained frame, no installed bitmap, one close
+  acknowledgement, and successful process exit. The entire acknowledgement
+  sequence must match across compilers.
+- **Close during the second draw:** wait until the first image is installed in
+  the visible view before sending Space. Once that command is written, queue
+  another Space and request close twice, as above. Require exactly two ordered
+  Metal results: the installed pixels match result 0 and the drain-only pixels
+  match result 1, byte for byte. They must be different. At the sole close
+  acknowledgement the view must still hold the original image object, with
+  exactly one image assignment since open. Compare the drained bytes and
+  acknowledgement sequence across both builds.
+- **Edit a persistent image parameter:** after the initial draw, send M, A,
+  Space, Space, m, Space through the responder. M/m change the marker setting
+  without drawing; A does nothing. Compare the four installed bitmaps with
+  their Metal payloads. At each checkerboard phase the black and magenta
+  versions must differ only in red and blue within the 20x5 marker, including
+  identical alpha stamps. Restoring the default must reproduce the control
+  pixels. After each M/m acknowledgement, invoke the window's Command-S
+  action *before* its next redraw. Validate the complete P6 header and RGB
+  payload against the then-installed RGBA8 readback (assignments 1 and 3).
+  The two saves add no event, image assignment or provider request. Four
+  dispatches and one Finish are allowed.
+
+Each launch starts without prior provider output. Pixel bytes and observable
+lifecycle events are compared, not absolute Metal fence timestamps or display
+compositor refreshes. The build-only `--showcase-window` needs no desktop.
+
+Use `--showcase-tile-live` instead to cold-build the separate `tile`
+registration and exercise real file input. The gate compares every installed
+RGBA8 byte with the Metal result and an independent transform of four distinct
+file pixels, including the shader's alpha stamp. A truncated payload and a P3
+header each require zero provider dispatches and zero image assignments. This
+is canonical 2x2 P6 input only, not general image decoding or full-size reload.
+
+`--showcase-reload-live` builds the two strict `reload` artifacts. Its input
+is a real Command-S export from the default window. Each lane draws that file
+and a variant with adjacent unequal pixels, and checks all installed RGBA
+bytes against both Metal and the 32x24 nearest-sampling rule. Short, extra
+and wrong-header files must close without a dispatch or image assignment.
+
+To exercise a real provider refusal with the same close interleaving, run:
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-window-reject-live
+```
+
+Both compilers cold-build the same private copy of the showcase. Only the
+frame-dependent instance count changes: the first draw is within the Metal
+budget and the second exceeds it. Each bundle first presents normally to
+establish its pixel baseline, then runs the visible-first close probe. On M2,
+both runs retained the original image (one assignment; all 76,800 bytes
+matched the baseline). The client attempted one connection and dispatches 0
+and 1 only. The second draw was explicitly rejected, not drained: no second
+event or close acknowledgement, no partial result stream, and no successful
+close. The presenter propagated launcher exit **83**. Missing acknowledgement
+alone is not a rejection code: even a zero child exit without the required
+acknowledgement is a window failure. The ordering tested here is close intent
+before the host consumes the event reply, not GPU cancellation.
+
+To distinguish transport loss from an explicit refusal, use the unmodified
+showcase and the same two frozen compilers:
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-window-disconnect-live
+```
+
+Each exact bundle first runs with the ordinary launcher: the first bitmap is
+installed, and a valid second draw can be drained on close. The disconnect
+run uses a separately built test launcher with the same manifest checks and
+supervisor. Its request reader serves dispatch 0 normally, then half-closes
+the provider socket after reading dispatch 1, before executing it or writing
+any reply. The bundle and presenter are unchanged; ordinary builds have no
+fault-injection switch. On M2 both compiler lanes exit **87** (transport
+interrupted), keep the original image and publish neither a second event nor
+a successful close. The gate checks the wire attempts, all installed bytes
+against the successful first result, and absence of a drain or partial output.
+
+For a complete reply with invalid completion evidence, run:
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-window-completion-live
+```
+
+For each unchanged bundle the gate first records both successful Metal results,
+then checks disconnect (87), a malformed completion tag (88), and replay of
+frame 0's otherwise valid completion on frame 1 (88). For the last two cases
+the test launcher checks both original pixel buffers against that bundle's
+normal installed and drained bitmaps and requires the physical clock to have
+advanced. Only then does it change the completion field and flush the full
+second reply. The window must keep the first image with one assignment, send
+no retry, and exit without acknowledging the failed event or close. This is
+failure after device execution, not cancellation of the GPU draw.
+
+After the stale-completion process exits with 88, the same gate explicitly
+opens a new window on the **same bundle and output directory**, using ordinary
+`nuis`. This is not a retry by the failed session. The new view starts with
+zero assignments. Its initial redraw installs the first image; a Space event
+through the AppKit responder asks the Nuis callback for the next one. The gate
+reads back both installed bitmaps and compares each with its own new Metal
+result and with the corresponding pre-failure pixels. It requires a new
+connection, dispatches 0 and 1, one Finish at 2, a single close acknowledgement
+and exit 0. Neither frame is drain-only in this launch.
+
+### Strict image registration
+
+From the repository root, with two frozen compilers, run:
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-image
+```
+
+The strict [showcase registration](../../examples/projects/domains/ns_nova_image_showcase/nuis.toml)
+previously failed in [`NovaAppRuntime.close`](../../stdlib/ns-nova/lib/app_runtime.ns):
+inlining `reason_failure` left a literal `NovaCloseReason.Requested` and a
+match, but no private call carrying that enum's layout. The compiler now keeps
+the complete source declaration as [YIR metadata](yir-langref.md#3-module-structure).
+The [predicate check](../../crates/yir-lower-llvm/src/native_session/unit_enums.rs)
+requires matching nominal evidence for every possible input, not just the
+selected arm. The strict callback's public state and ABI do not change.
+
+On the macOS arm64 host, stage0 and two successive seeded candidates cold-built
+`native-session-aot-bundle:image`; the five stage payloads, handoff manifest
+and LLVM IR matched byte-for-byte, and stage0 verified each build manifest.
+Without a live draw provider all binaries refused to start, without publishing
+state or falling back. This is a packaging and admission check, **not** a GPU
+frame. Use `bash scripts/check-frontend-generations.sh --showcase-image` to
+exercise the same gate across two successive seeds.
+
+### Live image delivery
+
+On an Apple Silicon Mac with Metal and local Unix sockets available, opt in
+to a separate execution check. It keeps the missing-provider rejection above
+and then runs the **same two freshly built bundles** through the same
+`nuis run-artifact --native-session image` front door. It never supplies a
+replay stream. The build-only flag remains usable without device access.
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-image-live
+```
+
+On M2, stage0 and one stage0-seeded candidate each opened with
+`640,400,60,0`, received inputs `0` and `2`, and closed at tick `17`.
+For **each** input the [execution test](../../tools/nuis/tests/headless_image_loop/strict_image.rs)
+requires exactly one packet output/input pair, one provider draw, one frame
+output/input pair, one presentation and one state commit, in that order. It
+checks the bound uniform and storage upload, reads back all 76,800 RGBA8 bytes
+per frame against the expected 160x120 checkerboard, and matches the published
+frame to the provider receipt. The two pixel hashes in input order were
+`0x93b89f8a81019ec7` and `0x6596dae1f893a161` for both compilers.
+
+Metal command-buffer completion clocks must increase **within** each launch;
+their absolute values are not compared across launches. The Nuis receipt
+identity and complete state are compared: two presentations, no drops, logical
+completion ticks 2 and 4, and stopped status preserving the second receipt.
+This is headless hardware execution, not an on-screen window, a performance
+measurement, other-backend coverage, or evidence of additional self-hosting.
 
 ## Seed the next generation
 
@@ -209,9 +354,9 @@ traces only in the second seed pass, and byte-identical source, tokens, AST,
 NIR, YIR, handoff manifest and LLVM IR. When manufacturing the comparison
 component, the second seed pass must itself use both single- and paired-token
 comparisons. While manufacturing the equality component, and while cold-building
-the strict showcase window, the candidate must recognize both `==` and `!=`.
+the selected strict showcase registration, the candidate must recognize both `==` and `!=`.
 Likewise both logical operators must be consumed during manufacture of their
-own component and while compiling the window.
+own component and while compiling the showcase.
 A fresh Cargo artifact alone is not
 evidence that the seed ran.
 

@@ -46,6 +46,7 @@ pub enum NirExpr {
     LoadValue(Box<NirExpr>),
     LoadNext(Box<NirExpr>),
     BufferLen(Box<NirExpr>),
+    SessionInputByte(Box<NirExpr>),
     OwnedObjectSize(Box<NirExpr>),
     OwnedObjectReadI64 {
         object: Box<NirExpr>,

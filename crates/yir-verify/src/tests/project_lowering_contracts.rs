@@ -30,6 +30,7 @@ fn lowering_contract_nodes_validate_cpu_target_config() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     verify_module(&module).unwrap();
@@ -65,6 +66,7 @@ fn lowering_contract_nodes_reject_cpu_target_vector_mismatch() {
         functions: Vec::new(),
         application_sessions: Vec::new(),
         resource_sessions: Vec::new(),
+        unit_enums: Default::default(),
     };
 
     let error = verify_module(&module).unwrap_err();

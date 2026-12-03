@@ -56,6 +56,7 @@ fn charge_expr(
         | NirExpr::CpuMutexValue(inner)
         | NirExpr::LoadValue(inner)
         | NirExpr::LoadNext(inner)
+        | NirExpr::SessionInputByte(inner)
         | NirExpr::BufferLen(inner)
         | NirExpr::BytesLen(inner)
         | NirExpr::IsNull(inner)

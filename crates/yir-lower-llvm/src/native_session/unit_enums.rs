@@ -78,6 +78,7 @@ pub(super) fn check_predicate(
     node: &Node,
     nodes: &BTreeMap<&str, &Node>,
     function: &YirFunction,
+    declarations: &yir_core::UnitEnumDeclarations,
     schemas: &mut BTreeMap<String, UnitEnum>,
 ) -> Result<(), String> {
     let fail = || {
@@ -93,11 +94,29 @@ pub(super) fn check_predicate(
     if parent.is_empty() || leaf.is_empty() {
         return Err(fail());
     }
-    // A qualified name alone does not prove enum membership. The compiler's
-    // private return layout retains the complete nominal set, even if a local
-    // select can construct only a subset of its cases.
+    // Local literals survive inlining even when the private call carrying
+    // their layout does not. If both witnesses exist, they must agree.
     if !schemas.contains_key(parent) {
         let mut declared = None;
+        if let Some(leaves) = declarations.get(parent) {
+            if !(1..=64).contains(&leaves.len()) {
+                return Err(fail());
+            }
+            let cases: BTreeSet<_> = leaves.iter().map(|c| format!("{parent}.{c}")).collect();
+            if cases
+                .iter()
+                .map(|c| variant_tag_value(c))
+                .collect::<BTreeSet<_>>()
+                .len()
+                != cases.len()
+            {
+                return Err(fail());
+            }
+            declared = Some(UnitEnum {
+                parent: parent.to_owned(),
+                cases,
+            });
+        }
         for name in &function.body_nodes {
             let n = nodes.get(name.as_str()).ok_or_else(fail)?;
             if !matches!(

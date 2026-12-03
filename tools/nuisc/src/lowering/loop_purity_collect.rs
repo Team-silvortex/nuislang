@@ -354,7 +354,8 @@ fn is_pure_helper_expr(
         }
         NirExpr::MethodCall { .. } => false,
         NirExpr::Await(_) | NirExpr::Instantiate { .. } => false,
-        NirExpr::CastI64ToI32(inner)
+        NirExpr::SessionInputByte(inner)
+        | NirExpr::CastI64ToI32(inner)
         | NirExpr::CastI32ToI64(inner)
         | NirExpr::CastI64ToBool(inner)
         | NirExpr::CastBoolToI64(inner) => is_pure_helper_expr(inner, function_map, memo, visiting),

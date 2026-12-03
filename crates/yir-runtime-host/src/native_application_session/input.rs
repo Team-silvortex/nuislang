@@ -1,11 +1,13 @@
 use yir_core::{native_scalar_session::ScalarKind, Value};
 
 pub(super) use crate::native_event_wire::MAX_EVENTS;
-pub(super) const MAX_ARGC: usize = 2 * MAX_EVENTS + 7;
+// Two arguments per event, four option/value pairs, and argv[0] at the C entry.
+pub(super) const MAX_ARGC: usize = 2 * MAX_EVENTS + 9;
 pub(super) const MAX_ARGUMENT_BYTES: usize = 4096;
 
 pub(super) struct Script {
     pub open: Vec<Value>,
+    pub file: Option<std::path::PathBuf>,
     pub input: EventInput,
 }
 
@@ -34,6 +36,7 @@ pub(super) fn parse(
     let mut close = None;
     let mut events = Vec::new();
     let mut stdin = false;
+    let mut file = None;
     let mut arguments = arguments.iter();
     while let Some(&option) = arguments.next() {
         let value = arguments
@@ -41,6 +44,7 @@ pub(super) fn parse(
             .ok_or("native application script option requires a value")?;
         match option {
             "--application-session" if selected.is_none() => selected = Some(*value),
+            "--input-file" if file.is_none() && !value.is_empty() => file = Some((*value).into()),
             "--open-args" if open.is_none() => open = Some(values(value, &kinds[0])?),
             "--event-args" if events.len() < MAX_EVENTS => {
                 events.push(values(value, &kinds[1][state_slots..])?)
@@ -60,6 +64,7 @@ pub(super) fn parse(
         return Err("native application session registration identity mismatch".to_owned());
     }
     Ok(Script {
+        file,
         open: open.ok_or("--open-args is required (use an empty value for no arguments)")?,
         input: if stdin {
             if !events.is_empty() || close.is_some() {
@@ -105,4 +110,33 @@ pub(super) fn values(raw: &str, kinds: &[ScalarKind]) -> Result<Vec<Value>, Stri
             value.ok_or_else(|| format!("invalid native scalar argument for {kind:?}"))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_option_preserves_the_script_event_budget() {
+        let kinds = [vec![], vec![], vec![]];
+        let mut args = vec![
+            "--application-session",
+            "window",
+            "--open-args",
+            "",
+            "--close-args",
+            "",
+            "--input-file",
+            "frame.ppm",
+        ];
+        for _ in 0..MAX_EVENTS {
+            args.extend(["--event-args", ""]);
+        }
+        let parsed = parse(&args, "window", &kinds, 0).unwrap();
+        assert!(
+            matches!(parsed.input, EventInput::Script { events, .. } if events.len() == MAX_EVENTS)
+        );
+        args.extend(["--event-args", ""]);
+        assert!(parse(&args, "window", &kinds, 0).is_err());
+    }
 }

@@ -173,6 +173,9 @@ pub(in crate::lowering) fn substitute_branch_binding(
             binding_name,
             binding_value,
         ))),
+        NirExpr::SessionInputByte(inner) => NirExpr::SessionInputByte(Box::new(
+            substitute_branch_binding(inner, binding_name, binding_value),
+        )),
         NirExpr::CopyBufferOwned(inner) => NirExpr::CopyBufferOwned(Box::new(
             substitute_branch_binding(inner, binding_name, binding_value),
         )),
