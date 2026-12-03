@@ -2,9 +2,14 @@ use crate::dev_tensor_drift::DevTensorDriftCheckSpec;
 
 pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     DevTensorDriftCheckSpec {
+        id: "native-session-shared-wire-event-bound",
+        path: "crates/yir-runtime-host/src/native_event_wire.rs",
+        required_patterns: &["const MAX_EVENTS: usize = 64;"],
+    },
+    DevTensorDriftCheckSpec {
         id: "native-stateful-bool-existing-runtime-script-bounds",
         path: "crates/yir-runtime-host/src/native_application_session/input.rs",
-        required_patterns: &["const MAX_EVENTS: usize = 64", "const MAX_ARGC: usize = 2 * MAX_EVENTS + 7", "arguments.len() >= MAX_ARGC", "events.len() < MAX_EVENTS"],
+        required_patterns: &["use crate::native_event_wire::MAX_EVENTS;", "const MAX_ARGC: usize = 2 * MAX_EVENTS + 7", "arguments.len() >= MAX_ARGC", "events.len() < MAX_EVENTS"],
     },
     DevTensorDriftCheckSpec {
         id: "native-stateful-bool-source-real-state-consumption",

@@ -1,6 +1,58 @@
 use super::*;
 
 #[test]
+fn leading_logical_call_guard_only_forwards_ready_scalar_arguments() {
+    for (attribute, rhs, admitted) in [
+        ("@noinline", "observe(value)", true),
+        ("@noinline", "observe(7)", true),
+        ("@noinline", "observe(8 / value)", false),
+        ("", "observe(value)", false),
+    ] {
+        let source = format!(
+            "mod cpu Main {{
+            {attribute} fn observe(word: i64) -> bool {{ print(word); return word != 0; }}
+            fn check(flag: bool, value: i64) -> i64 {{
+                if flag || {rhs} {{ return 1; }} return 0;
+            }}
+            fn main() -> i64 {{ return check(true, 0); }}
+        }}"
+        );
+        let mut module = crate::frontend::parse_nuis_module(&source).unwrap();
+        let mut helpers = Vec::new();
+        let mut guarded = BTreeSet::new();
+        let mut names = module.functions.iter().map(|f| f.name.clone()).collect();
+        let original = module
+            .functions
+            .iter()
+            .find(|f| f.name == "check")
+            .unwrap()
+            .body
+            .clone();
+        logical_conditions::outline_entry_call_guards(
+            &mut module,
+            &mut names,
+            &mut helpers,
+            &mut guarded,
+        );
+        let after = &module
+            .functions
+            .iter()
+            .find(|f| f.name == "check")
+            .unwrap()
+            .body;
+        assert_eq!(after != &original, admitted, "{source}");
+        assert_eq!(helpers.len(), usize::from(admitted));
+        if let Some(helper) = helpers.first() {
+            assert!(guarded.contains(&helper.name));
+            assert!(matches!(
+                helper.body.as_slice(),
+                [NirStmt::If { .. }, NirStmt::Return(Some(_))]
+            ));
+        }
+    }
+}
+
+#[test]
 fn ready_rhs_never_erases_effectful_left_even_when_result_is_constant() {
     for (operator, rhs, expected) in [("&&", false, 2), ("||", true, 1)] {
         let source = format!("mod cpu Main {{

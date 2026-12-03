@@ -62,11 +62,6 @@ impl Parser {
         matches!(self.tokens.get(self.cursor), Some(Token::DocComment(_)))
     }
 
-    pub(super) fn peek_double_symbol(&self, expected: char) -> bool {
-        matches!(self.tokens.get(self.cursor), Some(Token::Symbol(actual)) if *actual == expected)
-            && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol(actual)) if *actual == expected)
-    }
-
     pub(super) fn peek_assignment_op(&self) -> Option<AssignmentOp> {
         if self.peek_symbol('+')
             && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol('=')))

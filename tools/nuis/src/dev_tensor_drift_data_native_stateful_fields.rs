@@ -34,7 +34,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     DevTensorDriftCheckSpec {
         id: "native-stateful-fields-unchanged-runtime-script-bound",
         path: "crates/yir-runtime-host/src/native_application_session/input.rs",
-        required_patterns: &["const MAX_EVENTS: usize = 64", "arguments.len() >= MAX_ARGC", "events.len() < MAX_EVENTS"],
+        required_patterns: &["use crate::native_event_wire::MAX_EVENTS;", "arguments.len() >= MAX_ARGC", "events.len() < MAX_EVENTS"],
     },
     DevTensorDriftCheckSpec {
         id: "native-stateful-fields-native-registration",

@@ -11,6 +11,19 @@ trap 'rm -rf "$work"' EXIT
 name=argv_runtime_demo
 demo="$root/examples/projects/tooling/$name"
 marker='token-handoff: completed nuis/token_record_chunk_v1'
+scan_marker='token-scan: selected nuis/ascii_identifier_span_v1'
+integer_marker='token-scan: selected nuis/decimal_span_v1 integer'
+fraction_marker='token-scan: selected nuis/decimal_span_v1 fraction'
+quote_marker='token-scan: selected nuis/quoted_string_span_v1'
+decode_marker='token-decode: selected nuis/string_unescape_v1'
+value_marker='token-decode: selected nuis/decimal_i64_v1 value'
+overflow_marker='token-decode: selected nuis/decimal_i64_v1 overflow'
+single_comparison='expression-parse: selected nuis/comparison_op_v1 width=1'
+paired_comparison='expression-parse: selected nuis/comparison_op_v1 width=2'
+equal_marker='expression-parse: selected nuis/equality_op_v1 eq'
+unequal_marker='expression-parse: selected nuis/equality_op_v1 ne'
+and_marker='expression-parse: selected nuis/logical_op_v1 and'
+or_marker='expression-parse: selected nuis/logical_op_v1 or'
 
 cold_compile() {
     local compiler=$1 dir=$2
@@ -23,6 +36,9 @@ cold_compile() {
 }
 
 require_native() {
+    grep -Fxq "$scan_marker" "$1/log" || { echo "no native identifier scan: $1" >&2; return 1; }
+    grep -Fxq "$integer_marker" "$1/log" || { echo "no native decimal scan: $1" >&2; return 1; }
+    grep -Fxq "$value_marker" "$1/log" || { echo "no native integer conversion: $1" >&2; return 1; }
     grep -Fxq "$marker" "$1/log" || { echo "no native encoder invocation: $1" >&2; return 1; }
 }
 
@@ -33,22 +49,179 @@ build() {
     cold_compile "$compiler" "$dir"
     if [[ "$lane" == candidate* ]]; then
         require_native "$dir"
-    elif grep -q '^token-handoff:' "$dir/log"; then
-        echo "rollback compiler unexpectedly used the Nuis encoder" >&2
+    elif grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$dir/log"; then
+        echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
         return 1
     fi
     "$compiler" verify-build-manifest "$dir/out/nuis.build.manifest.toml" >/dev/null
     "$dir/out/$name" token-smoke
 }
 
+# Checking source does not produce a handoff. A writer-only candidate cannot pass.
+mkdir "$work/check-project"
+cp "$demo/main.ns" "$demo/nuis.toml" "$work/check-project/"
+check_scanners() {
+    local compiler=$1 input=$2 expected
+    shift 2
+    if ! NUISC_TRACE_TOKEN_HEX=1 "$compiler" check "$input" >"$work/check.log" 2>&1; then
+        cat "$work/check.log" >&2
+        return 1
+    fi
+    for expected in "$@"; do
+        grep -Fxq "$expected" "$work/check.log" || { echo "missing during check: $expected" >&2; return 1; }
+    done
+    if grep -q '^token-handoff:' "$work/check.log"; then
+        echo "check unexpectedly ran the record writer" >&2
+        return 1
+    fi
+}
+check_scanners "$2" "$work/check-project" "$scan_marker" "$integer_marker" "$value_marker"
+cp "$root/examples/projects/task/task_float_context_demo/main.ns" "$work/floats.ns"
+check_scanners "$2" "$work/floats.ns" "$integer_marker" "$fraction_marker"
+cp "$root/tools/nuisc/components/comparison_op.ns" "$work/comparisons.ns"
+check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison"
+cp "$root/tools/nuisc/components/equality_op.ns" "$work/equality.ns"
+check_scanners "$2" "$work/equality.ns" "$equal_marker" "$unequal_marker"
+cp "$root/scripts/bootstrap/fixtures/logical_effects.ns" "$work/logical_effects.ns"
+check_scanners "$2" "$work/logical_effects.ns" "$and_marker" "$or_marker"
+cp "$root/examples/ns/core/hello_world.ns" "$work/plain.ns"
+check_scanners "$2" "$work/plain.ns" "$quote_marker"
+if grep -Fxq "$decode_marker" "$work/check.log"; then
+    echo "plain string unexpectedly ran the escape decoder" >&2
+    exit 1
+fi
+glyph=$(printf '\347\224\273') # U+753B, passed through as an unknown escaped scalar.
+printf '%s\n' 'mod cffi Main {' \
+    '  extern "c" fn host_stdout_write(text_handle: i64) -> i64;' \
+    '  fn main() -> i64 {' \
+    '    let wrote: i64 = host_stdout_write(text_handle("abc\"hi\"\\end\tok\r\q\'"$glyph"'\n"));' \
+    '    if wrote <= 0 { return 1; } return 0;' '  }' '}' >"$work/quoted.ns"
+printf 'abc"hi"\\end\tok\rq\347\224\273\n' >"$work/quoted.expected"
+check_scanners "$2" "$work/quoted.ns" "$quote_marker" "$decode_marker"
+echo "token-scan: check used native scans and escape decoding without writing a handoff"
+
+# A non-ASCII letter immediately after a full window must remain an error.
+printf 'mod cpu Main { fn main() -> i64 { return abcd\303\251; } }\n' >"$work/rejected.ns"
+check_rejection() {
+    if (unset NUISC_TRACE_TOKEN_HEX; "$1" check "$work/rejected.ns") >"$2" 2>&1; then
+        echo "accepted input that should report: $3" >&2
+        return 1
+    fi
+    grep -Fq "$3" "$2" || { cat "$2" >&2; return 1; }
+}
+compare_rejection() {
+    check_rejection "$1" "$work/reference.error" "$3"
+    check_rejection "$2" "$work/candidate.error" "$3"
+    cmp "$work/reference.error" "$work/candidate.error"
+}
+compare_rejection "$1" "$2" 'unexpected character'
+printf 'mod cpu Main { fn main() -> i64 { return 9223372036854775808.; } }\n' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'integer literal `9223372036854775808` is out of range'
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { return -0009223372036854775808; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'integer literal `0009223372036854775808` is out of range'
+if NUISC_TRACE_TOKEN_HEX=1 "$2" check "$work/rejected.ns" >"$work/range.log" 2>&1; then
+    echo "traced candidate unexpectedly accepted out-of-range integer" >&2
+    exit 1
+fi
+grep -Fxq "$overflow_marker" "$work/range.log" || { echo "missing native integer overflow trace" >&2; exit 1; }
+printf '%s' 'mod cpu Main { fn main() { print("abc\"' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'unterminated string literal'
+printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 < /* gap */ = = 2; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'found symbol `=`'
+printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 >; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'found symbol `;`'
+for symbol in '=' '!' '&' '|'; do
+    printf 'mod cpu Main { fn main() -> bool { return 1 %s 2; } }\n' "$symbol" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" "expected \`;\`, found symbol \`$symbol\`"
+done
+printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 ! /* gap */ = ; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'found symbol `;`'
+for pair in '&&' '||'; do
+    printf 'mod cpu Main { fn main() -> bool { return true %s ; } }\n' "$pair" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" 'found symbol `;`'
+done
+
 build "$2" candidate-a
 build "$2" candidate-b
 build "$1" rollback
-for file in "$name".{source.ns,tokens.txt,ast.txt,nir.txt,yir} nuis.compiler-stage-handoff.toml; do
-    cmp "$work/rollback/out/$file" "$work/candidate-a/out/$file"
-    cmp "$work/candidate-a/out/$file" "$work/candidate-b/out/$file"
-done
+compare_handoffs() {
+    local file
+    for file in "$3".{source.ns,tokens.txt,ast.txt,nir.txt,yir} nuis.compiler-stage-handoff.toml; do
+        cmp "$1/$file" "$2/$file"
+    done
+}
+compare_handoffs "$work/rollback/out" "$work/candidate-a/out" "$name"
+compare_handoffs "$work/candidate-a/out" "$work/candidate-b/out" "$name"
 echo "token-hex: two cold native writes and one stage0 rollback; handoffs identical; three CLIs ran"
+
+# Compile the same portable source without the demo manifest's fixed CPU target.
+# A private cwd gives each standalone source build a fresh compile cache.
+build_standalone() {
+    local compiler dir="$work/$2" stem=$3 expected_rc=$4 lane=$2 scan rc=0
+    compiler=$(command -v "$1")
+    shift 4
+    [[ "$compiler" == /* ]] || compiler="$PWD/$compiler"
+    mkdir "$dir"
+    if ! (cd "$dir" && NUISC_TRACE_TOKEN_HEX=1 "$compiler" compile "$work/$stem.ns" out --packaging-mode native-cpu-llvm) >"$dir/log" 2>&1; then
+        cat "$dir/log" >&2
+        return 1
+    fi
+    grep -q '^compile_cache: miss ' "$dir/log"
+    if [[ "$lane" == *-candidate ]]; then
+        require_native "$dir"
+        for scan in "$@"; do
+            grep -Fxq "$scan" "$dir/log" || { echo "missing in $stem build: $scan" >&2; return 1; }
+        done
+    elif grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$dir/log"; then
+        echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
+        return 1
+    fi
+    "$dir/out/$stem" >"$dir/stdout" || rc=$?
+    [[ $rc -eq $expected_rc ]] || { echo "$stem returned $rc, expected $expected_rc" >&2; return 1; }
+}
+build_standalone "$2" float-candidate floats 29 "$fraction_marker"
+build_standalone "$1" float-stage0 floats 29 "$fraction_marker"
+compare_handoffs "$work/float-stage0/out" "$work/float-candidate/out" floats
+echo "token-scan: cold f32/f64 task handoffs identical; both binaries returned 29"
+
+cp "$root/tools/nuisc/components/decimal_i64.ns" "$work/integers.ns"
+build_standalone "$2" integer-candidate integers 7
+build_standalone "$1" integer-stage0 integers 7
+compare_handoffs "$work/integer-stage0/out" "$work/integer-candidate/out" integers
+grep -Fxq $'integer\t9223372036854775807' "$work/integer-candidate/out/integers.tokens.txt"
+echo "token-decode: cold integer component handoffs identical; both binaries reached i64::MAX and returned 7"
+
+build_standalone "$2" comparison-candidate comparisons 6 "$single_comparison" "$paired_comparison"
+build_standalone "$1" comparison-stage0 comparisons 6
+compare_handoffs "$work/comparison-stage0/out" "$work/comparison-candidate/out" comparisons
+echo "expression-parse: cold comparison component handoffs identical; both binaries returned 6"
+
+build_standalone "$2" equality-candidate equality 12 "$equal_marker" "$unequal_marker"
+build_standalone "$1" equality-stage0 equality 12
+compare_handoffs "$work/equality-stage0/out" "$work/equality-candidate/out" equality
+echo "expression-parse: mixed equality, comparison, negation and assignment handoffs identical; both binaries returned 12"
+
+build_standalone "$2" logical-candidate logical_effects 0 "$and_marker" "$or_marker"
+build_standalone "$1" logical-stage0 logical_effects 0
+compare_handoffs "$work/logical-stage0/out" "$work/logical-candidate/out" logical_effects
+printf O >"$work/or.expected"
+printf A >"$work/and.expected"
+for lane in logical-candidate logical-stage0; do
+    dir="$work/$lane"
+    cmp "$work/or.expected" "$dir/stdout"
+    rc=0
+    "$dir/out/logical_effects" enabled >"$dir/enabled.stdout" || rc=$?
+    [[ $rc == 3 ]] || { echo "enabled logical probe returned $rc, expected 3" >&2; exit 1; }
+    cmp "$work/and.expected" "$dir/enabled.stdout"
+done
+echo "expression-parse: runtime false wrote only O (exit 0); runtime true wrote only A (exit 3)"
+
+build_standalone "$2" quote-candidate quoted 0 "$quote_marker" "$decode_marker"
+build_standalone "$1" quote-stage0 quoted 0 "$quote_marker" "$decode_marker"
+compare_handoffs "$work/quote-stage0/out" "$work/quote-candidate/out" quoted
+cmp "$work/quoted.expected" "$work/quote-candidate/stdout"
+cmp "$work/quoted.expected" "$work/quote-stage0/stdout"
+echo "token-scan: cold quoted-string handoffs identical; both binaries wrote the expected bytes"
 
 if [[ ${3:-} == --showcase-window ]]; then
     demo="$root/examples/projects/domains/ns_nova_image_showcase"
@@ -57,6 +230,16 @@ if [[ ${3:-} == --showcase-window ]]; then
     cp "$demo"/*.ns "$demo"/*.toml "$dir/project/"
     cold_compile "$2" "$dir" --packaging-mode native-session-aot-bundle:window
     require_native "$dir"
+    grep -Fxq "$quote_marker" "$dir/log" || { echo "no native quote scan in showcase build" >&2; exit 1; }
+    grep -Fxq "$single_comparison" "$dir/log" || { echo "no native comparison recognized in showcase build" >&2; exit 1; }
+    for expected in "$equal_marker" "$unequal_marker" "$and_marker" "$or_marker"; do
+        grep -Fxq "$expected" "$dir/log" || { echo "missing in showcase build: $expected" >&2; exit 1; }
+    done
     "$1" verify-build-manifest "$dir/out/nuis.build.manifest.toml" >/dev/null
-    echo "token-hex: strict showcase window cold build verified by stage0 (no GPU execution)"
+    reference="$work/showcase-stage0"
+    mkdir -p "$reference/project"
+    cp "$demo"/*.ns "$demo"/*.toml "$reference/project/"
+    cold_compile "$1" "$reference" --packaging-mode native-session-aot-bundle:window
+    compare_handoffs "$reference/out" "$dir/out" ns_nova_image_showcase
+    echo "token-hex: strict showcase window cold handoffs identical and candidate manifest verified by stage0 (no GPU execution)"
 fi

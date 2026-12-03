@@ -8,6 +8,8 @@ use nuis_semantics::model::{
 
 use super::lexer::{describe_token, Token};
 
+#[path = "parser_comparison_op.rs"]
+mod comparison_op;
 #[path = "parser_attributes.rs"]
 mod parser_attributes;
 #[path = "parser_blocks.rs"]
@@ -24,8 +26,13 @@ mod parser_expression_limits;
 mod parser_exprs;
 #[path = "parser_externs.rs"]
 mod parser_externs;
+#[cfg(any(nuis_token_hex_native, test))]
+#[path = "parser_infix.rs"]
+mod parser_infix;
 #[path = "parser_items.rs"]
 mod parser_items;
+#[path = "parser_logical_op.rs"]
+mod parser_logical_op;
 #[path = "parser_match_patterns.rs"]
 mod parser_match_patterns;
 #[path = "parser_statements.rs"]

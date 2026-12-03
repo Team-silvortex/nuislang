@@ -761,6 +761,7 @@ pub(super) fn checks() -> impl Iterator<Item = &'static DevTensorDriftCheckSpec>
         bool_rebinding::CHECKS,
         aggregate_rebinding::CHECKS,
         aggregate_values::CHECKS,
+        aggregate_values::CAPTURE_CHECKS,
         value_transport::CHECKS,
         scoped_record_inputs::CHECKS,
         scoped_captures::CHECKS,

@@ -1,0 +1,22 @@
+/// Recognize an infix comparison from two symbol scalars (-1 means non-symbol or EOF).
+mod cpu Main {
+  @export(name = "nuis_comparison_op_v1")
+  fn comparison_op_v1(first: i64, second: i64) -> i64 {
+    if first == 60 {
+      if second == 61 { return 2; }
+      return 1;
+    }
+    if first == 62 {
+      if second == 61 { return 4; }
+      return 3;
+    }
+    return 0;
+  }
+
+  fn main() -> i64 {
+    if 1 < 2 && 2 <= 2 && 3 > 2 && 3 >= 3 {
+      return comparison_op_v1(60, 61) + comparison_op_v1(62, 61);
+    }
+    return 0;
+  }
+}

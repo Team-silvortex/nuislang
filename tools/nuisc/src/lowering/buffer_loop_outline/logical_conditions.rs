@@ -3,6 +3,79 @@ use super::*;
 #[path = "logical_field_captures.rs"]
 mod field_captures;
 
+// Outside the pure scalar catalog, a leading bool parameter can still guard a
+// bool-returning call. Only forward scalar atoms: no resources or computed
+// call arguments may be moved across this boundary.
+pub(super) fn outline_entry_call_guards(
+    module: &mut NirModule,
+    names: &mut BTreeSet<String>,
+    helpers: &mut Vec<NirFunction>,
+    guarded: &mut BTreeSet<String>,
+) {
+    let callees = module
+        .functions
+        .iter()
+        .filter(|f| {
+            f.return_type == Some(scalar_type("bool"))
+                && f.annotations.iter().any(|a| a.name == "noinline")
+                && f.params
+                    .iter()
+                    .all(|p| p.ty == scalar_type("i64") || p.ty == scalar_type("bool"))
+        })
+        .map(|f| f.name.clone())
+        .collect::<BTreeSet<_>>();
+    if callees.is_empty() {
+        return;
+    }
+    for function in &mut module.functions {
+        if guarded.contains(&function.name) {
+            continue;
+        }
+        let Some(NirStmt::If { condition, .. }) = function.body.first_mut() else {
+            continue;
+        };
+        let NirExpr::Binary {
+            op: NirBinaryOp::And | NirBinaryOp::Or,
+            lhs,
+            rhs,
+        } = &*condition
+        else {
+            continue;
+        };
+        let NirExpr::Var(gate) = lhs.as_ref() else {
+            continue;
+        };
+        let NirExpr::Call { callee, args } = rhs.as_ref() else {
+            continue;
+        };
+        if callee == &function.name || !callees.contains(callee) {
+            continue;
+        }
+        if !function
+            .params
+            .iter()
+            .any(|p| &p.name == gate && p.ty == scalar_type("bool"))
+        {
+            continue;
+        }
+        let scope: Scope = function
+            .params
+            .iter()
+            .map(|p| (p.name.clone(), p.ty.clone()))
+            .collect();
+        if !args.iter().all(|arg| match arg {
+            NirExpr::Bool(_) | NirExpr::Int(_) => true,
+            NirExpr::Var(name) => scope
+                .get(name)
+                .is_some_and(|ty| *ty == scalar_type("bool") || *ty == scalar_type("i64")),
+            _ => false,
+        }) {
+            continue;
+        }
+        *condition = predicate(condition.clone(), &scope, names, helpers, guarded);
+    }
+}
+
 // Admitted conditions are ordinary function expressions, not loop-metadata
 // predicates. Share guarded bool helpers across iteration and scalar control.
 // Only a non-total RHS needs a helper; ready comparisons can use the value path.

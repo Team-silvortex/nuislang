@@ -1,0 +1,23 @@
+/// Counts the leading ASCII identifier bytes in a zero-padded four-byte window.
+mod cpu Main {
+  fn identifier_letter(byte: i64) -> bool {
+    return byte == 95 || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122);
+  }
+
+  fn identifier_tail(byte: i64) -> bool {
+    return identifier_letter(byte) || (byte >= 48 && byte <= 57);
+  }
+
+  @export(name = "nuis_ascii_identifier_span_v1")
+  fn ascii_identifier_span_v1(window: i64, first: i64) -> i64 {
+    let byte: i64 = window % 256;
+    if first == 1 && !identifier_letter(byte) { return 0; }
+    if !identifier_tail(byte) { return 0; }
+    if !identifier_tail(window / 256 % 256) { return 1; }
+    if !identifier_tail(window / 65536 % 256) { return 2; }
+    if !identifier_tail(window / 16777216 % 256) { return 3; }
+    return 4;
+  }
+
+  fn main() -> i64 { return ascii_identifier_span_v1(95, 1); }
+}

@@ -1,0 +1,27 @@
+/// Finds the first unescaped ASCII double quote after the opening delimiter.
+mod cpu Main {
+  // Backslash consumes the next scalar. UTF-8 continuation bytes can never
+  // be a quote or a backslash, so one bit of state suffices on the byte stream.
+  fn quote_step(byte: i64, escaped: i64) -> i64 {
+    if escaped == 1 { return 0; }
+    if byte == 34 { return 2; }
+    if byte == 92 { return 1; }
+    return 0;
+  }
+
+  // 0..3: delimiter lane. 4/5: continue without/with a pending escape.
+  @export(name = "nuis_quoted_string_span_v1")
+  fn quoted_string_span_v1(window: i64, escaped: i64) -> i64 {
+    let a: i64 = quote_step(window % 256, escaped);
+    if a == 2 { return 0; }
+    let b: i64 = quote_step(window / 256 % 256, a);
+    if b == 2 { return 1; }
+    let c: i64 = quote_step(window / 65536 % 256, b);
+    if c == 2 { return 2; }
+    let d: i64 = quote_step(window / 16777216 % 256, c);
+    if d == 2 { return 3; }
+    return 4 + d;
+  }
+
+  fn main() -> i64 { return quoted_string_span_v1(34, 0); }
+}

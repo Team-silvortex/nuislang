@@ -1,0 +1,25 @@
+/// Decode four source bytes inside an already delimited string literal.
+mod cpu Main {
+  // 0..255 emits that byte; 256 skips a backslash and arms the next lane.
+  fn unescape_lane(byte: i64, escaped: i64) -> i64 {
+    if escaped == 1 {
+      if byte == 110 { return 10; }
+      if byte == 114 { return 13; }
+      if byte == 116 { return 9; }
+      return byte;
+    }
+    if byte == 92 { return 256; }
+    return byte;
+  }
+
+  @export(name = "nuis_string_unescape_v1")
+  fn string_unescape_v1(window: i64, escaped: i64) -> i64 {
+    let a: i64 = unescape_lane(window % 256, escaped);
+    let b: i64 = unescape_lane(window / 256 % 256, a / 256);
+    let c: i64 = unescape_lane(window / 65536 % 256, b / 256);
+    let d: i64 = unescape_lane(window / 16777216 % 256, c / 256);
+    return a + 512 * (b + 512 * (c + 512 * d));
+  }
+
+  fn main() -> i64 { return string_unescape_v1(110, 1); }
+}

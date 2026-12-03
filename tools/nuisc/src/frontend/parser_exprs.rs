@@ -15,110 +15,56 @@ impl Parser {
 
     fn parse_or(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_and()?;
-        loop {
-            if self.peek_symbol_pair('|', '|') {
-                self.expect_symbol('|')?;
-                self.expect_symbol('|')?;
-                let rhs = self.parse_and()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Or,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else {
-                break;
-            }
+        while self.consume_logical(AstBinaryOp::Or)? {
+            let rhs = self.parse_and()?;
+            expr = AstExpr::Binary {
+                op: AstBinaryOp::Or,
+                lhs: Box::new(expr),
+                rhs: Box::new(rhs),
+            };
         }
         Ok(expr)
     }
 
     fn parse_and(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_equality()?;
-        loop {
-            if self.peek_symbol_pair('&', '&') {
-                self.expect_symbol('&')?;
-                self.expect_symbol('&')?;
-                let rhs = self.parse_equality()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::And,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else {
-                break;
-            }
+        while self.consume_logical(AstBinaryOp::And)? {
+            let rhs = self.parse_equality()?;
+            expr = AstExpr::Binary {
+                op: AstBinaryOp::And,
+                lhs: Box::new(expr),
+                rhs: Box::new(rhs),
+            };
         }
         Ok(expr)
     }
 
     fn parse_equality(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_comparison()?;
-        loop {
-            if self.peek_double_symbol('=') {
-                self.expect_symbol('=')?;
-                self.expect_symbol('=')?;
-                let rhs = self.parse_comparison()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Eq,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol_pair('!', '=') {
-                self.expect_symbol('!')?;
-                self.expect_symbol('=')?;
-                let rhs = self.parse_comparison()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Ne,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else {
-                break;
-            }
+        while let Some((op, width)) =
+            comparison_op::recognize_equality(&self.tokens[self.cursor..])?
+        {
+            self.cursor += width;
+            let rhs = self.parse_comparison()?;
+            expr = AstExpr::Binary {
+                op,
+                lhs: Box::new(expr),
+                rhs: Box::new(rhs),
+            };
         }
         Ok(expr)
     }
 
     fn parse_comparison(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_xor()?;
-        loop {
-            if self.peek_symbol_pair('<', '=') {
-                self.expect_symbol('<')?;
-                self.expect_symbol('=')?;
-                let rhs = self.parse_xor()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Le,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol_pair('>', '=') {
-                self.expect_symbol('>')?;
-                self.expect_symbol('=')?;
-                let rhs = self.parse_xor()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Ge,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol('<') {
-                self.expect_symbol('<')?;
-                let rhs = self.parse_xor()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Lt,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol('>') {
-                self.expect_symbol('>')?;
-                let rhs = self.parse_xor()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Gt,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else {
-                break;
-            }
+        while let Some((op, width)) = comparison_op::recognize(&self.tokens[self.cursor..])? {
+            self.cursor += width;
+            let rhs = self.parse_xor()?;
+            expr = AstExpr::Binary {
+                op,
+                lhs: Box::new(expr),
+                rhs: Box::new(rhs),
+            };
         }
         Ok(expr)
     }

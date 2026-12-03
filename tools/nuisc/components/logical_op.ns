@@ -1,0 +1,11 @@
+/// Recognize a pair of infix symbols; a single | remains available to patterns.
+mod cpu Main {
+  @export(name = "nuis_logical_op_v1")
+  fn logical_op_v1(first: i64, second: i64) -> i64 {
+    if first == 38 && second == 38 { return 1; }
+    if first != 124 || second != 124 { return 0; }
+    return 2;
+  }
+
+  fn main() -> i64 { return logical_op_v1(38, 38) + logical_op_v1(124, 124); }
+}

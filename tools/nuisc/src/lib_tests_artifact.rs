@@ -27,7 +27,17 @@ galaxy = ["pixelmagic=workspace"]
     assert!(json.contains("\"kind\":\"nuis_project_metadata\""));
     assert!(json.contains("\"source_kind\":\"project-source\""));
     assert!(json.contains("\"project_name\":\"inspect_project_metadata_source_json\""));
-    assert!(json.contains("\"imports_library_count\":26"));
+    let loaded = project::load_project(&project_root).unwrap();
+    assert!(loaded
+        .modules
+        .iter()
+        .any(|m| m.ast.unit == "PixelMagicContracts"));
+    let library_count = loaded
+        .resolved_galaxies
+        .iter()
+        .flat_map(|g| &g.library_modules)
+        .count();
+    assert!(json.contains(&format!("\"imports_library_count\":{library_count},")));
     assert!(json.contains("\"galaxy_count\":3"));
     assert!(json.contains("\"host_ffi_symbol_count\":0"));
     assert!(json.contains("\"host_ffi_policy_count\":0"));

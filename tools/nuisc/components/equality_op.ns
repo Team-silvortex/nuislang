@@ -1,0 +1,19 @@
+/// Return 1 for ==, 2 for !=, or 0 without consuming either token.
+mod cpu Main {
+  @export(name = "nuis_equality_op_v1")
+  fn equality_op_v1(first: i64, second: i64) -> i64 {
+    if second != 61 { return 0; }
+    if first == 61 { return 1; }
+    if first == 33 { return 2; }
+    return 0;
+  }
+
+  fn main() -> i64 {
+    let mut code: i64 = 0;
+    code = equality_op_v1(61, 61) * 10 + equality_op_v1(33, 61);
+    if !(3 < 2) = /* gap */ = (4 >= 4) && 6 ! /* gap */ = 7 {
+      return code;
+    }
+    return 0;
+  }
+}

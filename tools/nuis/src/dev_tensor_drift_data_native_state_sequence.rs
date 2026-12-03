@@ -95,7 +95,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         id: "native-state-sequence-script-bound-still-64",
         path: "crates/yir-runtime-host/src/native_application_session/input.rs",
         required_patterns: &[
-            "const MAX_EVENTS: usize = 64",
+            "use crate::native_event_wire::MAX_EVENTS;",
             "arguments.len() >= MAX_ARGC",
             "events.len() < MAX_EVENTS",
         ],

@@ -1,0 +1,24 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  @noinline fn emit_and(tag: i64) -> bool { return host_stdout_write(tag) > 0; }
+  @noinline fn emit_or(tag: i64) -> bool { return host_stdout_write(tag) == 0; }
+
+  fn check_and(flag: bool, tag: i64) -> i64 {
+    if flag && emit_and(tag) { return 1; }
+    return 0;
+  }
+
+  fn check_or(flag: bool, tag: i64) -> i64 {
+    if flag || emit_or(tag) { return 1; }
+    return 0;
+  }
+
+  fn main() -> i64 {
+    let flag: bool = host_argv_count() > 1;
+    let a: i64 = check_and(flag, text_handle("A"));
+    let b: i64 = check_or(flag, text_handle("O"));
+    return a * 2 + b;
+  }
+}

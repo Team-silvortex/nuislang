@@ -7,9 +7,9 @@ pub use yir_core::native_scalar_session::{
 use yir_core::YirModule;
 
 mod admission;
-mod buffer_borrows;
 pub(crate) mod aggregate_values;
 pub(crate) mod aggregates;
+mod buffer_borrows;
 mod build_policy;
 mod calls;
 pub(crate) mod data_windows;

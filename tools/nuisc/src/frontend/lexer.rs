@@ -1,3 +1,22 @@
+use std::str::Chars;
+
+#[path = "decimal_scan.rs"]
+mod decimal_scan;
+#[path = "identifier_scan.rs"]
+mod identifier_scan;
+#[path = "quoted_string.rs"]
+mod quoted_string;
+
+// Unlike Peekable, Chars keeps the exact remaining source slice after lookahead.
+trait PeekChar {
+    fn peek_char(&self) -> Option<char>;
+}
+impl PeekChar for Chars<'_> {
+    fn peek_char(&self) -> Option<char> {
+        self.clone().next()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
     Word(String),
@@ -10,121 +29,82 @@ pub enum Token {
 }
 
 pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
-    let mut tokens = Vec::new();
-    let mut chars = input.chars().peekable();
+    tokenize_with(
+        input,
+        identifier_scan::selected,
+        decimal_scan::selected_literal,
+        quoted_string::selected,
+    )
+}
 
-    while let Some(ch) = chars.next() {
+fn tokenize_reference(input: &str) -> Result<Vec<Token>, String> {
+    tokenize_with(
+        input,
+        identifier_scan::reference,
+        decimal_scan::reference_literal,
+        quoted_string::reference,
+    )
+}
+
+fn tokenize_with(
+    input: &str,
+    identifier_span: impl Fn(&str) -> Result<usize, String>,
+    decimal_literal: impl Fn(&str) -> Result<(Token, &str), String>,
+    string_literal: impl Fn(&mut Chars<'_>) -> Result<String, String>,
+) -> Result<Vec<Token>, String> {
+    let mut tokens = Vec::new();
+    let mut chars = input.chars();
+
+    loop {
+        let remaining = chars.as_str();
+        let Some(ch) = chars.next() else { break };
         match ch {
             c if c.is_whitespace() => {}
-            '/' if chars.peek().copied() == Some('/') => {
+            '/' if chars.peek_char() == Some('/') => {
                 chars.next();
-                if chars.peek().copied() == Some('/') {
+                if chars.peek_char() == Some('/') {
                     chars.next();
                     tokens.push(Token::DocComment(consume_doc_comment(&mut chars)));
                 } else {
                     skip_line_comment(&mut chars);
                 }
             }
-            '/' if chars.peek().copied() == Some('*') => {
+            '/' if chars.peek_char() == Some('*') => {
                 chars.next();
                 skip_block_comment(&mut chars)?;
             }
             '{' | '}' | '(' | ')' | '[' | ']' | ';' | ',' | '=' | '!' | '+' | '*' | '/' | '%'
             | ':' | '.' | '<' | '>' | '?' | '@' | '|' | '&' | '^' => tokens.push(Token::Symbol(ch)),
             '-' => {
-                if chars.peek().copied() == Some('>') {
+                if chars.peek_char() == Some('>') {
                     chars.next();
                     tokens.push(Token::Arrow);
                 } else {
                     tokens.push(Token::Symbol('-'));
                 }
             }
-            '"' => {
-                let mut value = String::new();
-                let mut escaped = false;
-                loop {
-                    let Some(next) = chars.next() else {
-                        return Err("unterminated string literal".to_owned());
-                    };
-                    if escaped {
-                        let decoded = match next {
-                            'n' => '\n',
-                            'r' => '\r',
-                            't' => '\t',
-                            '\\' => '\\',
-                            '"' => '"',
-                            other => other,
-                        };
-                        value.push(decoded);
-                        escaped = false;
-                        continue;
-                    }
-                    match next {
-                        '\\' => escaped = true,
-                        '"' => break,
-                        other => value.push(other),
-                    }
-                }
-                tokens.push(Token::String(value));
-            }
+            '"' => tokens.push(Token::String(string_literal(&mut chars)?)),
             c if c.is_ascii_digit() => {
-                let mut digits = String::from(c);
-                while let Some(next) = chars.peek().copied() {
-                    if next.is_ascii_digit() {
-                        digits.push(next);
-                        chars.next();
-                    } else if next == '.' {
-                        let mut lookahead = chars.clone();
-                        lookahead.next();
-                        if lookahead
-                            .peek()
-                            .copied()
-                            .is_some_and(|ch| ch.is_ascii_digit())
-                        {
-                            digits.push(next);
-                            chars.next();
-                            while let Some(fraction) = chars.peek().copied() {
-                                if fraction.is_ascii_digit() {
-                                    digits.push(fraction);
-                                    chars.next();
-                                } else {
-                                    break;
-                                }
-                            }
-                            tokens.push(Token::Float(digits.clone()));
-                            digits.clear();
-                        }
-                        break;
-                    } else {
-                        break;
-                    }
-                }
-                if digits.is_empty() {
-                    continue;
-                }
-                let value = digits
-                    .parse::<i64>()
-                    .map_err(|_| format!("integer literal `{digits}` is out of range"))?;
-                tokens.push(Token::Integer(value));
+                let (token, tail) = decimal_literal(remaining)?;
+                chars = tail.chars();
+                tokens.push(token);
             }
-            c if is_ident_start(c) => {
-                let mut word = String::from(c);
-                while let Some(next) = chars.peek().copied() {
-                    if is_ident_continue(next) {
-                        word.push(next);
-                        chars.next();
-                    } else {
-                        break;
-                    }
+            other => {
+                let len = identifier_span(remaining)?;
+                if len == 0 {
+                    return Err(format!("unexpected character `{other}`"));
                 }
+                let (word, tail) = remaining.split_at_checked(len).ok_or_else(|| {
+                    "identifier span does not end on a source boundary".to_owned()
+                })?;
+                chars = tail.chars();
                 if word == "wgsl" && next_non_whitespace_char(&chars) == Some('{') {
                     let source = consume_wgsl_block(&mut chars)?;
                     tokens.push(Token::String(source));
                 } else {
-                    tokens.push(Token::Word(word));
+                    tokens.push(Token::Word(word.to_owned()));
                 }
             }
-            other => return Err(format!("unexpected character `{other}`")),
         }
     }
 
@@ -172,7 +152,7 @@ fn render_reference_tokens(tokens: Vec<Token>) -> String {
 }
 
 pub(super) fn verify_stage_neutral_token_stream(input: &str, rendered: &str) -> Result<(), String> {
-    let expected = tokenize(input)?;
+    let expected = tokenize_reference(input)?;
     let decoded = parse_stage_neutral_token_stream(rendered)?;
     if decoded != expected {
         return Err("stage-neutral token stream does not match source tokenization".to_owned());
@@ -334,17 +314,9 @@ pub fn describe_token(token: &Token) -> String {
     }
 }
 
-fn is_ident_start(ch: char) -> bool {
-    ch == '_' || ch.is_ascii_alphabetic()
-}
-
-fn is_ident_continue(ch: char) -> bool {
-    ch == '_' || ch.is_ascii_alphanumeric()
-}
-
-fn next_non_whitespace_char(chars: &std::iter::Peekable<std::str::Chars<'_>>) -> Option<char> {
+fn next_non_whitespace_char(chars: &Chars<'_>) -> Option<char> {
     let mut clone = chars.clone();
-    while let Some(ch) = clone.peek().copied() {
+    while let Some(ch) = clone.peek_char() {
         if ch.is_whitespace() {
             clone.next();
             continue;
@@ -352,7 +324,7 @@ fn next_non_whitespace_char(chars: &std::iter::Peekable<std::str::Chars<'_>>) ->
         if ch == '/' {
             let mut lookahead = clone.clone();
             lookahead.next();
-            match lookahead.peek().copied() {
+            match lookahead.peek_char() {
                 Some('/') => {
                     clone.next();
                     clone.next();
@@ -375,7 +347,7 @@ fn next_non_whitespace_char(chars: &std::iter::Peekable<std::str::Chars<'_>>) ->
     None
 }
 
-fn skip_line_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+fn skip_line_comment(chars: &mut Chars<'_>) {
     for ch in chars.by_ref() {
         if ch == '\n' {
             break;
@@ -383,7 +355,7 @@ fn skip_line_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
     }
 }
 
-fn consume_doc_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
+fn consume_doc_comment(chars: &mut Chars<'_>) -> String {
     let mut text = String::new();
     for ch in chars.by_ref() {
         if ch == '\n' {
@@ -398,15 +370,15 @@ fn consume_doc_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> 
     }
 }
 
-fn skip_block_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Result<(), String> {
+fn skip_block_comment(chars: &mut Chars<'_>) -> Result<(), String> {
     let mut depth = 1usize;
     while let Some(ch) = chars.next() {
         match ch {
-            '/' if chars.peek().copied() == Some('*') => {
+            '/' if chars.peek_char() == Some('*') => {
                 chars.next();
                 depth += 1;
             }
-            '*' if chars.peek().copied() == Some('/') => {
+            '*' if chars.peek_char() == Some('/') => {
                 chars.next();
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
@@ -419,10 +391,8 @@ fn skip_block_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> R
     Err("unterminated block comment".to_owned())
 }
 
-fn consume_wgsl_block(
-    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
-) -> Result<String, String> {
-    while let Some(ch) = chars.peek().copied() {
+fn consume_wgsl_block(chars: &mut Chars<'_>) -> Result<String, String> {
+    while let Some(ch) = chars.peek_char() {
         if ch.is_whitespace() {
             chars.next();
             continue;
@@ -451,12 +421,12 @@ fn consume_wgsl_block(
         if block_comment_depth > 0 {
             out.push(ch);
             match ch {
-                '/' if chars.peek().copied() == Some('*') => {
+                '/' if chars.peek_char() == Some('*') => {
                     out.push('*');
                     chars.next();
                     block_comment_depth += 1;
                 }
-                '*' if chars.peek().copied() == Some('/') => {
+                '*' if chars.peek_char() == Some('/') => {
                     out.push('/');
                     chars.next();
                     block_comment_depth = block_comment_depth.saturating_sub(1);
@@ -485,13 +455,13 @@ fn consume_wgsl_block(
                 in_string = true;
                 out.push(ch);
             }
-            '/' if chars.peek().copied() == Some('/') => {
+            '/' if chars.peek_char() == Some('/') => {
                 out.push(ch);
                 out.push('/');
                 chars.next();
                 in_line_comment = true;
             }
-            '/' if chars.peek().copied() == Some('*') => {
+            '/' if chars.peek_char() == Some('*') => {
                 out.push(ch);
                 out.push('*');
                 chars.next();

@@ -20,7 +20,7 @@ class DiskCleanup(unittest.TestCase):
         self.home = self.base / "home"
         self.home.mkdir()
         (self.root / "scripts").mkdir(parents=True)
-        for name in ["disk-clean-safe.sh", "disk-audit.sh"]:
+        for name in ["disk-clean-safe.sh", "disk-audit.sh", "with-test-tmp.sh"]:
             shutil.copyfile(ROOT / "scripts" / name, self.root / "scripts" / name)
         self.write("Cargo.toml", "[workspace]\n")
         self.write(".gitignore", "target/\n**/.nuis/\n__pycache__/\n/examples/bins/*\n!/examples/bins/README.md\n/tools/yir-preview-macos/build/\n")
@@ -65,6 +65,23 @@ class DiskCleanup(unittest.TestCase):
             "scripts/__pycache__/old.pyc",
             "scripts/tests/__pycache__/old.pyc",
         ]]
+
+    def test_test_tmp_is_private_and_removed_on_success_and_failure(self):
+        sibling = self.base / "nuis-test.keep"
+        sibling.mkdir()
+        for status in (0, 17):
+            with self.subTest(status=status):
+                result = self.run_script(
+                    "bash", "-ec",
+                    '[[ "$TMPDIR" == "$TEMP" && "$TEMP" == "$TMP" && "$1" == "two words" ]]; '
+                    'touch "$TMPDIR/fixture"; printf "%s" "$TMPDIR"; exit "$2"',
+                    "probe", "two words", str(status), name="with-test-tmp.sh",
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                run_dir = Path(result.stdout)
+                self.assertEqual(run_dir.parent.resolve(), self.base.resolve())
+                self.assertFalse(run_dir.exists())
+                self.assertTrue(sibling.is_dir())
 
     def test_default_is_read_only_and_resolves_workspace_from_script(self):
         paths = self.fixtures()

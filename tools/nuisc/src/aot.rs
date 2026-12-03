@@ -58,13 +58,14 @@ mod tests;
 pub mod native_session {
     pub use crate::aot_native_session::{
         build_policy, emit_for_packaging_mode, i64_print_packaging_mode,
-        literal_print_packaging_mode, registration_id, verify_checkpoint,
-        verify_bridge_for_packaging_mode, verify_checkpoint_for_packaging_mode, PACKAGING_PREFIX,
+        literal_print_packaging_mode, registration_id, verify_bridge_for_packaging_mode,
+        verify_checkpoint, verify_checkpoint_for_packaging_mode, PACKAGING_PREFIX,
         POLICY_PACKAGING_PREFIX,
     };
 }
 pub mod resource_session {
     pub use crate::aot_resource_session::{
-        emit_for_packaging_mode, registration_id, verify_checkpoint, verify_frame_export_capability, PACKAGING_PREFIX,
+        emit_for_packaging_mode, registration_id, verify_checkpoint,
+        verify_frame_export_capability, PACKAGING_PREFIX,
     };
 }

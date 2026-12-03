@@ -1,0 +1,26 @@
+/// Fold one to four ASCII decimal digits into a nonnegative i64.
+mod cpu Main {
+  fn append_digit(value: i64, byte: i64) -> i64 {
+    if value < 0 { return value; }
+    if byte < 48 || byte > 57 { return -2; }
+    let digit: i64 = byte - 48;
+    if value > (9223372036854775807 - digit) / 10 { return -1; }
+    return value * 10 + digit;
+  }
+
+  // -1 denotes range overflow; -2 denotes a broken caller contract.
+  @export(name = "nuis_decimal_i64_v1")
+  fn decimal_i64_v1(value: i64, window: i64, width: i64) -> i64 {
+    if value < 0 || width < 1 || width > 4 { return -2; }
+    let a: i64 = append_digit(value, window % 256);
+    if width == 1 { return a; }
+    let b: i64 = append_digit(a, window / 256 % 256);
+    if width == 2 { return b; }
+    let c: i64 = append_digit(b, window / 65536 % 256);
+    if width == 3 { return c; }
+    return append_digit(c, window / 16777216 % 256);
+  }
+
+  // Appending ASCII '7' to the cutoff reaches i64::MAX.
+  fn main() -> i64 { return decimal_i64_v1(000922337203685477580, 55, 1) % 100; }
+}

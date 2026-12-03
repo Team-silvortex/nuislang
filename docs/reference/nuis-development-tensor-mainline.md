@@ -85,7 +85,7 @@ finite compiler-module migration plan.
 | `shader/shader-resource-bindings` | early/15 | Image and parameter bindings execute through registered, reflected resource contracts. |
 | `ns-nova/interactive-image-workflow` | early/0 | Load, zoom, parameter change, redraw and export operate in one Nuis-owned application. |
 | `ns-nova/sustained-runtime-performance` | early/0 | Repeatable cold/warm and sustained measurements with semantic and resource checks. |
-| `bootstrap/compiler-component-ownership-transfer` | early/25 | [Native token record writing](nuis-bootstrap-token-hex.md) covers all seven record kinds in the opt-in compiler; source scanning and general compiler replacement remain open. |
+| `bootstrap/compiler-component-ownership-transfer` | early/70 | Nine [native frontend components](nuis-bootstrap-token-hex.md#seed-the-next-generation); both generations exercise cold handoffs and a CLI with exactly one selected RHS write. The strict window exercises both logical operators. For [strict image](nuis-bootstrap-token-hex.md#strict-image-registration), stage0 and a candidate emitted identical YIR dumps but both stopped on missing nominal enum evidence in `NovaAppRuntime.close`, before artifact handoff. Rust still builds the AST and hosts the compiler. |
 | `nuisc/native-cpu-frame-dispatch` | early/10 | Native stateful frame/event execution matches the retained embedded-YIR reference. |
 
 These are new scope-specific coordinates, not retroactive changes to the five

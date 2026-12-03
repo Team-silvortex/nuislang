@@ -266,6 +266,12 @@ pub(super) fn outline_buffer_loops(module: &mut NirModule) -> Result<BufferLoopO
         &value_layouts,
     );
     iteration_effects.outline(module, &layouts, &mut names, &mut helpers, &mut outlined);
+    logical_conditions::outline_entry_call_guards(
+        module,
+        &mut names,
+        &mut helpers,
+        &mut outlined.guarded_functions,
+    );
     let generated_helpers = helpers
         .iter()
         .map(|f| f.name.clone())

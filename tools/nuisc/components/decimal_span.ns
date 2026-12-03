@@ -1,0 +1,39 @@
+/// A decimal span consumes four lanes at most; lane five is lookahead only.
+mod cpu Main {
+  fn decimal_digit(byte: i64) -> bool { return byte >= 48 && byte <= 57; }
+
+  // 0 = before first digit, 1 = integer part, 2 = fraction, -1 = stop.
+  fn decimal_step(mode: i64, byte: i64, next: i64) -> i64 {
+    if decimal_digit(byte) {
+      if mode == 2 { return 2; }
+      return 1;
+    }
+    if mode == 1 && byte == 46 && decimal_digit(next) { return 2; }
+    return -1;
+  }
+
+  fn decimal_reply(count: i64, mode: i64) -> i64 {
+    if mode == 2 { return count + 8; }
+    return count;
+  }
+
+  @export(name = "nuis_decimal_span_v1")
+  fn decimal_span_v1(window: i64, mode: i64) -> i64 {
+    let a: i64 = window % 256;
+    let b: i64 = window / 256 % 256;
+    let c: i64 = window / 65536 % 256;
+    let d: i64 = window / 16777216 % 256;
+    let lookahead: i64 = window / 4294967296 % 256;
+    let s1: i64 = decimal_step(mode, a, b);
+    if s1 < 0 { return decimal_reply(0, mode); }
+    let s2: i64 = decimal_step(s1, b, c);
+    if s2 < 0 { return decimal_reply(1, s1); }
+    let s3: i64 = decimal_step(s2, c, d);
+    if s3 < 0 { return decimal_reply(2, s2); }
+    let s4: i64 = decimal_step(s3, d, lookahead);
+    if s4 < 0 { return decimal_reply(3, s3); }
+    return decimal_reply(4, s4);
+  }
+
+  fn main() -> i64 { return decimal_span_v1(48, 0); }
+}

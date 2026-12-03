@@ -1,5 +1,35 @@
 # Repository Architecture And Storage Audit
 
+## 2026-12-03 Maintenance
+
+Baseline: `beta-0.19.6` at `06f729b5`, with local development in progress.
+The offline dependency audit found 29 packages, six domain crates, 76 distinct
+normal/build edges and no violations of the declared layering rules. This does
+not imply that the tools are independent: Nsdb still depends on Nuisc and Nsld
+on both. No dependency or runtime contract was changed in this pass.
+
+- The NIR verifier's shared fixture now registers ownership, control-flow and
+  capability suites. All 61 test bodies were preserved and passed. The 1,787-line
+  exception was removed rather than raised; the largest new suite is 853 lines.
+- The 827-line aggregate-value drift catalog was split by responsibility,
+  preserving all 68 entries in order. Six state checks now verify the import of
+  the shared event bound, and a separate check pins its definition to 64 in
+  the wire module. Runtime limits were not changed.
+- Immediately before and after cleanup the workspace measured 11,148,732 KiB
+  and 6,695,560 KiB (`du -sk`). Removing 61 ignored outputs reduced the tree
+  by 4.25 GiB; examples ended at 6.6 MiB and the retained root Cargo tree at
+  6.3 GiB. All 12 top-level debug executables and 52 modified/untracked files
+  were byte-identical across deletion. No shared temp sweep was performed.
+- For fixture-heavy local tests, [with-test-tmp.sh](../scripts/with-test-tmp.sh)
+  runs one command with a private temporary directory and removes it on normal
+  success or failure. It does not prune older directories or Cargo libraries.
+  Cleanup was followed by a cold native build and both CLI short-circuit runs.
+
+The detailed baseline below is historical; its counts and free-space samples
+are from October, not the current workspace.
+
+## October Baseline
+
 Audit date: 2026-10-28. Git baseline: beta-0.18.3 at `2c5b4796`.
 The pending [i64 XOR follow-up](reference/nuis-native-i64-xor-argument-print-v1.md)
 is preserved, not committed, removed or revalidated as a new runtime feature.

@@ -66,6 +66,10 @@ The original fully qualified test names remain available; no replacement
 exception or `include!`-based size workaround is added. See the
 [maintenance record](repo-cleanup-candidates.md#2026-10-28-shadernova-contract-suite-split).
 
+The NIR verifier split retired its 1,787-line test exception, leaving 11.
+The 61 cases now live in ownership, control-flow and capability suites under
+the same `nir_verify::tests::` filter; individual exact paths include the suite name.
+
 ## Practical Working Rule
 
 When a file approaches the limit:

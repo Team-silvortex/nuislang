@@ -238,6 +238,8 @@ whole root build tree. Cleanup is workspace-only and refuses tracked or symlinke
 paths. See the [cleanup policy](docs/repo-cleanup-candidates.md); do not remove
 source, live regressions or unrelated project data. Generated example bundles
 are rebuilt from source, not shipped in the checkout.
+For fixture-heavy suites, prefix the test command with
+`bash scripts/with-test-tmp.sh` to retire that run's temporary files on exit.
 
 Dev/test incremental caching is opt-in; debug information and release settings
 are unchanged. Use `CARGO_INCREMENTAL=1` explicitly when faster repeated edits

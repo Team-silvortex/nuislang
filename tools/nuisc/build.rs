@@ -16,7 +16,7 @@ fn run(command: &mut Command) {
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(nuis_token_hex_native)");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=components/token_hex.ns");
+    println!("cargo:rerun-if-changed=components");
     println!("cargo:rerun-if-env-changed=NUISC_TOKEN_HEX_STAGE0");
     let Some(stage0) = env::var_os("NUISC_TOKEN_HEX_STAGE0") else {
         return;
@@ -39,7 +39,6 @@ fn main() {
     println!("cargo:rerun-if-changed=../../nustar-packages");
     println!("cargo:rerun-if-env-changed=NUISC_LLVM_BIN");
     let llvm = PathBuf::from(env::var_os("NUISC_LLVM_BIN").unwrap_or_default());
-    let source = fs::canonicalize("components/token_hex.ns").unwrap();
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     // A private cwd isolates stage0's relative compile cache, including after a toolchain change.
     let scratch = out.join("token-hex-build");
@@ -47,25 +46,42 @@ fn main() {
         fs::remove_dir_all(&scratch).unwrap();
     }
     fs::create_dir(&scratch).unwrap();
-    run(Command::new(stage0)
+    let mut archive = Command::new("ar");
+    archive
         .current_dir(&scratch)
-        .arg("compile")
-        .arg(source)
-        .args(["aot", "--packaging-mode", "native-cpu-llvm"]));
-    // Keep the record writer, not a second application entry or its host runtime.
-    run(Command::new(llvm.join("opt")).current_dir(&scratch).args([
-        "-passes=internalize,globaldce,default<O2>",
-        "-internalize-public-api-list=nuis_fn_token_record_chunk_v1",
-        "aot/token_hex.ll",
-        "-o",
-        "leaf.bc",
-    ]));
-    run(Command::new(llvm.join("clang"))
-        .current_dir(&scratch)
-        .args(["-c", "-fPIC", "leaf.bc", "-o", "leaf.o"]));
-    run(Command::new("ar")
-        .current_dir(&scratch)
-        .args(["crs", "libnuis_token_hex.a", "leaf.o"]));
+        .args(["crs", "libnuis_token_hex.a"]);
+    for (module, entry) in [
+        ("token_hex", "nuis_fn_token_record_chunk_v1"),
+        ("ascii_identifier", "nuis_fn_ascii_identifier_span_v1"),
+        ("decimal_span", "nuis_fn_decimal_span_v1"),
+        ("decimal_i64", "nuis_fn_decimal_i64_v1"),
+        ("comparison_op", "nuis_fn_comparison_op_v1"),
+        ("equality_op", "nuis_fn_equality_op_v1"),
+        ("logical_op", "nuis_fn_logical_op_v1"),
+        ("quoted_string", "nuis_fn_quoted_string_span_v1"),
+        ("string_unescape", "nuis_fn_string_unescape_v1"),
+    ] {
+        let source = fs::canonicalize(format!("components/{module}.ns")).unwrap();
+        run(Command::new(&stage0)
+            .current_dir(&scratch)
+            .arg("compile")
+            .arg(source)
+            .args([module, "--packaging-mode", "native-cpu-llvm"]));
+        // Link only the selected leaf from each module, never its application entry.
+        run(Command::new(llvm.join("opt")).current_dir(&scratch).args([
+            "-passes=internalize,globaldce,default<O2>",
+            &format!("-internalize-public-api-list={entry}"),
+            &format!("{module}/{module}.ll"),
+            "-o",
+            "leaf.bc",
+        ]));
+        let object = format!("{module}.o");
+        run(Command::new(llvm.join("clang"))
+            .current_dir(&scratch)
+            .args(["-c", "-fPIC", "leaf.bc", "-o", &object]));
+        archive.arg(object);
+    }
+    run(&mut archive);
     fs::copy(
         scratch.join("libnuis_token_hex.a"),
         out.join("libnuis_token_hex.a"),
