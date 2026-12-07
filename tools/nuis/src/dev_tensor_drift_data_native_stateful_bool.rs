@@ -9,7 +9,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     DevTensorDriftCheckSpec {
         id: "native-stateful-bool-existing-runtime-script-bounds",
         path: "crates/yir-runtime-host/src/native_application_session/input.rs",
-        required_patterns: &["use crate::native_event_wire::MAX_EVENTS;", "const MAX_ARGC: usize = 2 * MAX_EVENTS + 9", "arguments.len() >= MAX_ARGC", "events.len() < MAX_EVENTS"],
+        required_patterns: &["use crate::native_event_wire::MAX_EVENTS;", "const MAX_ARGC: usize = 6 * MAX_EVENTS + 11", "--presented-frame-output", "--event-frame-output", "arguments.len() >= MAX_ARGC", "events.len() < MAX_EVENTS"],
     },
     DevTensorDriftCheckSpec {
         id: "native-stateful-bool-source-real-state-consumption",

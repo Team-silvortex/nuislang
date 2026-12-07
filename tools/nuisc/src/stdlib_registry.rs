@@ -285,6 +285,7 @@ mod tests {
                 "lib/render_surface.ns".to_owned(),
                 "lib/texture_surface.ns".to_owned(),
                 "lib/pipeline_surface.ns".to_owned(),
+                "lib/preview_edits.ns".to_owned(),
             ]
         );
     }

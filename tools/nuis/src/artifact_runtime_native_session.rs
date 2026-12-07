@@ -4,10 +4,13 @@ use std::{
     process::Command,
 };
 
+#[path = "native_session_commands.rs"]
+mod commands;
+
 /// Only an explicitly lowered draw prepares a live provider; neither profile falls back.
 pub(crate) fn handle_run_artifact_with_native_session(
     input: PathBuf,
-    arguments: Vec<String>,
+    mut arguments: Vec<String>,
 ) -> Result<std::process::ExitCode, String> {
     let doctor = super::probe_artifact_doctor(&input);
     let manifest = doctor.manifest_path.as_deref().ok_or(
@@ -35,8 +38,8 @@ pub(crate) fn handle_run_artifact_with_native_session(
         yir_syntax::parse_explicit_module(&read(format!("{}.yir", report.artifact_binary_name))?)?;
     let llvm = read(format!("{}.ll", report.artifact_binary_name))?;
     let bundle = read("bundle.txt".to_owned())?;
-    let args = arguments.iter().map(String::as_str).collect::<Vec<_>>();
     let live_draw = if let Some(id) = resource {
+        let args = arguments.iter().map(String::as_str).collect::<Vec<_>>();
         if args.chunks_exact(2).any(|pair| {
             matches!(
                 pair[0],
@@ -60,9 +63,19 @@ pub(crate) fn handle_run_artifact_with_native_session(
             &llvm,
             &bundle,
         )?;
+        let id = scalar.unwrap();
+        if arguments.chunks_exact(2).any(|p| p[0] == "--event-command") {
+            let reg = yir_core::registered_application_session(&module, id)?;
+            let sig = yir_core::ApplicationSessionSignature::bind(&module, reg.entries())?;
+            commands::expand(
+                &sig.event.parameters[sig.state_parameters.len()..],
+                &mut arguments,
+            )?;
+        }
+        let args = arguments.iter().map(String::as_str).collect::<Vec<_>>();
         yir_runtime_host::validate_native_application_script(
             &module,
-            scalar.unwrap(),
+            id,
             bridge.state_layout.source(),
             &args,
         )?;

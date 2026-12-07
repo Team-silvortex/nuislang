@@ -69,12 +69,139 @@ bash scripts/check-native-window-presentation.sh --reload saved.ppm
 ```
 
 The strict `reload` registration takes a read-only snapshot of the file at
-launch, not packed pixel arguments. Nuis checks the exact header
-`P6\n160 120\n255\n` and 57,600 RGB bytes; a short file, trailing data or
-wrong header yields no frame. The program samples the top-left pixel of each
-5x5 block into its existing 32x24 texture and **inverts it again** on the GPU.
-This reopens the actual export; it is not a lossless 160x120 editor. An edit
+launch, not packed pixel arguments. Nuis accepts two canonical P6 files:
+`P6\n160 120\n255\n` followed by 57,600 RGB bytes (a displayed frame), or
+`P6\n80 60\n255\n` followed by 14,400 RGB bytes (a source selection).
+A short file, trailing data or wrong header yields no frame. The program
+samples the document into its 32x24 texture and **inverts the sampled RGB**
+on the GPU. It is not a lossless full-resolution editor. An edit
 to the file on disk does not replace the open session's snapshot.
+
+In that same window, **Command-O** stages a bounded file without changing the
+display. **Space** asks Nuis to validate and render the staged bytes. If the
+PPM is invalid, nothing is drawn and the next ordinary redraw still uses the
+old input. A successful redraw commits the new snapshot. If you open an 80x60
+document while zoomed into a 160x120 document, the old selection is still
+exportable until that redraw succeeds. The compact document then starts in
+full view, with no selection. Opening a 160x120 file from that view does not
+restore the old crop: press Z to start a new centered selection.
+**Command-S** always exports the installed image, even when a different file is staged.
+
+On a 160x120 document, **Z** toggles between the full source and an 80x60 crop (2x). Each time you
+enter 2x, the crop starts in the center. **W/A/S/D** move it up, left,
+down or right by 16 source pixels, stopping at the document edges. These
+keys have no effect at 1x. Press **Space** to redraw. If you save after
+moving but before redrawing, Command-S still exports the previously
+displayed pixels. A redraw samples the open document again; it does not
+stretch the old frame or modify the input file.
+Both views use the same 32x24 texture and 160x120 output.
+
+**F** toggles a horizontal flip for the preview. Press **Space** to see it;
+press F and Space again to restore the original orientation. This mirrors
+the 32 sampled columns within the current view, not the source file. The
+setting stays on when you pan, zoom or replace the document. Command-S
+saves the orientation currently displayed, not a pending change.
+
+**G** toggles grayscale independently of the flip. Press **Space** to apply
+it; G and Space again restore color. The inline fragment shader computes
+an 8-bit luma from the existing inverted RGB preview, rounding
+`(77R + 150G + 29B) / 256` to the nearest byte. Alpha is unchanged.
+Command-S saves the displayed colors; Command-E still exports the
+original, full-color source selection.
+
+**T** toggles a black-and-white threshold preview. The cutoff starts at 128;
+while the filter is enabled, **[** lowers it by one and **]** raises it by
+one, stopping at 0 and 255. Press **Space** to redraw. Pixels with preview
+luma **at or above** the cutoff become white; the rest become black. For
+example, a pixel of luma 128 is white at 128 and black at 129. Turning T
+off reveals the current color/grayscale view; turning it on again reuses
+the last cutoff. Neither the source RGB nor the frame alpha is modified.
+
+**U** undoes the most recent effective filter edit in this window (F, G, T,
+or a cutoff change). It restores settings, not pixels: Command-S still
+saves the displayed frame until you press **Space**. For example, after
+lowering 129 to 128 and redrawing, U followed by Space renders 129 again.
+The current pan, zoom, document and raw export selection stay in place.
+An ignored bracket key or a cutoff already at its limit does not use up the
+undo. There is one slot, not a history stack: a second U does nothing.
+The window translates keys to actions; the reusable [PixelMagic edit
+model](../../../../stdlib/pixelmagic/lib/preview_edits.ns) owns the transition.
+Neither applying an edit nor undoing one calls the renderer.
+
+For batch processing, build the separate `batch` registration. It takes
+semantic edits, not window key events. With a live draw provider and a
+canonical 160x120 P6 input:
+
+```sh
+nuis build --packaging-mode native-session-aot-bundle:batch examples/projects/domains/ns_nova_image_showcase out
+nuis run-artifact out --native-session batch --open-args 2,56,30 --input-file source.ppm \
+  --event-command threshold=129 --event-command threshold=128 \
+  --event-command undo --event-command render --close-args 0,0 \
+  --presented-frame-output preview.ppm
+```
+
+Open arguments are zoom, source x and source y; use `1,0,0` for full view.
+`threshold=N` enables threshold and clamps the cutoff to 0..255 as one
+undoable edit. Repeating an unchanged cutoff preserves history. Only
+`render` draws: here it uses the restored cutoff of 129 on the selection.
+The interactive `reload` registration still accepts its positional key events.
+Use `--event-command zoom=1` for the full document, or `--event-command zoom=2`
+for the centered 80x60 selection at (40,30) on a 160x120 document. These
+are absolute selections, not toggles. Neither draws, changes the filter's
+undo slot, nor changes the last presented frame. Follow with
+`--event-command render` when you want to draw. A compact document ignores
+2x; a missing or malformed document or a zoom other than 1 or 2 is a no-op.
+Named commands bind to the built registration. If using raw `--event-args`
+after rebuilding this example, the six scalars are `do_threshold,arg_threshold,do_undo,do_render,do_zoom,arg_zoom`.
+The exporter writes the last **presented** RGBA8 frame as P6 (without alpha)
+after a successful close and provider Finish. It never overwrites a file,
+opens a window, reads an earlier result stream, or runs a second draw.
+A session that presents nothing or fails does not produce a P6.
+
+To process successive documents with the same edit settings and provider
+connection, bind each input and new output path to its own render event:
+
+```sh
+nuis run-artifact out --native-session batch --open-args 2,56,30 \
+  --event-command threshold=129 \
+  --event-file source.ppm --event-frame-output selection.ppm --event-command render \
+  --event-file crop.ppm --event-frame-output compact-preview.ppm --event-command render \
+  --event-file source.ppm --event-frame-output full-preview.ppm --event-command render \
+  --close-args 0,0
+```
+
+Here `source.ppm` is 160x120 and `crop.ppm` is 80x60. The first render
+uses the 2x selection at (56,30). Successfully rendering the compact document
+sets the viewport to 1x at (0,0); the last render therefore shows the entire
+original, not the earlier selection. Output remains 160x120 throughout.
+Threshold and its undo slot survive the switch. A rejected compact document
+does not reset the view. Rendering alone never repairs an invalid opening viewport.
+
+Each render reads a bounded snapshot and can deliver only its own frame.
+If Nuis rejects a readable but malformed P6, its output is absent, the
+previous input stays selected, and later documents still run. After a
+successful close and provider Finish, accepted outputs are written in order;
+the command exits nonzero if any document produced no frame. A provider
+failure before Finish publishes none of the queued outputs. An unreadable
+or oversized input also aborts the session rather than reaching Nuis as a
+malformed image. Output files
+are created individually, not as an atomic filesystem transaction. Do not
+combine these per-event paths with `--presented-frame-output`.
+Use standalone events for edits: attaching document paths to `zoom` produces
+no frame, so neither the proposed document nor the edit is committed.
+
+At 2x, **Command-E** exports the selected 80x60 region from the open
+document as a new P6 file. It uses the current Nuis viewport immediately,
+even before Space, and copies the original RGB triplets without sampling
+or shader inversion. A file staged with Command-O is not the document
+being exported, and flipping the preview never reverses the exported rows.
+At 1x there is no crop to export; an existing
+destination is never overwritten. Command-S still saves the displayed frame.
+
+To open that selection as a document, run the same `--reload` command with
+the Command-E file instead of `saved.ppm`. Its first draw shows the same
+pixels as the original selected view, on the same 160x120 output. The 80x60
+document is full-view only: Z does not select a further 40x30 crop.
 
 ## Data Path
 

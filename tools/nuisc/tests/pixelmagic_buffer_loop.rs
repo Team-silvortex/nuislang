@@ -10,6 +10,9 @@ const LIBRARY: &str = include_str!("../../../stdlib/pixelmagic/lib/pixels.ns");
 #[path = "pixelmagic_buffer_loop/color_runs.rs"]
 mod color_runs;
 
+#[path = "pixelmagic_buffer_loop/viewport.rs"]
+mod viewport;
+
 struct Artifacts(PathBuf);
 impl Drop for Artifacts {
     fn drop(&mut self) {

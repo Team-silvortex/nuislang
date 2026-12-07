@@ -8,7 +8,8 @@ artifact_provider_metadata = ["@scope(domain=shader)|official.shader:provider-sa
 application_sessions = [
   "image open=NovaAppRuntime.open event=image_event close=NovaAppRuntime.close state=state",
   "window open=window_open event=window_event close=window_close state=state",
-  "reload open=window_open event=reload_event close=window_close state=state",
+  "reload open=reload_open event=reload_event close=reload_close state=state",
+  "batch open=batch_open event=batch_event close=reload_close state=state",
   "tile open=tile_open event=tile_event close=tile_close state=state",
   "parent open=parent_open event=parent_event close=parent_close state=state"
 ]

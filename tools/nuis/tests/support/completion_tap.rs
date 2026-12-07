@@ -1,16 +1,19 @@
 use std::io::{self, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
 use yir_core::{provider_runtime_ipc::Message, ProviderPhysicalCompletion};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Fault {
     Malformed,
     Stale,
+    Truncated,
 }
 
 // nsdb flushes one whole IPC message at a time. Pass the real device output to
 // the oracle before changing the second frame's completion evidence.
-pub(crate) struct ReplyTap<S, F> {
-    pub(crate) socket: S,
+pub(crate) struct ReplyTap<F> {
+    pub(crate) socket: UnixStream,
     pub(crate) frames: usize,
     pending: Vec<u8>,
     fault: Fault,
@@ -18,8 +21,8 @@ pub(crate) struct ReplyTap<S, F> {
     check_pixels: F,
 }
 
-impl<S, F: FnMut(usize, &[u8]) -> io::Result<()>> ReplyTap<S, F> {
-    pub(crate) fn new(socket: S, fault: Fault, check_pixels: F) -> Self {
+impl<F: FnMut(usize, &[u8]) -> io::Result<()>> ReplyTap<F> {
+    pub(crate) fn new(socket: UnixStream, fault: Fault, check_pixels: F) -> Self {
         Self {
             socket,
             frames: 0,
@@ -31,13 +34,13 @@ impl<S, F: FnMut(usize, &[u8]) -> io::Result<()>> ReplyTap<S, F> {
     }
 }
 
-impl<S: Read, F> Read for ReplyTap<S, F> {
+impl<F> Read for ReplyTap<F> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.socket.read(buf)
     }
 }
 
-impl<S: Write, F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<S, F> {
+impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.pending.extend_from_slice(buf);
         Ok(buf.len())
@@ -63,6 +66,20 @@ impl<S: Write, F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<S, F
                     return Err(io::Error::other("second physical completion was not fresh"));
                 }
                 match self.fault {
+                    Fault::Truncated => {
+                        // Preserve the valid length and fence. EOF must not be
+                        // followed by nsdb's best-effort rejection on this socket.
+                        self.socket.write_all(&bytes[..bytes.len() - 1])?;
+                        self.socket.shutdown(Shutdown::Write)?;
+                        self.frames += 1;
+                        eprintln!(
+                            "window probe: truncated verified frame sequence=1 missing_bytes=1"
+                        );
+                        return Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "truncated second frame",
+                        ));
+                    }
                     Fault::Malformed => {
                         // Damage one header field, never the length prefix or payload.
                         let end = bytes.len() - frame.payload.len();

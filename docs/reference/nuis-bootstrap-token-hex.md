@@ -219,6 +219,162 @@ is a real Command-S export from the default window. Each lane draws that file
 and a variant with adjacent unequal pixels, and checks all installed RGBA
 bytes against both Metal and the 32x24 nearest-sampling rule. Short, extra
 and wrong-header files must close without a dispatch or image assignment.
+The same gate then keeps each window open: stage the bad header, press Space,
+save, redraw the original, stage the valid detail image, save before Space,
+then redraw and save the replacement. One final ordinary redraw must use the
+committed input. On that same input, Z selects a centered 80x60 source
+rectangle, Space redraws, z selects the full source again and Space restores
+it. Neither zoom key may draw. The six installed frames (initial, old, new,
+new, zoomed, restored) must match their Metal outputs. The test independently
+maps display cells back into each source rectangle, including a pair of
+unequal neighboring source pixels not sampled by the full view. All eight
+PPM saves must contain the RGB values installed at the moment of saving,
+even between a zoom edit and its redraw.
+
+A separate window in each lane checks panning. Its input encodes the source
+x/y coordinates in red/green so a repeating image cannot hide a wrong
+origin. At 1x a pan key followed by Space must reproduce the full frame.
+At 2x the script checks an interior origin (56,30), repeated keys past the
+bottom-right and top-left edges (80,60 and 0,0), then re-entry at (40,30).
+Only Space may submit another draw. The six Metal payloads, installed pixels
+and eight saves are compared with their expected source or displayed image.
+The same session also issues Command-E at 1x (no file), after panning with
+a different input staged, and at the lower edge before redraw. It rejects
+overwriting the first crop and compares each new file with a 13-byte P6
+header and 60 original 240-byte RGB rows. The six-draw trace must not change.
+
+Each compiler lane then opens its own two Command-E files in separate
+fresh windows. Each file must yield one dispatch (0), one image assignment
+and Finish (1). The gate compares all 76,800 installed RGBA bytes with three
+controls: a coordinate sampler reading the compact P6 with its 80-pixel row
+stride, the selected view in the originating window, and the fresh Metal
+payload. It also compares both lanes' results. This checks the installed
+bitmap, not a screenshot of the OS compositor.
+
+The mixed-size case keeps **one window** per lane. Starting in the panned
+interior of the large document, it tries a truncated compact file, commits
+the distinct lower-edge export, tries a malformed large file, then returns
+to the full document. The expected installed views are full, interior,
+interior again, lower edge, lower edge again, full, then newly centered.
+The repeated frames come from ordinary redraws **after** refusal, not from
+the rejected replacements. The gate checks each key acknowledgement, all
+seven Metal payloads and seven Command-S saves. Command-E must still export
+the old interior before the compact commit, produce no file on the compact
+document, and export the new centered selection only after Z on the large one.
+
+The flip case uses an asymmetric interior selection. F/f must return without
+a frame; Space renders the new orientation once. The test mirrors RGB rows
+of the independently verified installed control while leaving the screen-space
+alpha stamp in place. It compares every installed byte against that oracle
+and Metal, checks saves before and after redraw, and compares source exports
+before and after the flipped draw with the original crop. A second toggle
+restores the original view; the same transform also applies when opening the
+compact document in that window.
+
+To isolate color-mode changes, use `--showcase-reload-gray-live` (also run by
+`--showcase-reload-live`). G/g edits only Nuis state; Space sends the mode in
+bit 16 of the PixelMagic color word through Data to fragment uniform 2.
+For thirteen draws in each lane the gate checks all four uniform words and the
+Metal and installed RGBA bytes against a source-coordinate oracle. Switching
+color mode at a fixed orientation must keep the same storage upload identity,
+including for a horizontally flipped selection. Grayscale uses rounded
+integer weights 77/150/29 on the displayed RGB bytes, not linear-light
+luminance. Saves follow the installed image; raw crop exports stay in color.
+Three non-gray input texels have displayed luma 127, 128 and 129. At cutoff
+128 their outputs must be black/white/white; at 129, black/black/white.
+T and the bracket keys produce no frame. The next Space carries the enable
+bit and cutoff in uniform y, retaining the same pixel upload. Turning T off
+and on must retain 129, and lowering it to 128 must restore the earlier
+pixels. U then restores the prior cutoff of 129 without dispatching. Saving
+before Space must still capture 128; the explicit redraw must reproduce the
+earlier 129 uniform and Metal pixels. A second U must not redo the edit.
+Across the session the gate checks sixteen saves and six raw source exports.
+The ordinary bootstrap comparison also builds the
+[headless edit client](../../scripts/bootstrap/fixtures/preview_edits/main.ns)
+twice in `native-cpu-llvm` mode. Each binary must complete the enabled,
+disabled, restored and no-redo cutoff checks without a window or provider;
+the emitted LLVM and stage handoffs must agree. The window imports the same
+PixelMagic module. The live gate also relaunches each strict reload bundle
+without a window and sends edits before the only redraw. Its one Metal
+dispatch must have the same arguments (including uniform and storage) as
+the window's redraw after undo. Compare every RGBA byte with the independent
+oracle and the installed image, and the scripted P6 with the window save.
+A fresh launch with a truncated input must make no dispatch and publish no
+P6. This `--presented-frame-output` route exports a scripted native delivery;
+it does not invoke the embedded-YIR `--export-frame` renderer.
+
+The isolated gray gate additionally cold-builds a strict `batch` registration
+with each compiler. It sends `threshold=129`, `threshold=128`, the same
+cutoff again, `undo` and `render` without calling the window's key handler.
+Both batches must match the window's restored draw arguments, RGBA and P6.
+A typo after `render` must reject the whole script before provider connection.
+For native scalar sessions, `nuis run-artifact --event-command NAME[=VALUE]`
+uses the verified event signature: each non-state parameter must be a bool
+`do_NAME` or its optional scalar `arg_NAME`. Only the selected flag is true;
+unselected payloads are zero. The launcher expands these commands in order
+and validates the resulting ordinary scalar script before execution. The
+launcher has no image vocabulary; the binary keeps its positional scalar ABI.
+
+The same gate runs two distinct documents in one scripted native session,
+then repeats with truncated replacements between them and at the end. Each
+`--event-file` / `--event-frame-output` pair belongs only to the following
+event. Each lane must produce the color control and the thresholded solid
+image on exactly two dispatches and one Finish. The mixed batch must exit
+nonzero, leave both rejected output paths absent, and still publish both
+accepted P6s. Provider termination before Finish is a different outcome:
+no queued document output is published.
+
+For a headless mixed-size check on M2, run the same bootstrap script with
+`--showcase-batch-live`. Each compiler cold-builds the strict `batch`
+registration. On one connection it switches between full-size and compact
+documents, then explicitly selects centered and full views of the committed
+source. Six render events must each present one frame; the filter and zoom
+edits must present none, including the last edit before close. The check
+independently derives the upload hash, threshold uniform and Metal RGBA for
+every draw, plus the three document P6s. It requires dispatches 0..5 and
+Finish 6. A separate launch deliberately pairs a staged compact input with
+a zoom edit: that output must be absent and the next render must still match
+the original off-center selection (one dispatch, Finish 1, nonzero exit).
+Both checks need Metal but no window.
+
+Use `--showcase-reload-close-live` to isolate the close race. Each strict
+bundle first renders the original and replacement through the ordinary
+launcher as separate controls. In the race, the test launcher pauses after
+decoding dispatch 1, before forwarding it to the real Metal provider. While
+that request is outstanding the window saves the first frame, queues another
+Space and requests close twice. Only then is dispatch 1 released unchanged.
+The gate compares the saved PPM with the original RGB and the drained frame
+with the replacement control. It also checks the original image object's
+identity and bytes after drain, exactly two dispatches, one Finish and one
+close acknowledgement. This orders host close intent against the provider
+request; it does not establish GPU preemption or physical compositor timing.
+
+The same gate then reopens each unchanged bundle with the successful
+provider results moved out of its output directory. After close intent the
+replacement draw again runs on Metal. The test adapter checks both complete
+pixel buffers against the successful run and requires the second physical
+clock to advance. Three independent launches distinguish transport failure
+from completion failure:
+
+| Replacement reply delivered after close intent | Required exit |
+| --- | --- |
+| Genuine header and fence, socket closed one payload byte early | 87 (interrupted transport) |
+| Complete pixels, damaged completion tag | 88 (invalid completion) |
+| Complete pixels, first frame's fence replayed | 88 (invalid completion) |
+
+In all three cases the window must retain the first image and saved PPM
+with no retry, drain, Finish, successful close receipt or partial replay.
+Correct pixels alone are not proof that this dispatch completed.
+
+`--showcase-reload-reject-live` repeats that ordering with a temporary Nuis
+source variant. The first draw still requests one instance. After that frame
+commits, the replacement requests 258 (the provider admits at most 256).
+The barrier delays the request without editing it or manufacturing an error.
+Each file must still render when opened by itself. In the held session the
+required outcome is a provider budget diagnostic and exit 83, not a lost
+connection or successful close. The original bitmap and the pending save
+must survive unchanged; there must be no retry, drained pixels, Finish,
+close acknowledgement or published partial replay.
 
 To exercise a real provider refusal with the same close interleaving, run:
 

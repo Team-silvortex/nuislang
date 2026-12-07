@@ -64,6 +64,24 @@ pub(crate) fn write_new_frame(
     result
 }
 
+pub(crate) fn write_presented_rgba8_ppm(
+    output: &Path,
+    width: usize,
+    height: usize,
+    rgba: &[u8],
+) -> Result<(), String> {
+    crate::native_event_wire::admit_frame(width, height, rgba.len(), 0, 0)
+        .map_err(|e| e.to_string())?;
+    write_new_frame(output, || {
+        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
+        ppm.reserve_exact(rgba.len() / 4 * 3);
+        for pixel in rgba.chunks_exact(4) {
+            ppm.extend_from_slice(&pixel[..3]);
+        }
+        Ok(ppm)
+    })
+}
+
 /// Write a snapshot supplied by a presentation sink, without running a module.
 ///
 /// # Safety
@@ -86,13 +104,8 @@ pub unsafe extern "C" fn nuis_save_presented_rgba8_ppm(
     let Ok(output) = unsafe { CStr::from_ptr(output_path) }.to_str() else {
         return 2;
     };
-    let result = write_new_frame(Path::new(output), || {
-        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
-        ppm.reserve_exact(len / 4 * 3);
-        for pixel in unsafe { slice::from_raw_parts(rgba, len) }.chunks_exact(4) {
-            ppm.extend_from_slice(&pixel[..3]);
-        }
-        Ok(ppm)
+    let result = write_presented_rgba8_ppm(Path::new(output), width, height, unsafe {
+        slice::from_raw_parts(rgba, len)
     });
     if let Err(error) = result {
         eprintln!("nuis presented frame: {error}");

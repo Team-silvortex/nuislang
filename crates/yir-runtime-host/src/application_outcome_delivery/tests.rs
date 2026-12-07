@@ -133,6 +133,21 @@ fn count(parent: &ApplicationSession<'_>) -> i64 {
 }
 
 #[test]
+fn replacement_without_presentation_discards_only_the_proposed_state() {
+    let (module, registry, prints) = fixture();
+    let (mut session, _) =
+        ApplicationSession::open(&module, &registry, entries(), vec![Value::Int(10)]).unwrap();
+    let args = vec![Value::Int(2), Value::Int(1), Value::Int(3)];
+    let no_frame = session.replacement_event(args.clone()).unwrap();
+    assert!(no_frame.presented_frames.is_empty());
+    assert_eq!(count(&session), 10);
+    assert_eq!(prints.load(Ordering::Relaxed), 2);
+    session.event(args).unwrap();
+    assert_eq!(count(&session), 13);
+    assert_eq!(prints.load(Ordering::Relaxed), 3);
+}
+
+#[test]
 fn delivery_uses_parent_owned_state_and_effects_without_reinitialization() {
     let (module, registry, prints) = fixture();
     let (mut parent, _) =

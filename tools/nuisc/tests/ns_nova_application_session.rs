@@ -3,6 +3,8 @@ use std::{collections::BTreeSet, path::PathBuf, sync::OnceLock};
 use yir_core::{Value, YirFunctionRole, YirModule};
 use yir_runtime_host::{ApplicationSession, ApplicationSessionPhase};
 
+#[path = "ns_nova_application_session/batch_documents.rs"]
+mod batch_documents;
 #[path = "ns_nova_application_session/native_outcome.rs"]
 mod native_outcome;
 #[path = "ns_nova_application_session/native_packet_storage.rs"]
@@ -203,6 +205,213 @@ fn compiled_window_selection_skips_ignored_events_and_matches_image_inputs() {
             .close(vec![Value::Int(0), Value::Int(0)])
             .unwrap()
             .is_none());
+    }
+}
+
+#[test]
+fn reload_preview_edits_are_independent_and_send_filter_settings_in_the_packet() {
+    let mut ppm = b"P6\n160 120\n255\n".to_vec();
+    ppm.resize(57615, 128);
+    yir_core::session_input_bytes::scoped(Some(ppm.into_boxed_slice()), || {
+        let registry = yir_verify::default_registry();
+        let (mut session, _) = ApplicationSession::open_registered(
+            image_module(),
+            &registry,
+            "reload",
+            vec![Value::Int(160), Value::Int(120)],
+        )
+        .unwrap();
+        for code in [b'Z', b'D'] {
+            session
+                .event(vec![Value::Int(1), Value::Int(i64::from(code))])
+                .unwrap();
+        }
+        let before = session.state().clone();
+        let selection = yir_core::session_input_bytes::export_selected(&before).unwrap();
+        assert_eq!(selection.len(), 14413);
+        for (code, restored) in [(b'F', false), (b'f', true), (b'G', false), (b'F', false), (b'g', false), (b'f', true), (b']', true)] {
+            let trace = session
+                .event(vec![Value::Int(1), Value::Int(i64::from(code))])
+                .unwrap();
+            assert!(trace.presented_frames.is_empty());
+            assert!(trace.provider_completion_witnesses.is_empty());
+            assert_eq!(
+                showcase_state::app(session.state()),
+                showcase_state::app(&before)
+            );
+            assert_eq!(
+                yir_core::session_input_bytes::export_selected(session.state()).unwrap(),
+                selection
+            );
+            assert_eq!(showcase_state::member(session.state(), "view") == showcase_state::member(&before, "view"), restored);
+        }
+        for (key, color_word, level) in [
+            (b'G', 69645, None), (b'T', 69645, Some(128)), (b']', 69645, Some(129)),
+            (b't', 69645, None), (b'[', 69645, None), (b'T', 69645, Some(129)),
+            (b'[', 69645, Some(128)), (b't', 69645, None), (b'g', 4109, None),
+        ] {
+            let edited = session.event(vec![Value::Int(1), Value::Int(i64::from(key))]).unwrap();
+            assert!(edited.presented_frames.is_empty());
+            let draw = session.event(vec![Value::Int(1), Value::Int(32)]).unwrap();
+            assert_eq!(draw.presented_frames.len(), 1);
+            let speed_word = 266 + level.map_or(0, |v| 32768 + 65536 * v);
+            let packet = format!("PixelMagicImageSurfacePacket{{color: {color_word}, speed: {speed_word}, radius_scale: 134}}");
+            let effects: Vec<_> = draw.events.iter().filter(|line| line.contains(&packet)).collect();
+            for op in ["output_pipe", "input_pipe"] {
+                assert_eq!(effects.iter().filter(|line| line.starts_with(&format!("effect data.{op} "))).count(), 1);
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn batch_preview_threshold_is_one_saturated_undoable_edit() {
+    use showcase_state::member;
+    let mut input = b"P6\n160 120\n255\n".to_vec();
+    input.resize(57615, 128);
+    yir_core::session_input_bytes::scoped(Some(input.into_boxed_slice()), || {
+        let registry = yir_verify::default_registry();
+        let open = |z, x, y| {
+            ApplicationSession::open_registered(
+                image_module(),
+                &registry,
+                "batch",
+                vec![Value::Int(z), Value::Int(x), Value::Int(y)],
+            )
+            .unwrap()
+            .0
+        };
+        let event =
+            |set, value, undo, render| batch_documents::args(set, value, undo, render, None);
+        let mut batch = open(2, 56, 30);
+        let initial = batch.state().clone();
+        for (set, value, undo, render, cutoff) in [
+            (true, i64::MAX, false, false, 255),
+            (true, i64::MIN, false, false, 0),
+            (true, 0, false, false, 0),
+            (false, 0, true, false, 255),
+            (true, 128, false, true, 255),
+            (false, 0, true, true, 255),
+        ] {
+            let trace = batch.event(event(set, value, undo, render)).unwrap();
+            assert!(
+                trace.presented_frames.is_empty() && trace.provider_completion_witnesses.is_empty()
+            );
+            let filter = member(member(batch.state(), "view"), "filter");
+            assert_eq!(member(filter, "threshold"), &Value::Bool(true));
+            assert_eq!(field(filter, "cutoff"), cutoff);
+            assert_eq!(member(batch.state(), "app"), member(&initial, "app"));
+        }
+        assert_eq!(
+            batch
+                .event(event(false, 0, false, true))
+                .unwrap()
+                .presented_frames
+                .len(),
+            1
+        );
+        for (zoom, x, y) in [(0, 0, 0), (2, 81, 30), (1, 0, -1)] {
+            let trace = open(zoom, x, y)
+                .event(event(false, 0, false, true))
+                .unwrap();
+            assert!(
+                trace.presented_frames.is_empty() && trace.provider_completion_witnesses.is_empty()
+            );
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn reload_preview_undo_is_one_effective_edit_not_viewport_or_redo() {
+    use showcase_state::member;
+    let mut input = b"P6\n160 120\n255\n".to_vec();
+    input.resize(57615, 128);
+    yir_core::session_input_bytes::scoped(Some(input.into_boxed_slice()), || {
+        let registry = yir_verify::default_registry();
+        let (mut session, _) = ApplicationSession::open_registered(
+            image_module(),
+            &registry,
+            "reload",
+            vec![Value::Int(160), Value::Int(120)],
+        )
+        .unwrap();
+        let key = |s: &mut ApplicationSession<'_>, code: u8| {
+            let trace = s
+                .event(vec![Value::Int(1), Value::Int(i64::from(code))])
+                .unwrap();
+            assert!(trace.presented_frames.is_empty());
+            assert!(trace.provider_completion_witnesses.is_empty());
+        };
+        let initial = session.state().clone();
+        key(&mut session, b'U');
+        assert_eq!(session.state(), &initial);
+
+        key(&mut session, b'F');
+        let flipped = member(member(session.state(), "view"), "filter").clone();
+        key(&mut session, b'G');
+        let edited = session.state().clone();
+        key(&mut session, b']'); // Threshold is off; keep the pre-G snapshot.
+        assert_eq!(session.state(), &edited);
+        key(&mut session, b'Z');
+        key(&mut session, b'D');
+        let selection = member(session.state(), "source_export_v1").clone();
+        key(&mut session, b'u');
+        let view = member(session.state(), "view");
+        assert_eq!(
+            (field(view, "zoom"), field(view, "x"), field(view, "y")),
+            (2, 56, 30)
+        );
+        assert_eq!(member(view, "filter"), &flipped);
+        assert_eq!(member(session.state(), "source_export_v1"), &selection);
+        let consumed = session.state().clone();
+        key(&mut session, b'U');
+        assert_eq!(session.state(), &consumed);
+
+        key(&mut session, b'T');
+        for _ in 128..255 {
+            key(&mut session, b']');
+        }
+        let saturated = session.state().clone();
+        assert_eq!(
+            field(member(member(&saturated, "view"), "filter"), "cutoff"),
+            255
+        );
+        key(&mut session, b']');
+        assert_eq!(session.state(), &saturated);
+        key(&mut session, b'U');
+        assert_eq!(
+            field(member(member(session.state(), "view"), "filter"), "cutoff"),
+            254
+        );
+        assert_eq!(member(session.state(), "app"), member(&initial, "app"));
+    })
+    .unwrap();
+}
+
+#[test]
+fn reload_preview_cutoff_clamps_and_fits_the_float_uniform_exactly() {
+    let registry = yir_verify::default_registry();
+    let name = "PixelMagicContracts.image_preview_speed_word";
+    let mut session =
+        yir_exec::FunctionSession::new_rooted_budgeted(image_module(), &registry, &[name], 4096)
+            .unwrap();
+    for (seed, enabled, level, expected) in [
+        (-1, false, i64::MAX, 32767),
+        (32768, true, i64::MIN, 32768),
+        (1, true, 0, 32769),
+        (-1, true, 255, 0xffffff),
+        (-1, true, i64::MAX, 0xffffff),
+    ] {
+        let result = session
+            .invoke(
+                name,
+                vec![Value::Int(seed), Value::Bool(enabled), Value::Int(level)],
+            )
+            .unwrap();
+        assert_eq!(result.value, Value::Int(expected));
+        assert_eq!(expected as f32 as i64, expected);
     }
 }
 

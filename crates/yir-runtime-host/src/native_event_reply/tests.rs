@@ -164,3 +164,32 @@ fn bad_headers_and_budgets_fail_before_payload_io() {
         ErrorKind::InvalidData
     );
 }
+#[test]
+fn source_export_requires_a_matching_receipt_before_delivery() {
+    use super::*;
+    let open = b"nuis-event-v1\topen\t0\t0\ts\n";
+    let result = b"nuis-event-v1\texport\t1\t3\n\x00\xff\nnuis-event-v1\texport-end\t1\n";
+    for i in 0..result.len() {
+        let wire = [&open[..], &result[..i]].concat();
+        let mut reader = NativeEventReplyReader::new(wire.as_slice());
+        reader.read_reply(Op::Open).unwrap();
+        assert!(reader.read_export().is_err());
+        assert!(reader.read_reply(Op::Close).is_err());
+    }
+    for wrong in [
+        "export\t1\t1048577\n",
+        "export\t2\t0\n",
+        "export\t1\t0\nnuis-event-v1\texport-end\t0\n",
+        "event\t1\t0\ts\n",
+    ] {
+        let wire = [&open[..], b"nuis-event-v1\t", wrong.as_bytes()].concat();
+        let mut reader = NativeEventReplyReader::new(wire.as_slice());
+        reader.read_reply(Op::Open).unwrap();
+        assert!(reader.read_export().is_err());
+    }
+    let wire = [&open[..], &result[..], b"nuis-event-v1\tclose\t2\t0\ts\n"].concat();
+    let mut reader = NativeEventReplyReader::new(wire.as_slice());
+    reader.read_reply(Op::Open).unwrap();
+    assert_eq!(reader.read_export().unwrap(), [0, 255, 10]);
+    reader.read_reply(Op::Close).unwrap();
+}

@@ -60,7 +60,8 @@ mod cpu Main {
             "lib/packet_bridge_surface.ns".to_owned(),
             "lib/render_surface.ns".to_owned(),
             "lib/texture_surface.ns".to_owned(),
-            "lib/pipeline_surface.ns".to_owned()
+            "lib/pipeline_surface.ns".to_owned(),
+            "lib/preview_edits.ns".to_owned()
         ]
     );
 
@@ -146,7 +147,7 @@ mod cpu Main {
     assert!(galaxy_index
         .contains("summary\tgalaxies=3\tdocumented_galaxies=3\tdocumented_library_modules="));
     assert!(galaxy_index.contains("pixelmagic\tpackage=nuis.pixelmagic\tdirect=true"));
-    assert!(galaxy_index.contains("library_modules=lib/image_contracts.ns, lib/pixels.ns, lib/image_surface.ns, lib/shader_contracts.ns, lib/packet_bridge_surface.ns, lib/render_surface.ns, lib/texture_surface.ns, lib/pipeline_surface.ns"));
+    assert!(galaxy_index.contains("library_modules=lib/image_contracts.ns, lib/pixels.ns, lib/image_surface.ns, lib/shader_contracts.ns, lib/packet_bridge_surface.ns, lib/render_surface.ns, lib/texture_surface.ns, lib/pipeline_surface.ns, lib/preview_edits.ns"));
     assert!(galaxy_index.contains("core\tpackage=nuis.core\tdirect=false"));
     assert!(galaxy_index.contains("library_modules=lib/prelude_contracts.ns"));
     assert!(galaxy_index.contains("pixelmagic\tpackage=nuis.pixelmagic\tdirect=true\trequested_by=pixelmagic\tsource_modules=19\tauto_injectable=true"));
@@ -161,12 +162,13 @@ mod cpu Main {
     assert!(modules_index.contains(
         "main.ns\tmod cpu Main\tentry=true\tsource_kind=project-local\tmanifest_spec=main.ns"
     ));
-    assert!(docs_index.contains("summary\tmodules=29\tdocumented_modules=28\tdocumented_items="));
+    assert!(docs_index.contains("summary\tmodules=30\tdocumented_modules=29\tdocumented_items="));
     assert!(docs_index.contains("module\tcpu.Main\titems=0\tsource_kind=project-local"));
     assert!(docs_index
-        .contains("module\tcpu.PixelMagicContracts\titems=34\tsource_kind=galaxy-auto-inject"));
+        .contains("module\tcpu.PixelMagicContracts\titems=36\tsource_kind=galaxy-auto-inject"));
+    assert!(docs_index.contains("item\tfunction\tcpu.PixelMagicPreview::apply\t"));
     assert!(imports_index.contains(
-        "summary\tlibraries=28\tvisible_libraries=28\tvisible_modules=29\tdocumented_visible_modules=28\tdocumented_visible_items="
+        "summary\tlibraries=29\tvisible_libraries=29\tvisible_modules=30\tdocumented_visible_modules=29\tdocumented_visible_items="
     ));
     assert!(imports_index.contains(
         "library\tpixelmagic\tlib/image_contracts.ns\timport_policy=project-auto\tauto_injectable=true\tvisible=true"

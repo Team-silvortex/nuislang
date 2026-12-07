@@ -1,25 +1,32 @@
+use std::path::PathBuf;
 use yir_core::{native_scalar_session::ScalarKind, Value};
 
 pub(super) use crate::native_event_wire::MAX_EVENTS;
-// Two arguments per event, four option/value pairs, and argv[0] at the C entry.
-pub(super) const MAX_ARGC: usize = 2 * MAX_EVENTS + 9;
+// Each event may include an input/output path pair in addition to its scalars.
+pub(super) const MAX_ARGC: usize = 6 * MAX_EVENTS + 11;
 pub(super) const MAX_ARGUMENT_BYTES: usize = 4096;
 
 pub(super) struct Script {
     pub open: Vec<Value>,
     pub file: Option<std::path::PathBuf>,
+    pub presented_output: Option<std::path::PathBuf>,
     pub input: EventInput,
 }
 
 pub(super) enum EventInput {
     Script {
-        events: Vec<Vec<Value>>,
+        events: Vec<ScriptEvent>,
         close: Vec<Value>,
     },
     Stdin {
         event: Vec<ScalarKind>,
         close: Vec<ScalarKind>,
     },
+}
+
+pub(super) struct ScriptEvent {
+    pub args: Vec<Value>,
+    pub document: Option<(PathBuf, PathBuf)>,
 }
 
 pub(super) fn parse(
@@ -37,17 +44,48 @@ pub(super) fn parse(
     let mut events = Vec::new();
     let mut stdin = false;
     let mut file = None;
+    let mut presented_output = None;
+    let mut source: Option<PathBuf> = None;
+    let mut destination: Option<PathBuf> = None;
+    let mut outputs = std::collections::BTreeSet::new();
     let mut arguments = arguments.iter();
     while let Some(&option) = arguments.next() {
         let value = arguments
             .next()
             .ok_or("native application script option requires a value")?;
+        if (source.is_some() || destination.is_some())
+            && !matches!(
+                option,
+                "--event-file" | "--event-frame-output" | "--event-args"
+            )
+        {
+            return Err("document paths must immediately precede their event".into());
+        }
         match option {
             "--application-session" if selected.is_none() => selected = Some(*value),
             "--input-file" if file.is_none() && !value.is_empty() => file = Some((*value).into()),
+            "--presented-frame-output" if presented_output.is_none() && !value.is_empty() => {
+                presented_output = Some((*value).into());
+            }
             "--open-args" if open.is_none() => open = Some(values(value, &kinds[0])?),
+            "--event-file" if source.is_none() && !value.is_empty() => {
+                source = Some((*value).into());
+            }
+            "--event-frame-output" if destination.is_none() && !value.is_empty() => {
+                destination = Some((*value).into());
+            }
             "--event-args" if events.len() < MAX_EVENTS => {
-                events.push(values(value, &kinds[1][state_slots..])?)
+                let document = match (source.take(), destination.take()) {
+                    (None, None) => None,
+                    (Some(src), Some(dst)) if outputs.insert(dst.clone()) => Some((src, dst)),
+                    _ => {
+                        return Err("each document event needs one input and a unique output".into())
+                    }
+                };
+                events.push(ScriptEvent {
+                    args: values(value, &kinds[1][state_slots..])?,
+                    document,
+                });
             }
             "--close-args" if close.is_none() => {
                 close = Some(values(value, &kinds[2][state_slots..])?)
@@ -63,8 +101,18 @@ pub(super) fn parse(
     if selected != Some(id) {
         return Err("native application session registration identity mismatch".to_owned());
     }
+    if source.is_some() || destination.is_some() {
+        return Err("document paths require an event".into());
+    }
+    if !outputs.is_empty() && presented_output.is_some() {
+        return Err("document outputs cannot be combined with --presented-frame-output".into());
+    }
+    if stdin && presented_output.is_some() {
+        return Err("--presented-frame-output requires a scripted close, not stdin".to_owned());
+    }
     Ok(Script {
         file,
+        presented_output,
         open: open.ok_or("--open-args is required (use an empty value for no arguments)")?,
         input: if stdin {
             if !events.is_empty() || close.is_some() {
@@ -128,6 +176,8 @@ mod tests {
             "",
             "--input-file",
             "frame.ppm",
+            "--presented-frame-output",
+            "out.ppm",
         ];
         for _ in 0..MAX_EVENTS {
             args.extend(["--event-args", ""]);
@@ -138,5 +188,118 @@ mod tests {
         );
         args.extend(["--event-args", ""]);
         assert!(parse(&args, "window", &kinds, 0).is_err());
+    }
+
+    #[test]
+    fn all_document_events_fit_without_raising_the_event_limit() {
+        let mut args = [
+            "--application-session",
+            "batch",
+            "--open-args",
+            "",
+            "--close-args",
+            "",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        for i in 0..=MAX_EVENTS {
+            args.extend([
+                "--event-file".into(),
+                "shared-input".into(),
+                "--event-frame-output".into(),
+                format!("out-{i}"),
+                "--event-args".into(),
+                String::new(),
+            ]);
+            if i + 1 >= MAX_EVENTS {
+                let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
+                assert_eq!(
+                    parse(&refs, "batch", &[vec![], vec![], vec![]], 0).is_ok(),
+                    i + 1 == MAX_EVENTS
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn document_paths_belong_to_exactly_one_script_event() {
+        let kinds = [vec![], vec![], vec![]];
+        let prefix = [
+            "--application-session",
+            "batch",
+            "--open-args",
+            "",
+            "--close-args",
+            "",
+        ];
+        let parse_tail = |opts: &[&str]| parse(&[&prefix[..], opts].concat(), "batch", &kinds, 0);
+        let first = [
+            "--event-file",
+            "a",
+            "--event-frame-output",
+            "one",
+            "--event-args",
+            "",
+        ];
+        let EventInput::Script { events, .. } =
+            parse_tail(&[&first[..], &["--event-args", ""]].concat())
+                .unwrap()
+                .input
+        else {
+            panic!("script expected")
+        };
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].document, Some(("a".into(), "one".into())));
+        assert!(events[1].document.is_none());
+        for tail in [
+            &first[..2],
+            &first[..4],
+            &first[2..],
+            &["--event-file", "a", "--event-args", ""],
+            &["--event-file", "a", "--event-input", "stdin"],
+            &[
+                "--event-frame-output",
+                "",
+                "--event-file",
+                "a",
+                "--event-args",
+                "",
+            ],
+        ] {
+            assert!(parse_tail(tail).is_err(), "{tail:?}");
+        }
+        for extra in [
+            &first[..],
+            &["--presented-frame-output", "last"],
+            &["--event-input", "stdin"],
+        ] {
+            assert!(parse_tail(&[&first[..], extra].concat()).is_err());
+        }
+    }
+
+    #[test]
+    fn presented_output_rejects_streamed_duplicate_and_empty_paths() {
+        let kinds = [vec![], vec![], vec![]];
+        for tail in [
+            vec![
+                "--event-input",
+                "stdin",
+                "--presented-frame-output",
+                "out.ppm",
+            ],
+            vec!["--close-args", "", "--presented-frame-output", ""],
+            vec![
+                "--close-args",
+                "",
+                "--presented-frame-output",
+                "first",
+                "--presented-frame-output",
+                "second",
+            ],
+        ] {
+            let mut args = vec!["--application-session", "reload", "--open-args", ""];
+            args.extend(tail);
+            assert!(parse(&args, "reload", &kinds, 0).is_err());
+        }
     }
 }

@@ -1,0 +1,24 @@
+use cpu PixelMagicPreview;
+
+mod cpu Main {
+  // The same threshold edit / redraw settings as the window, without key codes or a provider.
+  fn main() -> i64 {
+    let initial: PreviewEdits = PixelMagicPreview.initial();
+    let enabled: PreviewEdits = PixelMagicPreview.apply(initial, PreviewAction.ToggleThreshold);
+    let raised: PreviewEdits = PixelMagicPreview.apply(enabled, PreviewAction.RaiseCutoff);
+    if !raised.current.threshold || raised.current.cutoff != 129 { return 1; }
+    let off: PreviewEdits = PixelMagicPreview.apply(raised, PreviewAction.ToggleThreshold);
+    let ignored: PreviewEdits = PixelMagicPreview.apply(off, PreviewAction.LowerCutoff);
+    if ignored.current.threshold || ignored.current.cutoff != 129 { return 2; }
+    let on: PreviewEdits = PixelMagicPreview.apply(ignored, PreviewAction.ToggleThreshold);
+    let lower: PreviewEdits = PixelMagicPreview.apply(on, PreviewAction.LowerCutoff);
+    if !lower.current.threshold || lower.current.cutoff != 128 { return 3; }
+    let restored: PreviewEdits = PixelMagicPreview.apply(lower, PreviewAction.Undo);
+    if !restored.current.threshold || restored.current.cutoff != 129 { return 4; }
+    if restored.undo.available { return 5; }
+    let again: PreviewEdits = PixelMagicPreview.apply(restored, PreviewAction.Undo);
+    if again.undo.available || !again.current.threshold { return 6; }
+    if again.current.cutoff != 129 { return 7; }
+    return 0;
+  }
+}

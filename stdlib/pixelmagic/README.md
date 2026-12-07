@@ -94,8 +94,24 @@ Current source-asset status:
   return `(start, 0, 0)`. The 4,194,304-element cap keeps the sum within i64.
   Native/reference tests cover 22 cases, exact statistics, unchanged suffixes and
   write counts. This is a CPU buffer operation, not a flood fill or a GPU kernel.
+* [PixelMagicPreview](lib/preview_edits.ns) is a pure CPU edit model.
+  Start with `PixelMagicPreview.initial()`, then pass that value and a
+  `PreviewAction` to `PixelMagicPreview.apply`. The result carries the
+  current filter and one undo slot. Disabled or saturated cutoff edits do
+  not overwrite history, and undo does not create redo. The model owns no
+  pixels, window, keyboard bindings or renderer. The
+  [native CPU client](../../scripts/bootstrap/fixtures/preview_edits/main.ns)
+  exercises the same threshold and undo sequence as the showcase.
 * [lib/image_surface.ns](lib/image_surface.ns) consumes one immutable 768-element
-  u32 snapshot at fragment slot 3 and inverts RGB in inline WGSL. The
+  u32 snapshot at fragment slot 3 and inverts RGB in inline WGSL. Use
+  `PixelMagicContracts.image_preview_color_word(seed, grayscale)` for the
+  packet's color field (fragment uniform 2, x). Bits 0..15 hold the seed;
+  bit 16 selects grayscale on the inverted RGB; the alpha stamp is unchanged.
+  `image_preview_speed_word(seed, threshold, cutoff)` packs uniform y: the
+  low 15 bits hold the speed seed, bit 15 enables threshold, and bits 16..23
+  carry the clamped 8-bit cutoff (zeroed when disabled). The word fits exactly
+  in f32. Threshold takes precedence over grayscale and includes equality.
+  All modes use the same shader pipeline and pixel upload. The
   [image showcase](../../examples/projects/domains/ns_nova_image_showcase) frees
   the original buffer before its 3,072-byte upload, verifies exact Metal pixels,
   and binds replay to the input content. `run-artifact --export-frame` executes

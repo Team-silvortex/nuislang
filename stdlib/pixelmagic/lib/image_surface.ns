@@ -36,9 +36,19 @@ mod shader PixelMagicImageSurface {
         fn fs_main(location(0) uv: vec2<f32>) -> location(0) vec4<f32> {
           let index: u32 = u32(uv.y * 24.0) * 32u + u32(uv.x * 32.0);
           let pixel: u32 = pixels[index];
-          let red: f32 = 1.0 - f32(pixel & 255u) / 255.0;
-          let green: f32 = 1.0 - f32((pixel >> 8u) & 255u) / 255.0;
-          let blue: f32 = 1.0 - f32((pixel >> 16u) & 255u) / 255.0;
+          let r: u32 = 255u - (pixel & 255u);
+          let g: u32 = 255u - ((pixel >> 8u) & 255u);
+          let b: u32 = 255u - ((pixel >> 16u) & 255u);
+          let luma: u32 = (77u * r + 150u * g + 29u * b + 128u) >> 8u;
+          let gray: u32 = (u32(packet.x) >> 16u) & 1u;
+          let threshold: u32 = (u32(packet.y) >> 15u) & 1u;
+          let cutoff: u32 = (u32(packet.y) >> 16u) & 255u;
+          let white: u32 = (luma + 256u - cutoff) >> 8u;
+          let mono: u32 = gray | threshold;
+          let level: u32 = (1u - threshold) * luma + threshold * white * 255u;
+          let red: f32 = f32((1u - mono) * r + mono * level) / 255.0;
+          let green: f32 = f32((1u - mono) * g + mono * level) / 255.0;
+          let blue: f32 = f32((1u - mono) * b + mono * level) / 255.0;
           let first: u32 = 1u - min(index, 1u);
           let stamp: u32 = (u32(packet.x) + 3u * u32(packet.y) + 7u * u32(packet.z)) & 255u;
           let alpha: f32 = f32(first * stamp + (1u - first) * ((pixel >> 24u) & 255u)) / 255.0;

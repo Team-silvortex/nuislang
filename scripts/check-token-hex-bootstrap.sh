@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compare two built compilers without sharing project caches or rebuilding Cargo.
 set -euo pipefail
-if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window && $3 != --showcase-window-live && $3 != --showcase-window-reject-live && $3 != --showcase-window-disconnect-live && $3 != --showcase-window-completion-live && $3 != --showcase-image && $3 != --showcase-image-live && $3 != --showcase-tile-live && $3 != --showcase-reload-live ) ]]; then
-    echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-tile-live|--showcase-reload-live]" >&2
+if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window && $3 != --showcase-window-live && $3 != --showcase-window-reject-live && $3 != --showcase-window-disconnect-live && $3 != --showcase-window-completion-live && $3 != --showcase-image && $3 != --showcase-image-live && $3 != --showcase-batch-live && $3 != --showcase-tile-live && $3 != --showcase-reload-live && $3 != --showcase-reload-gray-live && $3 != --showcase-reload-close-live && $3 != --showcase-reload-reject-live ) ]]; then
+    echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-batch-live|--showcase-tile-live|--showcase-reload-live|--showcase-reload-gray-live|--showcase-reload-close-live|--showcase-reload-reject-live]" >&2
     exit 2
 fi
 if [[ ${3:-} == *-live && $(uname -s)/$(uname -m) != Darwin/arm64 ]]; then
@@ -227,20 +227,42 @@ cmp "$work/quoted.expected" "$work/quote-candidate/stdout"
 cmp "$work/quoted.expected" "$work/quote-stage0/stdout"
 echo "token-scan: cold quoted-string handoffs identical; both binaries wrote the expected bytes"
 
+if [[ $# == 2 || $3 == --showcase-reload-gray-live || $3 == --showcase-reload-live ]]; then
+    for lane in stage0 candidate; do
+        dir="$work/preview-$lane"
+        mkdir -p "$dir/project"
+        cp "$root/scripts/bootstrap/fixtures/preview_edits/"{main.ns,nuis.toml} "$dir/project/"
+        compiler=$1
+        if [[ $lane == candidate ]]; then compiler=$2; fi
+        cold_compile "$compiler" "$dir" --packaging-mode native-cpu-llvm
+        if [[ $lane == candidate ]]; then require_native "$dir"; fi
+        "$1" verify-build-manifest "$dir/out/nuis.build.manifest.toml" >/dev/null
+        "$dir/out/preview_edits" || { rc=$?; echo "$lane preview edit sequence failed: $rc" >&2; exit 1; }
+    done
+    compare_handoffs "$work/preview-stage0/out" "$work/preview-candidate/out" preview_edits
+    cmp "$work/preview-stage0/out/preview_edits.ll" "$work/preview-candidate/out/preview_edits.ll"
+    echo "preview-edits: both native CPU clients passed the same imported edit/undo sequence without a window"
+fi
+
 if [[ $# == 3 ]]; then
     registration=${3#--showcase-}
     registration=${registration%-live}
     registration=${registration%-disconnect}
     registration=${registration%-completion}
+    registration=${registration%-close}
+    registration=${registration%-gray}
     demo="$root/examples/projects/domains/ns_nova_image_showcase"
-    if [[ $3 == --showcase-window-reject-live ]]; then
-        registration=window
-        variant="$work/window-reject-source"
+    if [[ $registration == window-reject || $registration == reload-reject ]]; then
+        registration=${registration%-reject}
+        variant="$work/$registration-reject-source"
         mkdir "$variant"
         cp "$demo"/*.ns "$demo"/*.toml "$variant/"
         # Keep frame zero intact; only the second draw exceeds the real provider budget.
-        awk -v needle='shader_profile_instance_count("PixelMagicImageSurface") + frame_index;' '
-            index($0, needle) { at=index($0, needle)+length(needle)-1; $0=substr($0,1,at-1) " * 128" substr($0,at); n++ }
+        extra=' * 128'
+        # Reload renders both inputs with phase zero; only committed state advances.
+        if [[ $registration == reload ]]; then extra=' + state.frame_index * 257'; fi
+        awk -v needle='shader_profile_instance_count("PixelMagicImageSurface") + frame_index;' -v extra="$extra" '
+            index($0, needle) { at=index($0, needle)+length(needle)-1; $0=substr($0,1,at-1) extra substr($0,at); n++ }
             { print }
             END { if (n != 1) exit 1 }
         ' "$demo/main.ns" >"$variant/main.ns"
@@ -288,10 +310,34 @@ if [[ $# == 3 ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --disconnect-pair "$reference/out" "$dir/out"
     elif [[ $3 == --showcase-window-reject-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --rejection-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-batch-live ]]; then
+        cargo build --manifest-path "$root/Cargo.toml" --locked -j1 -p nuis --bin nuis
+        mkdir "$work/batch-extents"
+        python3 "$root/scripts/check-native-batch-extents.py" "${CARGO_TARGET_DIR:-$root/target}/debug/nuis" \
+            "$reference/out" "$dir/out" "$work/batch-extents"
     elif [[ $3 == --showcase-tile-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --tile-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-reload-gray-live ]]; then
+        for lane in stage0 candidate; do
+            batch="$work/batch-$lane"
+            mkdir -p "$batch/project"
+            cp "$demo"/*.ns "$demo"/*.toml "$batch/project/"
+            compiler=$1
+            if [[ $lane == candidate ]]; then compiler=$2; fi
+            cold_compile "$compiler" "$batch" --packaging-mode native-session-aot-bundle:batch
+            if [[ $lane == candidate ]]; then require_native "$batch"; fi
+            "$1" verify-build-manifest "$batch/out/nuis.build.manifest.toml" >/dev/null
+        done
+        compare_handoffs "$work/batch-stage0/out" "$work/batch-candidate/out" ns_nova_image_showcase
+        cmp "$work/batch-stage0/out/ns_nova_image_showcase.ll" "$work/batch-candidate/out/ns_nova_image_showcase.ll"
+        bash "$root/scripts/check-native-window-presentation.sh" --batch-pair "$reference/out" "$dir/out" \
+            "$work/batch-stage0/out" "$work/batch-candidate/out"
     elif [[ $3 == --showcase-reload-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --reload-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-reload-close-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --reload-close-pair "$reference/out" "$dir/out"
+    elif [[ $3 == --showcase-reload-reject-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --reload-reject-pair "$reference/out" "$dir/out"
     elif [[ $3 == --showcase-window-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --bundle-pair "$reference/out" "$dir/out"
     elif [[ $3 == --showcase-image-live ]]; then

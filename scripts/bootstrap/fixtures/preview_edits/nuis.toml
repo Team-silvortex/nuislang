@@ -1,0 +1,6 @@
+name = "preview_edits"
+version = "0.1.0"
+entry = "main.ns"
+modules = ["main.ns"]
+galaxy = ["pixelmagic=workspace"]
+galaxy_imports = ["pixelmagic:lib/preview_edits.ns"]

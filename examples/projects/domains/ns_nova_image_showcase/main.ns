@@ -1,6 +1,7 @@
 use cpu NovaAppRuntime;
 use cpu PixelMagicContracts;
 use cpu PixelMagicPixels;
+use cpu PixelMagicPreview;
 use data FabricPlane;
 use shader PixelMagicImageSurface;
 
@@ -14,7 +15,7 @@ mod cpu Main {
     source_handle: i64,
     width: i64,
     height: i64,
-    frame_index: i64
+    frame_index: i64, filter: PreviewFilter
   ) -> PixelMagicImageSurfacePacket {
     let op_kind: i64 = PixelMagicContracts.invert_op_kind();
     let color_seed: i64 = shader_profile_color_seed(
@@ -35,17 +36,26 @@ mod cpu Main {
     );
     return shader_profile_packet(
       "PixelMagicImageSurface",
-      color_seed,
-      speed_seed,
+      PixelMagicContracts.image_preview_color_word(color_seed, filter.grayscale),
+      PixelMagicContracts.image_preview_speed_word(speed_seed, filter.threshold, filter.cutoff),
       radius_seed
     );
   }
 
-  fn fill_source(pixels: ref Buffer, phase: i64, top: i64, bottom: i64, file: bool) -> bool {
+  struct PpmView { zoom: i64, x: i64, y: i64, filter: PreviewFilter }
+
+  fn centered_view(zoom: i64, filter: PreviewFilter) -> PpmView {
+    let x: i64 = if zoom == 2 { 40 } else { 0 };
+    let y: i64 = if zoom == 2 { 30 } else { 0 };
+    return PpmView { zoom: zoom, x: x, y: y, filter: filter };
+  }
+
+  fn fill_source(pixels: ref Buffer, phase: i64, top: i64, bottom: i64, view: PpmView) -> bool {
+    let file: bool = view.zoom != 0;
     let end: i64 = if top < 0 && !file { 768 } else { 0 };
     let generated: bool = PixelMagicPixels.fill_checkerboard_region(pixels, 0, end, 32, 4, phase);
     let imported: bool = PixelMagicPixels.fill_rgb24_tile(pixels, 32, 24, top, bottom);
-    let loaded: bool = PixelMagicPixels.fill_saved_ppm(pixels, file);
+    let loaded: bool = PixelMagicPixels.fill_saved_ppm_preview(pixels, view.zoom, view.x, view.y, view.filter.flip_x);
     let other: bool = if top < 0 { generated } else { imported };
     return if file { loaded } else { other };
   }
@@ -53,12 +63,13 @@ mod cpu Main {
   fn render_showcase_frame(
     state: NovaAppState,
     frame_index: i64,
-    marker_word: i64, top: i64, bottom: i64, file: bool
+    marker_word: i64, top: i64, bottom: i64, view: PpmView
   ) -> NovaAppState {
     let frame: NovaFrameTransaction =
       NovaAppRuntime.begin_frame(state, state.timeline_tick + 1);
     let pixels: ref Buffer = alloc_buffer(768, 0);
-    let filled: bool = fill_source(pixels, frame_index / 2, top, bottom, file);
+    let file: bool = view.zoom != 0;
+    let filled: bool = fill_source(pixels, frame_index / 2, top, bottom, view);
     // Imported pixels are never marked: an empty run must report zero writes.
     let limit: i64 = if top < 0 && !file { 32 } else { 0 };
     let expected: i64 = if top < 0 && !file { 4 } else { 0 };
@@ -69,7 +80,7 @@ mod cpu Main {
     if filled == false { return state; }
     if marker.end != expected || marker.written != expected || marker.checksum != marker_word * expected { return state; }
     let packet: PixelMagicImageSurfacePacket =
-      lower_showcase_packet(4101 + frame_index, 160, 120, frame_index);
+      lower_showcase_packet(4101 + frame_index, 160, 120, frame_index, view.filter);
 
     data_profile_bind_core("FabricPlane");
     let fabric_handles: FabricBindings = data_profile_handle_table("FabricPlane");
@@ -107,7 +118,7 @@ mod cpu Main {
   }
 
   fn image_event(state: NovaAppState, frame_index: i64) -> NovaAppState {
-    return render_showcase_frame(state, frame_index, 4278255360, 0 - 1, 0, false);
+    return render_showcase_frame(state, frame_index, 4278255360, 0 - 1, 0, centered_view(0, PixelMagicPreview.default_filter()));
   }
 
   struct ShowcaseWindow { app: NovaAppState, marker_word: i64 }
@@ -124,7 +135,7 @@ mod cpu Main {
     }
     if kind != 0 && (kind != 1 || code != 32) { return state; }
     let frame_index: i64 = if kind == 0 { 0 } else { (state.app.frame_index % 2) * 2 };
-    let app: NovaAppState = render_showcase_frame(state.app, frame_index, state.marker_word, 0 - 1, 0, false);
+    let app: NovaAppState = render_showcase_frame(state.app, frame_index, state.marker_word, 0 - 1, 0, centered_view(0, PixelMagicPreview.default_filter()));
     return ShowcaseWindow { app: app, marker_word: state.marker_word };
   }
 
@@ -135,11 +146,130 @@ mod cpu Main {
     return ShowcaseWindow { app: app, marker_word: state.marker_word };
   }
 
-  fn reload_event(state: ShowcaseWindow, kind: i64, code: i64) -> ShowcaseWindow {
+  struct ReloadWindow { app: NovaAppState, view: PpmView, source_export_v1: SourceRowExport, undo: FilterUndo }
+
+  fn reload_state(app: NovaAppState, view: PpmView, undo: FilterUndo) -> ReloadWindow {
+    let selection: SourceRowExport = PixelMagicPixels.saved_ppm_crop(view.zoom, view.x, view.y);
+    return ReloadWindow { app: app, view: view, source_export_v1: selection, undo: undo };
+  }
+
+  fn with_filter(state: ReloadWindow, filter: PreviewFilter, undo: FilterUndo) -> ReloadWindow {
+    let view: PpmView = PpmView { zoom: state.view.zoom, x: state.view.x, y: state.view.y, filter: filter };
+    return ReloadWindow { app: state.app, view: view, source_export_v1: state.source_export_v1, undo: undo };
+  }
+
+  fn select_zoom(state: ReloadWindow, zoom: i64) -> ReloadWindow {
+    if zoom != 1 && zoom != 2 { return state; }
+    let width: i64 = PixelMagicPixels.saved_ppm_width();
+    if width == 0 || (width == 80 && zoom == 2) { return state; }
+    return reload_state(state.app, centered_view(zoom, state.view.filter), state.undo);
+  }
+
+  fn pan_axis(origin: i64, code: i64, back: i64, forward: i64, limit: i64) -> i64 {
+    if code == back || code == back - 32 {
+      return if origin < 16 { 0 } else { origin - 16 };
+    }
+    if code == forward || code == forward - 32 {
+      return if origin > limit - 16 { limit } else { origin + 16 };
+    }
+    return origin;
+  }
+
+  fn reload_open(width: i64, height: i64) -> ReloadWindow {
+    let app: NovaAppState = NovaAppRuntime.open(width, height, 60, 0);
+    let edits: PreviewEdits = PixelMagicPreview.initial();
+    return reload_state(app, centered_view(1, edits.current), edits.undo);
+  }
+
+  fn filter_action(code: i64) -> PreviewAction {
+    if code == 70 || code == 102 { return PreviewAction.ToggleFlip; }
+    if code == 71 || code == 103 { return PreviewAction.ToggleGray; }
+    if code == 84 || code == 116 { return PreviewAction.ToggleThreshold; }
+    if code == 91 { return PreviewAction.LowerCutoff; }
+    if code == 93 { return PreviewAction.RaiseCutoff; }
+    if code == 85 || code == 117 { return PreviewAction.Undo; }
+    return PreviewAction.Unchanged;
+  }
+
+  fn is_filter_edit(action: PreviewAction) -> bool {
+    match action {
+      PreviewAction.Unchanged => { return false; }
+      _ => { return true; }
+    }
+  }
+
+  fn reload_event(state: ReloadWindow, kind: i64, code: i64) -> ReloadWindow {
+    let action: PreviewAction = filter_action(code);
+    let edit: bool = is_filter_edit(action);
+    if kind == 1 && edit {
+      let old: PreviewEdits = PreviewEdits { current: state.view.filter, undo: state.undo };
+      let edits: PreviewEdits = PixelMagicPreview.apply(old, action);
+      return with_filter(state, edits.current, edits.undo);
+    }
+    if kind == 1 && (code == 90 || code == 122) {
+      let zoom: i64 = if state.view.zoom == 1 { 2 } else { 1 };
+      return select_zoom(state, zoom);
+    }
+    if kind == 1 && state.view.zoom == 2 && code != 32 {
+      let x: i64 = pan_axis(state.view.x, code, 97, 100, 80);
+      let y: i64 = pan_axis(state.view.y, code, 119, 115, 60);
+      let view: PpmView = PpmView { zoom: 2, x: x, y: y, filter: state.view.filter };
+      return reload_state(state.app, view, state.undo);
+    }
     if kind != 0 && (kind != 1 || code != 32) { return state; }
-    if !PixelMagicPixels.valid_saved_ppm() { return state; }
-    let app: NovaAppState = render_showcase_frame(state.app, 0, 0, 0 - 1, 0, true);
-    return ShowcaseWindow { app: app, marker_word: state.marker_word };
+    return render_saved_document(state);
+  }
+
+  fn render_saved_document(state: ReloadWindow) -> ReloadWindow {
+    let width: i64 = PixelMagicPixels.saved_ppm_width();
+    if width == 0 { return state; }
+    let view: PpmView = reload_document_view(width, state.view);
+    let app: NovaAppState = render_showcase_frame(state.app, 0, 0, 0 - 1, 0, view);
+    if app.frame_index == state.app.frame_index { return state; }
+    return reload_state(app, view, state.undo);
+  }
+
+  fn reload_document_view(width: i64, previous: PpmView) -> PpmView {
+    if width == 80 { return centered_view(1, previous.filter); }
+    return previous;
+  }
+
+  fn batch_open(zoom: i64, x: i64, y: i64) -> ReloadWindow {
+    let app: NovaAppState = NovaAppRuntime.open(160, 120, 60, 0);
+    let edits: PreviewEdits = PixelMagicPreview.initial();
+    let view: PpmView = PpmView { zoom: zoom, x: x, y: y, filter: edits.current };
+    return reload_state(app, view, edits.undo);
+  }
+
+  fn batch_event(state: ReloadWindow, do_threshold: bool, arg_threshold: i64, do_undo: bool, do_render: bool, do_zoom: bool, arg_zoom: i64) -> ReloadWindow {
+    if do_zoom {
+      if do_threshold || do_undo || do_render { return state; }
+      return select_zoom(state, arg_zoom);
+    }
+    let old: PreviewEdits = PreviewEdits { current: state.view.filter, undo: state.undo };
+    if do_threshold {
+      if do_undo || do_render { return state; }
+      let edited: PreviewEdits = PixelMagicPreview.set_threshold(old, arg_threshold);
+      return with_filter(state, edited.current, edited.undo);
+    }
+    if do_undo {
+      if do_render { return state; }
+      let edited: PreviewEdits = PixelMagicPreview.apply(old, PreviewAction.Undo);
+      return with_filter(state, edited.current, edited.undo);
+    }
+    if !do_render { return state; }
+    // Do not let a compact document normalize an invalid caller-supplied viewport.
+    if state.view.zoom != 1 && state.view.zoom != 2 { return state; }
+    if state.view.zoom == 1 && (state.view.x != 0 || state.view.y != 0) { return state; }
+    if state.view.x < 0 || state.view.x > 80 || state.view.y < 0 || state.view.y > 60 { return state; }
+    return render_saved_document(state);
+  }
+
+  fn reload_close(state: ReloadWindow, reason: i64, failure: i64) -> ReloadWindow {
+    let cause: NovaCloseReason = NovaAppRuntime.close_reason(reason);
+    let fault: NovaFailureKind = NovaAppRuntime.failure_kind(failure);
+    let app: NovaAppState = NovaAppRuntime.close_with_failure(state.app, state.app.timeline_tick + 1, cause, fault);
+    return ReloadWindow { app: app, view: state.view, source_export_v1: state.source_export_v1, undo: state.undo };
   }
 
   struct TileWindow { app: NovaAppState, valid: bool, top: i64, bottom: i64 }
@@ -155,7 +285,7 @@ mod cpu Main {
   fn tile_event(state: TileWindow, kind: i64, code: i64) -> TileWindow {
     if !state.valid { return state; }
     if kind != 0 && (kind != 1 || code != 32) { return state; }
-    let app: NovaAppState = render_showcase_frame(state.app, 0, 0, state.top, state.bottom, false);
+    let app: NovaAppState = render_showcase_frame(state.app, 0, 0, state.top, state.bottom, centered_view(0, PixelMagicPreview.default_filter()));
     return TileWindow { app: app, valid: state.valid, top: state.top, bottom: state.bottom };
   }
 

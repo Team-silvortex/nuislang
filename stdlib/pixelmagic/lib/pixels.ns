@@ -20,20 +20,77 @@ mod cpu PixelMagicPixels {
     return magic && width && height && max0 && max1;
   }
 
-  fn sample_saved_ppm(i: i64) -> i64 {
-    let offset: i64 = 15 + 3 * (5 * (i % 32) + 800 * (i / 32));
+  /// Width identifies one of the two canonical 4:3 documents; zero rejects the snapshot.
+  pub fn saved_ppm_width() -> i64 {
+    if valid_saved_ppm() { return 160; }
+    if session_input_byte(14412) < 0 || session_input_byte(14413) >= 0 { return 0; }
+    let magic: bool = header3(0, 80, 54, 10);
+    let width: bool = header3(3, 56, 48, 32);
+    let height: bool = header3(6, 54, 48, 10);
+    let maxval: bool = header3(9, 50, 53, 53);
+    return if magic && width && height && maxval && session_input_byte(12) == 10 { 80 } else { 0 };
+  }
+
+  pub struct SourceRowExport {
+    pub prefix_lo: i64, pub prefix_hi: i64, pub prefix_len: i64,
+    pub offset: i64, pub row_bytes: i64, pub stride: i64, pub rows: i64
+  }
+
+  pub fn saved_ppm_crop(zoom: i64, x: i64, y: i64) -> SourceRowExport {
+    if zoom != 2 || x < 0 || x > 80 || y < 0 || y > 60 || !valid_saved_ppm() {
+      return SourceRowExport { prefix_lo: 0, prefix_hi: 0, prefix_len: 0, offset: 0, row_bytes: 0, stride: 0, rows: 0 };
+    }
+    // "P6\n80 60\n255\n", packed least significant byte first.
+    return SourceRowExport { prefix_lo: 3473999554033628752, prefix_hi: 43842351626, prefix_len: 13,
+      offset: 15 + 3 * (160 * y + x), row_bytes: 240, stride: 480, rows: 60 };
+  }
+
+  fn sample_saved_ppm(i: i64, width: i64, span: i64, base: i64, flip_x: bool) -> i64 {
+    // The 32x24 texture and both source rectangles have the same aspect ratio.
+    let col: i64 = i % 32;
+    let source_col: i64 = if flip_x { 31 - col } else { col };
+    let sx: i64 = source_col * span / 32;
+    let sy: i64 = (i / 32) * span / 32;
+    let offset: i64 = base + 3 * (sx + width * sy);
     return 4278190080 + session_input_byte(offset) + 256 * session_input_byte(offset + 1)
       + 65536 * session_input_byte(offset + 2);
   }
 
-  /// The existing 32x24 shader storage samples the top-left of each 5x5 source block.
+  /// Sample the full document into the existing 32x24 shader storage.
   pub fn fill_saved_ppm(pixels: ref Buffer, enabled: bool) -> bool {
     if !enabled { return false; }
+    return fill_saved_ppm_viewport(pixels, 1);
+  }
+
+  /// Sample a full document (1x) or the centered selection of a 160x120 document (2x).
+  pub fn fill_saved_ppm_viewport(pixels: ref Buffer, zoom: i64) -> bool {
+    let x: i64 = if zoom == 2 { 40 } else { 0 };
+    let y: i64 = if zoom == 2 { 30 } else { 0 };
+    return fill_saved_ppm_region(pixels, zoom, x, y);
+  }
+
+  /// Sample from a source-pixel origin. Reject invalid rectangles before any writes.
+  pub fn fill_saved_ppm_region(pixels: ref Buffer, zoom: i64, x: i64, y: i64) -> bool {
+    return fill_saved_ppm_preview(pixels, zoom, x, y, false);
+  }
+
+  /// Mirror sampled columns, not the source rectangle or its export descriptor.
+  pub fn fill_saved_ppm_preview(pixels: ref Buffer, zoom: i64, x: i64, y: i64, flip_x: bool) -> bool {
+    if zoom != 1 && zoom != 2 { return false; }
     if pixels.len != 768 { return false; }
-    if !valid_saved_ppm() { return false; }
+    let width: i64 = saved_ppm_width();
+    let span: i64 = width / zoom;
+    if span < 80 { return false; }
+    if x < 0 || y < 0 || x > width - span || y > (width - span) * 3 / 4 { return false; }
+    let header: i64 = if width == 80 { 13 } else { 15 };
+    let base: i64 = header + 3 * (x + width * y);
+    return fill_saved_texels(pixels, width, span, base, flip_x);
+  }
+
+  fn fill_saved_texels(pixels: ref Buffer, width: i64, span: i64, base: i64, flip_x: bool) -> bool {
     let i: i64 = 0;
     while i < 768 {
-      pixels[i] = sample_saved_ppm(i);
+      pixels[i] = sample_saved_ppm(i, width, span, base, flip_x);
       let i: i64 = i + 1;
     }
     return true;

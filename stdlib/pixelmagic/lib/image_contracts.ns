@@ -35,6 +35,27 @@ mod cpu PixelMagicContracts {
     return 2;
   }
 
+  /// PixelMagicImageSurface uniform x: low 16 bits are color seed, bit 16 selects grayscale.
+  pub fn image_preview_color_word(seed: i64, grayscale: bool) -> i64 {
+    let mode: i64 = if grayscale { 65536 } else { 0 };
+    let low: i64 = seed % 65536;
+    return if low < 0 { low + 65536 + mode } else { low + mode };
+  }
+
+  pub fn image_preview_cutoff(level: i64) -> i64 {
+    if level < 0 { return 0; }
+    return if level > 255 { 255 } else { level };
+  }
+
+  /// Uniform y: low 15 bits are speed, bit 15 enables threshold, bits 16..23 are its cutoff.
+  /// The full word is exactly representable in the f32 uniform, even at cutoff 255.
+  pub fn image_preview_speed_word(seed: i64, threshold: bool, cutoff: i64) -> i64 {
+    let rem: i64 = seed % 32768;
+    let low: i64 = if rem < 0 { rem + 32768 } else { rem };
+    if !threshold { return low; }
+    return low + 32768 + 65536 * image_preview_cutoff(cutoff);
+  }
+
   /// Encodes the operation kind for threshold image processing.
   pub fn threshold_op_kind() -> i64 {
     return 3;

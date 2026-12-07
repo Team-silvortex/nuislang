@@ -154,7 +154,7 @@ mod cpu Main {
 
     let imports_index = render_project_import_index(&project);
     assert!(imports_index.contains(
-        "summary\tlibraries=28\tvisible_libraries=28\tvisible_modules=29\tdocumented_visible_modules=28\tdocumented_visible_items="
+        "summary\tlibraries=29\tvisible_libraries=29\tvisible_modules=30\tdocumented_visible_modules=29\tdocumented_visible_items="
     ));
     for library in [
         "image_contracts.ns",

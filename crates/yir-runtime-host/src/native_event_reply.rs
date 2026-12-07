@@ -70,6 +70,41 @@ fn charge_diagnostic(left: &mut usize, line: &str) -> io::Result<()> {
 }
 
 impl<R: BufRead> NativeEventReplyReader<R> {
+    /// Only the matching export-end releases bytes to the caller. A truncated
+    /// or unsolicited reply permanently invalidates the reader, like a bad frame.
+    pub fn read_export(&mut self) -> io::Result<Vec<u8>> {
+        if self.failed || self.closed || !(1..=MAX_EVENTS).contains(&self.next) {
+            self.failed = true;
+            return Err(invalid("unexpected source export"));
+        }
+        self.failed = true;
+        let next_line = |input: &mut R| {
+            line(input)?.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::UnexpectedEof, "incomplete source export")
+            })
+        };
+        let header = next_line(&mut self.input)?;
+        let mut fields = header.split('\t');
+        if fields.next() != Some(PROTOCOL)
+            || fields.next() != Some("export")
+            || number(fields.next())? != self.next
+        {
+            return Err(invalid("invalid source export header"));
+        }
+        let length = number(fields.next())?;
+        if fields.next().is_some() || length > yir_core::session_input_bytes::MAX_BYTES {
+            return Err(invalid("invalid source export length"));
+        }
+        let mut bytes = vec![0; length];
+        self.input.read_exact(&mut bytes)?;
+        if next_line(&mut self.input)? != format!("{PROTOCOL}\texport-end\t{}", self.next) {
+            return Err(invalid("missing source export receipt"));
+        }
+        self.next += 1;
+        self.failed = false;
+        Ok(bytes)
+    }
+
     pub fn new(input: R) -> Self {
         Self {
             input,

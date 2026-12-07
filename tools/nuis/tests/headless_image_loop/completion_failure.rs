@@ -50,8 +50,33 @@ fn invalid_second_completion_does_not_retry_redeliver_or_commit() {
     let stream = out.join("nuis.runtime.provider-result-stream.toml");
     let saved = fs::read(&stream).unwrap();
     script.events.extend([vec![1, 32], vec![0, 0]]);
-    for fault in [Fault::Malformed, Fault::Stale] {
-        let socket = dir.0.join(format!("{fault:?}"));
+    let source = dir.0.join("event-source");
+    fs::write(&source, b"bounded input").unwrap();
+    for (fault, documents) in [
+        (Fault::Malformed, false),
+        (Fault::Stale, false),
+        (Fault::Truncated, false),
+        (Fault::Stale, true),
+    ] {
+        let socket = dir.0.join(format!("{fault:?}-{documents}"));
+        let frame_output = dir.0.join(format!("{fault:?}.ppm"));
+        let mut command = Command::new(out.join(&manifest.artifact_binary_name));
+        let mut document_paths = Vec::new();
+        for pair in script.to_arguments().unwrap().chunks_exact(2) {
+            if documents && pair[0] == "--event-args" {
+                let path = dir.0.join(format!("event-{}.ppm", document_paths.len()));
+                command
+                    .arg("--event-file")
+                    .arg(&source)
+                    .arg("--event-frame-output")
+                    .arg(&path);
+                document_paths.push(path);
+            }
+            command.args(pair);
+        }
+        if !documents {
+            command.arg("--presented-frame-output").arg(&frame_output);
+        }
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
         let (status, _, log) = thread::scope(|scope| {
@@ -84,16 +109,20 @@ fn invalid_second_completion_does_not_retry_redeliver_or_commit() {
                         Ok(msg)
                     })
                     .unwrap_err();
-                assert!(
-                    err.contains("client closed after second completion"),
-                    "{err}"
-                );
+                if matches!(fault, Fault::Truncated) {
+                    assert!(err.contains("truncated second frame"), "{err}");
+                    assert_eq!(tap.read(&mut [0]).unwrap(), 0, "retry after EOF");
+                } else {
+                    assert!(
+                        err.contains("client closed after second completion"),
+                        "{err}"
+                    );
+                }
                 assert_eq!(requests, [(0, 1), (1, 3)]);
                 assert_eq!(tap.frames, 2);
             });
             let result = bounded(
-                Command::new(out.join(&manifest.artifact_binary_name))
-                    .args(script.to_arguments().unwrap())
+                command
                     .env(yir_runtime_host::PROVIDER_DISPATCH_SOCKET_ENV, &socket)
                     .env_remove(yir_runtime_host::PROVIDER_RESULT_STREAM_ENV),
                 &dir.0,
@@ -109,10 +138,22 @@ fn invalid_second_completion_does_not_retry_redeliver_or_commit() {
             status
                 .code()
                 .and_then(NativeProviderTerminal::from_exit_code),
-            Some(NativeProviderTerminal::InvalidCompletion),
+            Some(if matches!(fault, Fault::Truncated) {
+                NativeProviderTerminal::TransportInterrupted
+            } else {
+                NativeProviderTerminal::InvalidCompletion
+            }),
             "{fault:?}: {log}"
         );
         assert_only_first_frame(&log, accepted[0]);
+        assert!(
+            document_paths.iter().all(|p| !p.exists()),
+            "published before Finish"
+        );
+        assert!(
+            !frame_output.exists(),
+            "{fault:?} published the first frame"
+        );
         assert_eq!(fs::read(&stream).unwrap(), saved);
     }
     fresh_session::verify_after_failure(&dir.0, &out, &baseline);

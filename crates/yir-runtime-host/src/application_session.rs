@@ -239,7 +239,16 @@ impl<'a> ApplicationSession<'a> {
     }
 
     pub fn event(&mut self, arguments: Vec<Value>) -> Result<ExecutionTrace, String> {
-        self.deliver_event(arguments, None)
+        self.deliver_event(arguments, None, |_| true)
+    }
+
+    /// A staged document can replace scalar state only with its own single presentation.
+    /// The trace still reaches the transport; effects are never retried or rolled back.
+    pub(crate) fn replacement_event(
+        &mut self,
+        arguments: Vec<Value>,
+    ) -> Result<ExecutionTrace, String> {
+        self.deliver_event(arguments, None, |trace| trace.presented_frames.len() == 1)
     }
 
     /// An ordinary parent-owned event with explicit reference-executor fuel.
@@ -250,13 +259,14 @@ impl<'a> ApplicationSession<'a> {
         arguments: Vec<Value>,
         max_steps: usize,
     ) -> Result<ExecutionTrace, String> {
-        self.deliver_event(arguments, Some(max_steps))
+        self.deliver_event(arguments, Some(max_steps), |_| true)
     }
 
     fn deliver_event(
         &mut self,
         arguments: Vec<Value>,
         max_steps: Option<usize>,
+        commit: impl FnOnce(&ExecutionTrace) -> bool,
     ) -> Result<ExecutionTrace, String> {
         if self.phase != ApplicationSessionPhase::Open {
             return Err(format!(
@@ -276,7 +286,9 @@ impl<'a> ApplicationSession<'a> {
             Ok(invocation)
         }) {
             Ok(invocation) => {
-                self.state = invocation.value;
+                if commit(&invocation.trace) {
+                    self.state = invocation.value;
+                }
                 Ok(invocation.trace)
             }
             Err(error) => {

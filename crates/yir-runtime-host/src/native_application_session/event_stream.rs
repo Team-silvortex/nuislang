@@ -8,7 +8,9 @@ use yir_exec::ExecutionTrace;
 use crate::native_event_wire::{admit_frame, MAX_REPLY_LINE, PROTOCOL};
 
 enum Command {
+    Export,
     Event(Vec<Value>),
+    Replace(Vec<Value>, Box<[u8]>),
     Close(Vec<Value>),
 }
 
@@ -19,7 +21,7 @@ fn read_command(
     delivered: usize,
 ) -> Result<Command, RunFailure> {
     // Longest command prefix plus CRLF. Never allocate to an unbounded newline.
-    const MAX_LINE: usize = MAX_ARGUMENT_BYTES + 8;
+    const MAX_LINE: usize = MAX_ARGUMENT_BYTES + 24;
     let mut line = Vec::new();
     input
         .take((MAX_LINE + 1) as u64)
@@ -36,6 +38,29 @@ fn read_command(
     let line = std::str::from_utf8(line.strip_suffix(b"\r").unwrap_or(&line))
         .map_err(|_| "invalid UTF-8 in native event input")?;
     let (op, args) = line.split_once(' ').unwrap_or((line, ""));
+    if line == "export" && delivered < MAX_EVENTS && yir_core::session_input_bytes::attached() {
+        return Ok(Command::Export);
+    }
+    if op == "replace" {
+        if delivered >= MAX_EVENTS || !yir_core::session_input_bytes::attached() {
+            return Err("replacement not admitted for this session or event budget".into());
+        }
+        let (length, args) = args.split_once(' ').unwrap_or((args, ""));
+        let count = length
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n <= yir_core::session_input_bytes::MAX_BYTES && length == n.to_string())
+            .ok_or("invalid replacement byte count")?;
+        if args.len() > MAX_ARGUMENT_BYTES {
+            return Err("native event arguments exceed byte limit".into());
+        }
+        let args = values(args, event)?;
+        let mut bytes = vec![0; count];
+        input.read_exact(&mut bytes).map_err(|e| {
+            RunFailure::input_interrupted(format!("incomplete native event attachment: {e}"))
+        })?;
+        return Ok(Command::Replace(args, bytes.into_boxed_slice()));
+    }
     if args.len() > MAX_ARGUMENT_BYTES {
         return Err("native event arguments exceed byte limit".into());
     }
@@ -89,15 +114,36 @@ pub(super) fn drive(
     mut input: impl BufRead,
     mut out: impl Write,
 ) -> Result<(), RunFailure> {
-    let mut send = |seq, role, state: &Value, trace: &ExecutionTrace| {
-        reply(&mut out, seq, role, state, trace).map_err(|e| format!("native event output: {e}"))
+    let send = |out: &mut _, seq, role, state: &Value, trace: &ExecutionTrace| {
+        reply(out, seq, role, state, trace).map_err(|e| format!("native event output: {e}"))
     };
-    send(0, "open", session.state(), opened)?;
+    send(&mut out, 0, "open", session.state(), opened)?;
     let mut delivered = 0;
     loop {
         let seq = delivered + 1;
         let (role, trace) = match read_command(&mut input, event, close, delivered)? {
+            Command::Export => {
+                let bytes = yir_core::session_input_bytes::export_selected(session.state())
+                    .map_err(str::to_owned)?;
+                // Read-only query. Never enter the callback or commit a staged input.
+                write_export(&mut out, seq, &bytes)
+                    .map_err(|e| format!("native export output: {e}"))?;
+                delivered += 1;
+                continue;
+            }
             Command::Event(args) => ("event", session.event(args)?),
+            Command::Replace(args, bytes) => {
+                yir_core::session_input_bytes::try_replacement::<RunFailure>(bytes, || {
+                    let trace = session.replacement_event(args)?;
+                    if trace.presented_frames.len() > 1 {
+                        return Err("replacement event must present at most one frame".into());
+                    }
+                    send(&mut out, seq, "event", session.state(), &trace)?;
+                    Ok(!trace.presented_frames.is_empty())
+                })?;
+                delivered += 1;
+                continue;
+            }
             Command::Close(args) => (
                 "close",
                 session
@@ -105,7 +151,7 @@ pub(super) fn drive(
                     .ok_or("native session already closed")?,
             ),
         };
-        send(seq, role, session.state(), &trace)?;
+        send(&mut out, seq, role, session.state(), &trace)?;
         if role == "close" {
             return Ok(session.completion_status()?);
         }
@@ -113,9 +159,66 @@ pub(super) fn drive(
     }
 }
 
+fn write_export(out: &mut impl Write, seq: usize, bytes: &[u8]) -> std::io::Result<()> {
+    writeln!(out, "{PROTOCOL}\texport\t{seq}\t{}", bytes.len())?;
+    out.write_all(bytes)?;
+    writeln!(out, "{PROTOCOL}\texport-end\t{seq}")?;
+    out.flush()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_export_is_pathless_and_shares_the_attached_event_budget() {
+        let read = |mut input: &[u8], n| read_command(&mut input, &[], &[], n);
+        assert!(read(b"export\n", 0).is_err());
+        yir_core::session_input_bytes::scoped(Some(Box::new([])), || {
+            assert!(matches!(
+                read(b"export\n", MAX_EVENTS - 1),
+                Ok(Command::Export)
+            ));
+            assert!(read(b"export\n", MAX_EVENTS).is_err());
+            assert!(read(b"export output.ppm\n", 0).is_err());
+            assert!(matches!(
+                read(b"close\n", MAX_EVENTS),
+                Ok(Command::Close(_))
+            ));
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn replacement_payload_is_bounded_binary_and_requires_opt_in() {
+        let read = |input: &mut &[u8], n| read_command(input, &[ScalarKind::I64], &[], n);
+        assert!(read(&mut &b"replace 1 3\nx"[..], 0).is_err());
+        yir_core::session_input_bytes::scoped(Some(Box::new([])), || {
+            let mut stream = &b"replace 3 7\n\0\n\xffclose\n"[..];
+            assert!(
+                matches!(read(&mut stream, 63), Ok(Command::Replace(args, b))
+                if args == [Value::Int(7)] && *b == [0, 10, 255])
+            );
+            assert!(matches!(read(&mut stream, 64), Ok(Command::Close(_))));
+            for mut bad in [
+                b"replace 1048577 7\n".as_slice(),
+                b"replace +3 7\n",
+                b"replace 03 7\n",
+                b"replace 0 true\n",
+            ] {
+                assert!(read(&mut bad, 0).is_err());
+            }
+            assert!(read(&mut &b"replace 0 7\n"[..], 64).is_err());
+            assert_eq!(
+                read(&mut &b"replace 3 7\nab"[..], 0)
+                    .err()
+                    .unwrap()
+                    .terminal,
+                Some(yir_core::native_scalar_session::NativeSessionTerminal::HostInputInterrupted)
+            );
+        })
+        .unwrap();
+    }
 
     #[test]
     fn streamed_inputs_are_typed_bounded_and_require_explicit_close() {
@@ -141,7 +244,7 @@ mod tests {
             assert_eq!(read(line, 0).err().unwrap().terminal, None);
         }
         assert_eq!(
-            read(&vec![b'x'; MAX_ARGUMENT_BYTES + 10], 0)
+            read(&vec![b'x'; MAX_ARGUMENT_BYTES + 25], 0)
                 .err()
                 .unwrap()
                 .terminal,

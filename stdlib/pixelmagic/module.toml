@@ -29,7 +29,8 @@ library_modules = [
   "lib/packet_bridge_surface.ns",
   "lib/render_surface.ns",
   "lib/texture_surface.ns",
-  "lib/pipeline_surface.ns"
+  "lib/pipeline_surface.ns",
+  "lib/preview_edits.ns"
 ]
 
 library_import_policy = "project-auto"

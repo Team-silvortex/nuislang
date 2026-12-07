@@ -3,6 +3,8 @@ use crate::ApplicationSession;
 use std::{ffi::CStr, os::raw::c_char};
 use yir_core::native_scalar_session::MAX_BINDING_SOURCE_BYTES;
 
+#[path = "document_outputs.rs"]
+mod document_outputs;
 #[path = "event_stream.rs"]
 mod event_stream;
 #[path = "input.rs"]
@@ -107,11 +109,22 @@ unsafe fn run(
         &binding.arguments,
         binding.layout.fields().len(),
     )?;
+    let output = script.presented_output.as_deref();
+    if let Some(path) = output {
+        if !draw {
+            return Err("--presented-frame-output requires a native draw registration".into());
+        }
+        crate::frame_export::require_new_frame_path(path)?;
+    }
+    let documents = document_outputs::prepare(&script, draw)?;
     let bytes = script
         .file
         .as_deref()
         .map(input_file::snapshot)
-        .transpose()?;
+        .transpose()?
+        .or_else(|| documents.then(Box::<[u8]>::default));
+    let mut deliveries = document_outputs::Deliveries::default();
+    let mut last_presented = None;
     yir_core::session_input_bytes::scoped(bytes, || {
         super::draw::with_live(draw, expected, &module, || {
             let (mut session, opened) =
@@ -129,18 +142,35 @@ unsafe fn run(
                     )
                 }
             };
-            report_pipe_events(&opened);
+            let mut report = |mut trace: yir_exec::ExecutionTrace| {
+                report_pipe_events(&trace);
+                if output.is_some() {
+                    if let Some(frame) = trace.presented_frames.pop() {
+                        last_presented = Some(frame);
+                    }
+                }
+            };
+            report(opened);
             eprintln!("nuis: native_session_state=open:{}", session.state());
             for event in events {
-                let Ok(delivery) = session.event(event) else {
-                    break;
-                };
-                report_pipe_events(&delivery);
+                if let Some((source, output)) = event.document {
+                    let bytes = input_file::snapshot(&source)?;
+                    yir_core::session_input_bytes::try_replacement::<String>(bytes, || {
+                        let trace = session.replacement_event(event.args)?;
+                        report_pipe_events(&trace);
+                        deliveries.observe(output, trace)
+                    })?;
+                } else {
+                    let Ok(delivery) = session.event(event.args) else {
+                        break;
+                    };
+                    report(delivery);
+                }
                 eprintln!("nuis: native_session_state=event:{}", session.state());
             }
             if let Ok(closed) = session.close(close) {
                 if let Some(trace) = closed {
-                    report_pipe_events(&trace);
+                    report(trace);
                 }
                 eprintln!("nuis: native_session_state=close:{}", session.state());
             }
@@ -148,6 +178,15 @@ unsafe fn run(
             Ok(())
         })
     })??;
+    deliveries.publish()?;
+    // Only this session's delivery is eligible, after both close and provider Finish.
+    if let Some(path) = output {
+        let frame = last_presented.ok_or("native session did not present a frame")?;
+        let rgba = frame
+            .rgba8
+            .ok_or("presented native frame has no RGBA8 payload")?;
+        crate::frame_export::write_presented_rgba8_ppm(path, frame.width, frame.height, &rgba)?;
+    }
     eprintln!("nuis: native_session_completed=1");
     Ok(())
 }

@@ -30,8 +30,10 @@ pub(crate) fn print_help() {
         "    nuis build --packaging-mode native-session-aot-bundle:<id> <project-dir> <output-dir>"
     );
     println!("    nuis build --packaging-mode native-session-policy-aot-bundle:<token>:<id> <project-dir> <output-dir>");
-    println!("    nuis run-artifact <output-dir> --native-session <id> --open-args <typed-scalars> [--event-args <typed-scalars>] --close-args <typed-scalars>");
+    println!("    nuis run-artifact <output-dir> --native-session <id> --open-args <typed-scalars> [--input-file PATH] [--event-args <typed-scalars>] --close-args <typed-scalars> [--presented-frame-output NEW.ppm]");
+    println!("      For successive documents, prefix each render event with --event-file INPUT --event-frame-output NEW.ppm instead of using a session-wide output.");
     println!("    nuis run-artifact <output-dir> --native-session <id> --open-args <typed-scalars> --event-input stdin");
+    println!("    named native event: --event-command NAME[=VALUE] (bool do_NAME and optional scalar arg_NAME on the registered event)");
     println!("    nsld drive <output-dir>/nuis.build.manifest.toml --json");
     println!("    nsld drive <output-dir>/nuis.build.manifest.toml --apply");
     println!("    nsld drive <output-dir>/nuis.build.manifest.toml --apply --json");

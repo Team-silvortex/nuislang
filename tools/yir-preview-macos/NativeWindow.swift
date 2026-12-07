@@ -15,11 +15,14 @@ final class KeyView: NSImageView {
 
 final class PresentationWindow: NSWindow {
     var onSave: (() -> Void)?
+    var onOpen: (() -> Void)?
+    var onExport: (() -> Void)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
-           event.charactersIgnoringModifiers?.lowercased() == "s" {
-            onSave?()
-            return true
+           let key = event.charactersIgnoringModifiers?.lowercased() {
+            if key == "s" { onSave?(); return true }
+            if key == "e", let export = onExport { export(); return true }
+            if key == "o", let open = onOpen { open(); return true }
         }
         return super.performKeyEquivalent(with: event)
     }
@@ -145,21 +148,7 @@ enum NativeWindow {
         guard widths.count == fields.count, (1...32).contains(widths.count),
               widths.allSatisfy({ (1...7).contains($0) }) else { return nil }
         let limit = widths.reduce(0, +)
-        let fd = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? file.close() }
-        var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
-        var bytes = Data()
-        do {
-            while bytes.count <= limit {
-                guard let chunk = try file.read(upToCount: limit + 1 - bytes.count),
-                      !chunk.isEmpty else { break }
-                bytes.append(chunk)
-            }
-        } catch { return nil }
-        guard bytes.count <= limit else { return nil }
+        guard var bytes = boundedFile(path, limit) else { return nil }
         var args = [Int64(bytes.count)]
         bytes.append(Data(repeating: 0, count: limit - bytes.count))
         var start = 0
@@ -168,6 +157,24 @@ enum NativeWindow {
             start += width
         }
         return args.map(String.init).joined(separator: ",")
+    }
+
+    static func boundedFile(_ path: String, _ limit: Int) -> Data? {
+        let fd = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size <= limit else { return nil }
+        var bytes = Data()
+        do {
+            while bytes.count <= limit {
+                guard let chunk = try file.read(upToCount: limit + 1 - bytes.count),
+                      !chunk.isEmpty else { break }
+                bytes.append(chunk)
+            }
+        } catch { return nil }
+        return bytes.count <= limit ? bytes : nil
     }
 
     static func main() {
@@ -228,11 +235,22 @@ enum NativeWindow {
         case ["--check-second-draw-close"]: mode = .pendingCloseProbe(.visibleFirstFrame)
         case ["--check-visible-redraw"]: mode = .responderKeys([.key(" ", 49)])
         default:
-            if tail.first == "--check-keys" {
+            if tail.first == "--check-replacement-close" {
+                guard tail.count == 2, !attachment.isEmpty, saveTargets.count == 1,
+                      let dir = ProcessInfo.processInfo.environment["NUIS_TEST_WINDOW_BARRIER"]
+                else { exit(2) }
+                mode = .pendingCloseProbe(.replacement(path: tail[1], barrier: URL(fileURLWithPath: dir)))
+            } else if tail.first == "--check-keys" {
                 // The script supplies AppKit characters and virtual key codes; only Nuis
                 // interprets them as application commands.
                 let keys: [ResponderInput] = tail.dropFirst().compactMap { arg in
                     if arg == "save" { return .save }
+                    if arg.hasPrefix("export:"), !attachment.isEmpty, arg.count > 7 {
+                        return .export(URL(fileURLWithPath: String(arg.dropFirst(7))))
+                    }
+                    if arg.hasPrefix("open:"), !attachment.isEmpty, arg.count > 5 {
+                        return .open(String(arg.dropFirst(5)))
+                    }
                     let pair = arg.split(separator: ":", maxSplits: 1)
                     guard pair.count == 2, pair[0].unicodeScalars.count == 1,
                           let code = UInt16(pair[1]) else { return nil }
@@ -259,9 +277,14 @@ enum NativeWindow {
         if case .script(let events) = mode, events.count > limit { exit(2) }
         if case .responderKeys(let keys) = mode {
             let saves = keys.filter { if case .save = $0 { return true }; return false }.count
-            guard saves == saveTargets.count, keys.count - saves < limit else { exit(2) }
+            let events = keys.filter {
+                switch $0 { case .key, .export: return true; default: return false }
+            }.count
+            guard saves == saveTargets.count, events < limit else { exit(2) }
+        } else if case .pendingCloseProbe(.replacement) = mode {
+            guard saveTargets.count == 1 else { exit(2) }
         } else if !saveTargets.isEmpty { exit(2) }
-        let session = NativeWindowSession(child, input.fileHandleForWriting, reader, limit, mode, requireInitialFrame,
+        let session = NativeWindowSession(child, input.fileHandleForWriting, reader, limit, mode, requireInitialFrame, !attachment.isEmpty,
                                           WindowSink(captures: captures, drainCapture: drainCapture,
                                                      saveTargets: saveTargets))
         do { try child.run() } catch { fputs("cannot start native session: \(error)\n", stderr); exit(1) }

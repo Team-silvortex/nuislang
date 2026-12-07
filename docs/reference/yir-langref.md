@@ -403,9 +403,38 @@ reads one unsigned octet as i64 from an optional immutable session attachment.
 Absence, negative offsets and offsets beyond the last byte return -1. The
 instruction neither opens a file nor exposes an address. The strict packaged
 launcher can bind one regular file with `--input-file PATH` (at most 1 MiB)
-before opening the session. The snapshot stays fixed through close; ordinary
-AOT entries have no attachment. This is not an owned Nuis `Bytes` return or
-a way to replace an attachment mid-session.
+before opening the session. The snapshot is immutable within a callback.
+An attached session using streamed events may receive a candidate for one
+callback; ordinary events and close read the last committed snapshot. This
+is not an owned Nuis `Bytes` return. Ordinary AOT entries have no attachment.
+
+On the native stdin wire, `replace N SCALARS\n` is followed immediately by
+exactly N raw octets (no terminator, canonical decimal N from 0 to 1048576).
+It consumes one event and uses the registered event argument types. No path
+crosses the wire. A zero-frame callback discards the candidate. A one-frame
+reply retains it after the host writes and flushes the acknowledgement; this
+does not assert that an OS compositor displayed it. More than one frame is an
+error, and truncated payloads interrupt the session without calling the event.
+Only the attachment is transactional; callback state follows the usual
+success/failure rules.
+
+In an attached native stdin session, `export\n` is a read-only query, not
+an event callback. It consumes one sequence slot in the same 64-command
+budget as events; it neither dispatches a draw nor accepts a replacement.
+A session can opt in by publishing a scalar record named `source_export_v1`
+in its root State. Its seven i64 fields are `prefix_lo`, `prefix_hi`,
+`prefix_len`, `offset`, `row_bytes`, `stride`, and `rows`. The prefix
+consists of the first 0..16 bytes of the two little-endian words. Positive
+row extents, nonoverlapping rows, the last source byte and the total output
+(at most 1 MiB) are checked before copying from the **committed** snapshot.
+A missing descriptor or all-zero record denotes no selection.
+
+The reply is `nuis-event-v1\texport\tSEQ\tN\n`, N opaque bytes, then
+`nuis-event-v1\texport-end\tSEQ\n`. No bytes are delivered until the
+matching receipt arrives. Zero length means no file. The host chooses the
+destination; the application supplies no path, and the window never
+overwrites an existing file. This protocol exports source rows, not
+arbitrary memory, generated files or presented RGBA frames.
 
 ## Rust-like verifier rules
 

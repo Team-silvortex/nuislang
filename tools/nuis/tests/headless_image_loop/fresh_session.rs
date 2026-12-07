@@ -7,12 +7,15 @@ use yir_core::ProviderPhysicalCompletion;
 pub(super) fn verify_after_failure(dir: &Path, out: &Path, baseline: &str) {
     let mut script = script();
     script.events = vec![vec![9, 0], vec![1, 32], vec![1, 32]];
+    let output = dir.join("reopened.ppm");
     let (status, stdout, log) = bounded(
         frontdoor()
             .arg("run-artifact")
             .arg(out)
             .arg("--native-session")
-            .args(&script.to_arguments().unwrap()[1..]),
+            .args(&script.to_arguments().unwrap()[1..])
+            .arg("--presented-frame-output")
+            .arg(&output),
         dir,
     );
     assert!(status.success(), "{stdout}\n{log}");
@@ -82,6 +85,11 @@ pub(super) fn verify_after_failure(dir: &Path, out: &Path, baseline: &str) {
     );
     assert_eq!(log.matches("nuis: native_session_state=close:").count(), 1);
     assert_eq!(log.matches("nuis: native_session_completed=1").count(), 1);
+    let mut expected = b"P6\n160 120\n255\n".to_vec();
+    for pixel in expected_frame(1).chunks_exact(4) {
+        expected.extend_from_slice(&pixel[..3]);
+    }
+    assert!(fs::read(output).unwrap() == expected, "wrong final frame");
 
     // The new Finish persisted both actual dispatches. Compare their physical
     // evidence to the callbacks, not to a presumed global device epoch.

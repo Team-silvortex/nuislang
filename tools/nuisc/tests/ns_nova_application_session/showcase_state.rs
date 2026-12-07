@@ -1,13 +1,17 @@
 use yir_core::Value;
 
-pub fn app(window: &Value) -> &Value {
-    let Value::Struct(window) = window else {
-        panic!("expected showcase window state");
+pub fn member<'a>(value: &'a Value, key: &str) -> &'a Value {
+    let Value::Struct(record) = value else {
+        panic!("expected showcase record for {key}");
     };
-    window
+    record
         .fields
         .iter()
-        .find(|(name, _)| name == "app")
+        .find(|(name, _)| name == key)
         .map(|(_, value)| value)
-        .expect("showcase window must carry its application state")
+        .unwrap_or_else(|| panic!("missing showcase field {key}"))
+}
+
+pub fn app(window: &Value) -> &Value {
+    member(window, "app")
 }

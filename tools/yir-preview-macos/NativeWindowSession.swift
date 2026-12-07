@@ -1,8 +1,21 @@
 import AppKit
 import Foundation
 
-enum CloseProbeStart { case emptyView, visibleFirstFrame }
-enum ResponderInput { case key(String, UInt16), save }
+enum CloseProbeStart {
+    case emptyView, visibleFirstFrame, replacement(path: String, barrier: URL)
+
+    var needsFirstFrame: Bool {
+        if case .emptyView = self { return false }
+        return true
+    }
+}
+enum ResponderInput { case key(String, UInt16), save, open(String), export(URL) }
+
+private struct PendingEvent {
+    let arguments: String
+    var attachment: Data? = nil
+    var exportTarget: URL? = nil
+}
 
 enum InputMode {
     case script([String]), interactive, pendingCloseProbe(CloseProbeStart), responderKeys([ResponderInput])
@@ -29,15 +42,18 @@ final class NativeWindowSession {
     private let worker = DispatchQueue(label: "nuis.native-window.replies")
     private var opened = false, closing = false
     private var outstanding: Int32?
-    private var pending: [String] = []
+    private var pending: [PendingEvent] = []
+    private var staged: Data?
     private var sent = 0
     private var sendingProbeKey = false
+    private var probeExportTarget: URL?
     private var nextResponderInput = 0
     private weak var firstPresented: NSImage?
+    private var firstPixels: Data?
     private var deadline: DispatchWorkItem?
 
     init(_ child: Process, _ input: FileHandle, _ reader: OpaquePointer, _ limit: Int, _ mode: InputMode,
-         _ requireInitialFrame: Bool, _ sink: WindowSink) {
+         _ requireInitialFrame: Bool, _ allowsReplacement: Bool, _ sink: WindowSink) {
         self.sink = sink
         self.child = child
         self.input = input
@@ -45,10 +61,23 @@ final class NativeWindowSession {
         self.limit = limit
         self.mode = mode
         self.requireInitialFrame = requireInitialFrame
-        if case .script(let events) = mode { pending = events }
-        if case .interactive = mode { pending = ["0,0"] }
-        if case .pendingCloseProbe(.visibleFirstFrame) = mode { pending = ["0,0"] }
-        if case .responderKeys = mode { pending = ["0,0"] }
+        if case .script(let events) = mode { pending = events.map { PendingEvent(arguments: $0) } }
+        if case .interactive = mode { pending = [PendingEvent(arguments: "0,0")] }
+        if case .pendingCloseProbe(let probe) = mode, probe.needsFirstFrame {
+            pending = [PendingEvent(arguments: "0,0")]
+        }
+        if case .responderKeys = mode { pending = [PendingEvent(arguments: "0,0")] }
+        if allowsReplacement, case .interactive = mode {
+            sink.window.onOpen = { [weak self] in
+                let panel = NSOpenPanel()
+                panel.prompt = "Stage for next redraw"
+                guard panel.runModal() == .OK, let path = panel.url?.path else { return }
+                if self?.stage(path) != true { NSSound.beep() }
+            }
+        }
+        if allowsReplacement {
+            sink.window.onExport = { [weak self] in self?.requestExport() }
+        }
         sink.view.onKey = { [weak self] code in self?.key(code) }
         sink.onClose = { [weak self] in self?.requestClose() }
         child.terminationHandler = { [weak self] _ in
@@ -62,12 +91,37 @@ final class NativeWindowSession {
 
     func start() { issue(Int32(NUIS_WINDOW_OPEN), nil) }
 
+    private func requestExport() {
+        guard opened, !closing, sent + pending.count < limit else { return }
+        let target: URL
+        if let probe = probeExportTarget { target = probe }
+        else if case .interactive = mode {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "selection.ppm"
+            panel.prompt = "Export selection"
+            panel.message = "Export the selected source region to a new file."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            target = url
+        } else { return }
+        guard !closing, sent + pending.count < limit else { return }
+        pending.append(PendingEvent(arguments: "", exportTarget: target))
+        pump()
+    }
+
+    private func stage(_ path: String) -> Bool {
+        guard opened, !closing, let bytes = NativeWindow.boundedFile(path, nuis_native_window_input_limit())
+        else { return false }
+        staged = bytes
+        return true
+    }
+
     private func key(_ code: UInt32) {
         if case .script = mode { return }
         if mode.drivesResponder && !sendingProbeKey { return }
         guard !closing, sent + pending.count < limit else { return }
         if mode.drivesResponder { print("responder-key=\(code)") }
-        pending.append("1,\(code)")
+        pending.append(PendingEvent(arguments: "1,\(code)", attachment: code == 32 ? staged : nil))
+        if code == 32 { staged = nil }
         pump()
     }
 
@@ -75,6 +129,7 @@ final class NativeWindowSession {
         guard !closing else { return }
         closing = true
         pending.removeAll()
+        staged = nil
         sink.window.orderOut(nil)
         pump()
     }
@@ -82,9 +137,15 @@ final class NativeWindowSession {
     private func pump() {
         guard opened, outstanding == nil else { return }
         if !closing && !pending.isEmpty {
-            let pair = pending.removeFirst()
+            let event = pending.removeFirst()
             sent += 1
-            issue(Int32(NUIS_WINDOW_EVENT), "event \(pair)\n")
+            if let url = event.exportTarget {
+                issue(Int32(NUIS_WINDOW_EXPORT), "export\n", exportTarget: url)
+                return
+            }
+            let verb = event.attachment.map { "replace \($0.count)" } ?? "event"
+            issue(Int32(NUIS_WINDOW_EVENT), "\(verb) \(event.arguments)\n", event.attachment,
+                  secondEvent: sent == 2)
         } else if closing || sent == limit {
             issue(Int32(NUIS_WINDOW_CLOSE), "close 0,0\n")
         } else if case .script = mode {
@@ -92,7 +153,8 @@ final class NativeWindowSession {
         }
     }
 
-    private func issue(_ phase: Int32, _ command: String?) {
+    private func issue(_ phase: Int32, _ command: String?, _ attachment: Data? = nil, secondEvent: Bool = false,
+                       exportTarget: URL? = nil) {
         precondition(outstanding == nil)
         outstanding = phase
         let timeout = DispatchWorkItem { [weak self] in
@@ -105,17 +167,48 @@ final class NativeWindowSession {
             do {
                 if let command = command {
                     try self.input.write(contentsOf: Data(command.utf8))
+                    if let bytes = attachment { try self.input.write(contentsOf: bytes) }
                     if phase == NUIS_WINDOW_CLOSE { try self.input.close() }
-                    if case .pendingCloseProbe = self.mode, command == "event 1,32\n" {
-                        // Deterministic interleaving: command written, reply not consumed.
-                        DispatchQueue.main.sync { self.probeCloseWhileOutstanding() }
+                    if case .pendingCloseProbe(let probe) = self.mode, secondEvent {
+                        if case .replacement(_, let barrier) = probe {
+                            // The test provider holds the decoded request, not a simulated frame.
+                            let received = barrier.appendingPathComponent("received").path
+                            let deadline = ProcessInfo.processInfo.systemUptime + 30
+                            while !FileManager.default.fileExists(atPath: received) {
+                                guard ProcessInfo.processInfo.systemUptime < deadline else {
+                                    throw CocoaError(.fileReadUnknown)
+                                }
+                                Thread.sleep(forTimeInterval: 0.01)
+                            }
+                            let closed = DispatchQueue.main.sync {
+                                self.probeSave() && self.probeCloseWhileOutstanding()
+                            }
+                            guard closed else { throw CocoaError(.userCancelled) }
+                            try Data().write(to: barrier.appendingPathComponent("closing"), options: .withoutOverwriting)
+                        } else {
+                            DispatchQueue.main.sync { _ = self.probeCloseWhileOutstanding() }
+                        }
                     }
                 }
-                let status = nuis_native_window_reader_ack(self.reader, phase,
-                    Unmanaged.passUnretained(self).toOpaque()) { context, seq, w, h, rgba, n in
-                    let host = Unmanaged<NativeWindowSession>.fromOpaque(context!).takeUnretainedValue()
-                    return DispatchQueue.main.sync {
-                        host.sink.acknowledge(seq, w, h, rgba, n, closing: host.closing) ? 0 : 1
+                let status: Int32
+                if let url = exportTarget {
+                    status = nuis_native_window_export(self.reader, url.path)
+                    if status == 0 || status == NUIS_EXPORT_EMPTY || status == NUIS_EXPORT_WRITE_FAILED {
+                        DispatchQueue.main.async {
+                            let result = status == 0 ? "written" : (status == NUIS_EXPORT_EMPTY ? "no-selection" : "write-failed")
+                            print("source-export=\(result) assignments=\(self.sink.assignments)")
+                            if status != 0, case .interactive = self.mode { NSSound.beep() }
+                            self.completed(phase, true)
+                        }
+                        return
+                    }
+                } else {
+                    status = nuis_native_window_reader_ack(self.reader, phase,
+                        Unmanaged.passUnretained(self).toOpaque()) { context, seq, w, h, rgba, n in
+                        let host = Unmanaged<NativeWindowSession>.fromOpaque(context!).takeUnretainedValue()
+                        return DispatchQueue.main.sync {
+                            host.sink.acknowledge(seq, w, h, rgba, n, closing: host.closing) ? 0 : 1
+                        }
                     }
                 }
                 if status == NUIS_WINDOW_ACK_EOF {
@@ -140,7 +233,7 @@ final class NativeWindowSession {
         outstanding = nil
         guard success else { finish(false); return }
         if phase == NUIS_WINDOW_CLOSE {
-            if case .pendingCloseProbe(.visibleFirstFrame) = mode {
+            if case .pendingCloseProbe(let probe) = mode, probe.needsFirstFrame {
                 guard retainedFirstImage() else { finish(false); return }
             }
             finish(!missingInitialFrame && child.terminationReason == .exit && child.terminationStatus == 0)
@@ -167,25 +260,32 @@ final class NativeWindowSession {
                 nextResponderInput += 1
                 switch action {
                 case .key(let text, let code): probeKey(text, code); return
+                case .export(let url):
+                    probeExportTarget = url
+                    let before = sent + pending.count
+                    let handled = commandKey("e", 14)
+                    probeExportTarget = nil
+                    if !handled || sent + pending.count != before + 1 { probeFailure() }
+                    return
+                case .open(let path):
+                    guard stage(path) else { probeFailure(); return }
                 case .save:
                     // Save is a window command: there is no session event/ack.
-                    let count = sink.saves
-                    guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
-                        modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: sink.window.windowNumber, context: nil, characters: "s",
-                        charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1),
-                        sink.window.performKeyEquivalent(with: event), sink.saves == count + 1
-                    else { probeFailure(); return }
+                    guard probeSave() else { probeFailure(); return }
                 }
             }
             sink.window.performClose(nil)
             guard closing else { probeFailure(); return }
-        } else if case .pendingCloseProbe = mode, !closing, sent == 1 {
-            if case .pendingCloseProbe(.visibleFirstFrame) = mode {
+        } else if case .pendingCloseProbe(let probe) = mode, !closing, sent == 1 {
+            if probe.needsFirstFrame {
                 guard sink.window.isVisible, sink.assignments == 1, let image = sink.view.image else {
                     probeFailure(); return
                 }
                 firstPresented = image
+            }
+            if case .replacement(let path, _) = probe {
+                guard let pixels = installedPixels(), stage(path) else { probeFailure(); return }
+                firstPixels = pixels
             }
             probeKey(" ", 49)
         }
@@ -197,13 +297,23 @@ final class NativeWindowSession {
             fputs("first image was removed or reassigned during close\n", stderr)
             return false
         }
+        if let expected = firstPixels {
+            guard installedPixels() == expected else { return false }
+            print("retained-first-pixels bytes=\(expected.count)")
+        }
         print("retained-first-image assignments=1")
         return true
     }
 
+    private func installedPixels() -> Data? {
+        guard let rep = sink.view.image?.representations.first as? NSBitmapImageRep,
+              let bytes = rep.bitmapData else { return nil }
+        return Data(bytes: bytes, count: rep.bytesPerRow * rep.pixelsHigh)
+    }
+
     private func endedWithoutAck(_ phase: Int32) {
         deadline?.cancel()
-        if case .pendingCloseProbe(.visibleFirstFrame) = mode, closing, phase == NUIS_WINDOW_EVENT {
+        if case .pendingCloseProbe(let probe) = mode, probe.needsFirstFrame, closing, phase == NUIS_WINDOW_EVENT {
             guard retainedFirstImage() else { finish(false); return }
         }
         let code = child.terminationReason == .exit ? child.terminationStatus : 1
@@ -240,15 +350,29 @@ final class NativeWindowSession {
         if child.isRunning { child.terminate() }
     }
 
-    private func probeCloseWhileOutstanding() {
+    private func probeSave() -> Bool {
+        let count = sink.saves
+        return commandKey("s", 1) && sink.saves == count + 1
+    }
+
+    private func commandKey(_ key: String, _ code: UInt16) -> Bool {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: sink.window.windowNumber, context: nil, characters: key,
+            charactersIgnoringModifiers: key, isARepeat: false, keyCode: code) else { return false }
+        return sink.window.performKeyEquivalent(with: event)
+    }
+
+    private func probeCloseWhileOutstanding() -> Bool {
         probeKey(" ", 49) // queued behind the draw; close must supersede this
         sink.window.performClose(nil)
         sink.window.performClose(nil)
         guard closing && pending.isEmpty && outstanding == Int32(NUIS_WINDOW_EVENT) else {
             // A window-system failure must not free the reader under its worker.
             probeFailure()
-            return
+            return false
         }
         print("close-requested outstanding=event")
+        return true
     }
 }

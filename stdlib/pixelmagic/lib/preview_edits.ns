@@ -1,0 +1,53 @@
+/// Pure preview settings and one effective edit of history; no input-device or render state.
+mod cpu PixelMagicPreview {
+  pub struct PreviewFilter { pub flip_x: bool, pub grayscale: bool, pub threshold: bool, pub cutoff: i64 }
+  pub struct FilterUndo { pub available: bool, pub previous: PreviewFilter }
+  pub struct PreviewEdits { pub current: PreviewFilter, pub undo: FilterUndo }
+  pub enum PreviewAction { ToggleFlip, ToggleGray, ToggleThreshold, RaiseCutoff, LowerCutoff, Undo, Unchanged }
+
+  pub fn default_filter() -> PreviewFilter {
+    return PreviewFilter { flip_x: false, grayscale: false, threshold: false, cutoff: 128 };
+  }
+
+  pub fn initial() -> PreviewEdits {
+    let filter: PreviewFilter = default_filter();
+    return PreviewEdits { current: filter, undo: FilterUndo { available: false, previous: filter } };
+  }
+
+  fn changed(old: PreviewFilter, flip: bool, gray: bool, threshold: bool, cutoff: i64) -> PreviewEdits {
+    let filter: PreviewFilter = PreviewFilter { flip_x: flip, grayscale: gray, threshold: threshold, cutoff: cutoff };
+    return PreviewEdits { current: filter, undo: FilterUndo { available: true, previous: old } };
+  }
+
+  /// Only an effective edit replaces history; undo consumes the slot rather than creating redo.
+  pub fn set_threshold(state: PreviewEdits, level: i64) -> PreviewEdits {
+    let old: PreviewFilter = state.current;
+    let lower: i64 = if level < 0 { 0 } else { level };
+    let cutoff: i64 = if lower > 255 { 255 } else { lower };
+    if old.threshold && old.cutoff == cutoff { return state; }
+    return changed(old, old.flip_x, old.grayscale, true, cutoff);
+  }
+
+  /// Apply a relative edit or consume the single undo slot.
+  pub fn apply(state: PreviewEdits, action: PreviewAction) -> PreviewEdits {
+    let old: PreviewFilter = state.current;
+    match action {
+      PreviewAction.ToggleFlip => { return changed(old, !old.flip_x, old.grayscale, old.threshold, old.cutoff); }
+      PreviewAction.ToggleGray => { return changed(old, old.flip_x, !old.grayscale, old.threshold, old.cutoff); }
+      PreviewAction.ToggleThreshold => { return changed(old, old.flip_x, old.grayscale, !old.threshold, old.cutoff); }
+      PreviewAction.RaiseCutoff => {
+        if !old.threshold || old.cutoff >= 255 { return state; }
+        return changed(old, old.flip_x, old.grayscale, old.threshold, old.cutoff + 1);
+      }
+      PreviewAction.LowerCutoff => {
+        if !old.threshold || old.cutoff <= 0 { return state; }
+        return changed(old, old.flip_x, old.grayscale, old.threshold, old.cutoff - 1);
+      }
+      PreviewAction.Undo => {
+        if !state.undo.available { return state; }
+        return PreviewEdits { current: state.undo.previous, undo: FilterUndo { available: false, previous: default_filter() } };
+      }
+      PreviewAction.Unchanged => { return state; }
+    }
+  }
+}

@@ -36,6 +36,49 @@ type Sink = unsafe extern "C" fn(*mut c_void, usize, usize, usize, *const u8, us
 
 type HostReader = WindowReader<BufReader<File>>;
 
+/// # Safety
+/// Use one live reader serially; path is a NUL-terminated UTF-8 string.
+#[no_mangle]
+unsafe extern "C" fn nuis_native_window_export(
+    reader: *mut HostReader,
+    path: *const std::ffi::c_char,
+) -> i32 {
+    if path.is_null() {
+        return 1;
+    }
+    let Ok(path) = unsafe { std::ffi::CStr::from_ptr(path) }.to_str() else {
+        return 1;
+    };
+    let Some(reader) = (unsafe { reader.as_mut() }).and_then(|r| r.0.as_mut()) else {
+        return 1;
+    };
+    match reader.read_export() {
+        Ok(bytes) if bytes.is_empty() => 3,
+        Ok(bytes) => {
+            match crate::frame_export::write_new_frame(std::path::Path::new(path), || Ok(bytes)) {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("native source export: {error}");
+                    4
+                }
+            }
+        }
+        Err(error) => {
+            eprintln!("native source export: {error}");
+            if error.kind() == io::ErrorKind::UnexpectedEof {
+                2
+            } else {
+                1
+            }
+        }
+    }
+}
+
+#[no_mangle]
+extern "C" fn nuis_native_window_input_limit() -> usize {
+    yir_core::session_input_bytes::MAX_BYTES
+}
+
 /// Borrow (do not take ownership of) an exclusively readable session descriptor.
 ///
 /// # Safety
