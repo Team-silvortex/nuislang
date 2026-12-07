@@ -12,12 +12,12 @@ if [[ $# == 2 && ( $1 == --ppm || $1 == --reload ) ]]; then
   tile_input=$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")
   registration=tile
   if [[ $1 == --reload ]]; then registration=reload; fi
-elif [[ $# == 3 && ( $1 == --bundle-pair || $1 == --rejection-pair || $1 == --disconnect-pair || $1 == --completion-pair || $1 == --tile-pair || $1 == --reload-pair || $1 == --reload-gray-pair || $1 == --reload-close-pair || $1 == --reload-reject-pair ) ]]; then
+elif [[ $# == 3 && ( $1 == --bundle-pair || $1 == --rejection-pair || $1 == --disconnect-pair || $1 == --completion-pair || $1 == --tile-pair || $1 == --reload-pair || $1 == --reload-size-pair || $1 == --reload-gray-pair || $1 == --reload-close-pair || $1 == --reload-reject-pair ) ]]; then
   stage0=$(cd "$2" && pwd -P)
   candidate=$(cd "$3" && pwd -P)
   [[ ! "$stage0" -ef "$candidate" ]] || { echo "expected two independently built bundles" >&2; exit 2; }
 elif [[ $# -gt 1 || ( $# -eq 1 && $1 != --interactive ) ]]; then
-  echo "usage: bash scripts/check-native-window-presentation.sh [--interactive | --ppm FILE | --reload FILE | {--bundle-pair|--tile-pair|--reload-pair|--reload-gray-pair|--reload-close-pair|--reload-reject-pair|--rejection-pair|--disconnect-pair|--completion-pair} STAGE0_OUT CANDIDATE_OUT]" >&2
+  echo "usage: bash scripts/check-native-window-presentation.sh [--interactive | --ppm FILE | --reload FILE | {--bundle-pair|--tile-pair|--reload-pair|--reload-size-pair|--reload-gray-pair|--reload-close-pair|--reload-reject-pair|--rejection-pair|--disconnect-pair|--completion-pair} STAGE0_OUT CANDIDATE_OUT]" >&2
   exit 2
 fi
 if [[ $(uname -s) != Darwin ]]; then
@@ -47,6 +47,10 @@ fi
 if [[ ${1:-} == --reload ]]; then
   "$scratch/NativeWindow" "$target/debug/nuis" "$stage0" 160,120 --registration reload \
     --input-file "$tile_input" --require-initial-frame --interactive
+  exit
+fi
+if [[ ${1:-} == --reload-size-pair ]]; then
+  python3 -B scripts/check-native-window-selection-size.py "$scratch" "$target/debug/nuis" "$stage0" "$candidate"
   exit
 fi
 if [[ ${1:-} == --reload-gray-pair || ${1:-} == --reload-pair ]]; then

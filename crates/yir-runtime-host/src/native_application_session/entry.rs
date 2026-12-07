@@ -110,12 +110,6 @@ unsafe fn run(
         binding.layout.fields().len(),
     )?;
     let output = script.presented_output.as_deref();
-    if let Some(path) = output {
-        if !draw {
-            return Err("--presented-frame-output requires a native draw registration".into());
-        }
-        crate::frame_export::require_new_frame_path(path)?;
-    }
     let documents = document_outputs::prepare(&script, draw)?;
     let bytes = script
         .file
@@ -153,18 +147,38 @@ unsafe fn run(
             report(opened);
             eprintln!("nuis: native_session_state=open:{}", session.state());
             for event in events {
-                if let Some((source, output)) = event.document {
-                    let bytes = input_file::snapshot(&source)?;
-                    yir_core::session_input_bytes::try_replacement::<String>(bytes, || {
-                        let trace = session.replacement_event(event.args)?;
+                match event {
+                    input::ScriptEvent::ExportSource(path) => {
+                        let bytes =
+                            yir_core::session_input_bytes::export_selected(session.state())?;
+                        deliveries.source(path, bytes)?;
+                        continue;
+                    }
+                    input::ScriptEvent::Replace {
+                        args,
+                        source,
+                        output,
+                    } => {
+                        let bytes = input_file::snapshot(&source)?;
+                        yir_core::session_input_bytes::try_replacement::<String>(bytes, || {
+                            let trace = session.replacement_event(args)?;
+                            report_pipe_events(&trace);
+                            deliveries.observe(output, trace)
+                        })?;
+                    }
+                    input::ScriptEvent::Capture { args, output } => {
+                        let Ok(trace) = session.event(args) else {
+                            break;
+                        };
                         report_pipe_events(&trace);
-                        deliveries.observe(output, trace)
-                    })?;
-                } else {
-                    let Ok(delivery) = session.event(event.args) else {
-                        break;
-                    };
-                    report(delivery);
+                        deliveries.observe(output, trace)?;
+                    }
+                    input::ScriptEvent::Call(args) => {
+                        let Ok(delivery) = session.event(args) else {
+                            break;
+                        };
+                        report(delivery);
+                    }
                 }
                 eprintln!("nuis: native_session_state=event:{}", session.state());
             }
@@ -178,6 +192,7 @@ unsafe fn run(
             Ok(())
         })
     })??;
+    let output_status = deliveries.status();
     deliveries.publish()?;
     // Only this session's delivery is eligible, after both close and provider Finish.
     if let Some(path) = output {
@@ -187,6 +202,7 @@ unsafe fn run(
             .ok_or("presented native frame has no RGBA8 payload")?;
         crate::frame_export::write_presented_rgba8_ppm(path, frame.width, frame.height, &rgba)?;
     }
+    output_status?;
     eprintln!("nuis: native_session_completed=1");
     Ok(())
 }

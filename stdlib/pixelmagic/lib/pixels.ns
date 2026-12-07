@@ -7,28 +7,134 @@ mod cpu PixelMagicPixels {
     return x == a && y == b && z == c;
   }
 
-  /// Exact P6 header "P6\n160 120\n255\n" and exactly 160*120 RGB triplets.
-  pub fn valid_saved_ppm() -> bool {
-    let last: i64 = session_input_byte(57614);
-    let extra: i64 = session_input_byte(57615);
-    if last < 0 || extra >= 0 { return false; }
-    let magic: bool = header3(0, 80, 54, 10);
-    let width: bool = header3(3, 49, 54, 48);
-    let height: bool = header3(6, 32, 49, 50);
-    let max0: bool = header3(9, 48, 10, 50);
-    let max1: bool = header3(12, 53, 53, 10);
-    return magic && width && height && max0 && max1;
+  pub struct PpmHeader { pub width: i64, pub height: i64, pub offset: i64 }
+
+  fn invalid_header() -> PpmHeader { return PpmHeader { width: 0, height: 0, offset: 0 }; }
+
+  fn is_digit(i: i64) -> bool {
+    let digit: i64 = session_input_byte(i);
+    return digit >= 48 && digit <= 57;
   }
 
-  /// Width identifies one of the two canonical 4:3 documents; zero rejects the snapshot.
+  fn three_digits_end(i: i64) -> i64 {
+    if !is_digit(i) { return i; }
+    if !is_digit(i + 1) { return i + 1; }
+    return if is_digit(i + 2) { i + 3 } else { i + 2 };
+  }
+
+  // Six digits cover every dimension that could fit in a 1 MiB RGB8 snapshot.
+  fn decimal_end(start: i64) -> i64 {
+    let mid: i64 = three_digits_end(start);
+    if mid != start + 3 { return mid; }
+    return three_digits_end(mid);
+  }
+
+  fn decimal_step(n: i64, i: i64, end: i64) -> i64 {
+    return if i < end { n * 10 + session_input_byte(i) - 48 } else { n };
+  }
+
+  fn decimal_three(n: i64, i: i64, end: i64) -> i64 {
+    let a: i64 = decimal_step(n, i, end);
+    let b: i64 = decimal_step(a, i + 1, end);
+    return decimal_step(b, i + 2, end);
+  }
+
+  fn positive_decimal(start: i64, end: i64) -> i64 {
+    if start == end || session_input_byte(start) == 48 { return 0; }
+    let n: i64 = decimal_three(0, start, end);
+    return decimal_three(n, start + 3, end);
+  }
+
+  /// Canonical RGB8 P6, with an exact payload and no trailing bytes.
+  pub fn saved_ppm_header() -> PpmHeader {
+    if !header3(0, 80, 54, 10) { return invalid_header(); }
+    let space: i64 = decimal_end(3);
+    if session_input_byte(space) != 32 { return invalid_header(); }
+    let newline: i64 = decimal_end(space + 1);
+    if session_input_byte(newline) != 10 { return invalid_header(); }
+    if !header3(newline + 1, 50, 53, 53) || session_input_byte(newline + 4) != 10 { return invalid_header(); }
+    let width: i64 = positive_decimal(3, space);
+    let height: i64 = positive_decimal(space + 1, newline);
+    let offset: i64 = newline + 5;
+    let end: i64 = offset + 3 * width * height;
+    if width == 0 || height == 0 || end > 1048576 { return invalid_header(); }
+    if session_input_byte(end - 1) < 0 || session_input_byte(end) >= 0 { return invalid_header(); }
+    return PpmHeader { width: width, height: height, offset: offset };
+  }
+
   pub fn saved_ppm_width() -> i64 {
-    if valid_saved_ppm() { return 160; }
-    if session_input_byte(14412) < 0 || session_input_byte(14413) >= 0 { return 0; }
-    let magic: bool = header3(0, 80, 54, 10);
-    let width: bool = header3(3, 56, 48, 32);
-    let height: bool = header3(6, 54, 48, 10);
-    let maxval: bool = header3(9, 50, 53, 53);
-    return if magic && width && height && maxval && session_input_byte(12) == 10 { 80 } else { 0 };
+    let header: PpmHeader = saved_ppm_header();
+    return header.width;
+  }
+
+  pub fn valid_saved_ppm() -> bool { return saved_ppm_width() > 0; }
+
+  // Every stored field crosses the Galaxy boundary in the native session state.
+  pub struct CropSize { pub width: i64, pub height: i64, pub prefix_lo: i64, pub prefix_hi: i64, pub prefix_len: i64 }
+
+  pub fn default_crop() -> CropSize {
+    return CropSize { width: 80, height: 60, prefix_lo: 3473999554033628752, prefix_hi: 43842351626, prefix_len: 13 };
+  }
+
+  fn empty_crop() -> CropSize {
+    return CropSize { width: 0, height: 0, prefix_lo: 0, prefix_hi: 0, prefix_len: 0 };
+  }
+
+  fn select_int(test: bool, yes: i64, no: i64) -> i64 {
+    return if test { yes } else { no };
+  }
+
+  fn digits(n: i64) -> i64 {
+    return 1 + select_int(n >= 10, 1, 0) + select_int(n >= 100, 1, 0)
+      + select_int(n >= 1000, 1, 0) + select_int(n >= 10000, 1, 0) + select_int(n >= 100000, 1, 0);
+  }
+
+  fn decimal_ascii(n: i64, place: i64) -> i64 {
+    let a: i64 = select_int(place == 5, 100000, 10000);
+    let b: i64 = select_int(place == 3, 1000, 100);
+    let c: i64 = select_int(place == 1, 10, 1);
+    let divisor: i64 = select_int(place >= 2, select_int(place >= 4, a, b), c);
+    return 48 + (n / divisor) % 10;
+  }
+
+  fn prefix_byte(i: i64, w: i64, h: i64, wd: i64, hd: i64) -> i64 {
+    let space: i64 = 3 + wd;
+    let newline: i64 = space + 1 + hd;
+    let in_width: bool = i >= 3 && i < space;
+    if in_width || (i > space && i < newline) {
+      return decimal_ascii(select_int(in_width, w, h), select_int(in_width, space, newline) - 1 - i);
+    }
+    let magic: i64 = select_int(i == 0, 80, select_int(i == 1, 54, 10));
+    let tail: i64 = i - newline;
+    let five: i64 = select_int(tail == 2 || tail == 3, 53, 0);
+    let suffix: i64 = select_int(tail == 0 || tail == 4, 10, select_int(tail == 1, 50, five));
+    return select_int(i < 3, magic, select_int(i == space, 32, suffix));
+  }
+
+  fn four_bytes(i: i64, w: i64, h: i64, wd: i64, hd: i64) -> i64 {
+    return prefix_byte(i, w, h, wd, hd) + 256 * prefix_byte(i + 1, w, h, wd, hd)
+      + 65536 * prefix_byte(i + 2, w, h, wd, hd) + 16777216 * prefix_byte(i + 3, w, h, wd, hd);
+  }
+
+  /// Build the immutable P6 prefix once per valid size change, not per texel or pan.
+  pub fn crop_size(w: i64, h: i64) -> CropSize {
+    if w < 1 || h < 1 || w > 349525 || h > 349525 { return empty_crop(); }
+    let wd: i64 = digits(w);
+    let hd: i64 = digits(h);
+    let length: i64 = 9 + wd + hd;
+    if length > 16 || length + 3 * w * h > 1048576 { return empty_crop(); }
+    return CropSize { width: w, height: h,
+      prefix_lo: four_bytes(0, w, h, wd, hd) + 4294967296 * four_bytes(4, w, h, wd, hd),
+      prefix_hi: four_bytes(8, w, h, wd, hd) + 4294967296 * four_bytes(12, w, h, wd, hd), prefix_len: length };
+  }
+
+  pub fn fits_crop(header: PpmHeader, size: CropSize) -> bool {
+    return size.width > 0 && size.height > 0 && header.width >= size.width && header.height >= size.height
+      && (header.width != size.width || header.height != size.height);
+  }
+
+  pub fn has_selection(header: PpmHeader) -> bool {
+    return fits_crop(header, default_crop());
   }
 
   pub struct SourceRowExport {
@@ -37,20 +143,28 @@ mod cpu PixelMagicPixels {
   }
 
   pub fn saved_ppm_crop(zoom: i64, x: i64, y: i64) -> SourceRowExport {
-    if zoom != 2 || x < 0 || x > 80 || y < 0 || y > 60 || !valid_saved_ppm() {
-      return SourceRowExport { prefix_lo: 0, prefix_hi: 0, prefix_len: 0, offset: 0, row_bytes: 0, stride: 0, rows: 0 };
-    }
-    // "P6\n80 60\n255\n", packed least significant byte first.
-    return SourceRowExport { prefix_lo: 3473999554033628752, prefix_hi: 43842351626, prefix_len: 13,
-      offset: 15 + 3 * (160 * y + x), row_bytes: 240, stride: 480, rows: 60 };
+    return saved_ppm_sized_crop(zoom, x, y, default_crop());
   }
 
-  fn sample_saved_ppm(i: i64, width: i64, span: i64, base: i64, flip_x: bool) -> i64 {
-    // The 32x24 texture and both source rectangles have the same aspect ratio.
+  pub fn saved_ppm_sized_crop(zoom: i64, x: i64, y: i64, size: CropSize) -> SourceRowExport {
+    let header: PpmHeader = saved_ppm_header();
+    return sized_crop_rows(header, zoom, x, y, size);
+  }
+
+  pub fn sized_crop_rows(header: PpmHeader, zoom: i64, x: i64, y: i64, size: CropSize) -> SourceRowExport {
+    let selectable: bool = fits_crop(header, size);
+    if zoom != 2 || !selectable || x < 0 || x > header.width - size.width || y < 0 || y > header.height - size.height {
+      return SourceRowExport { prefix_lo: 0, prefix_hi: 0, prefix_len: 0, offset: 0, row_bytes: 0, stride: 0, rows: 0 };
+    }
+    return SourceRowExport { prefix_lo: size.prefix_lo, prefix_hi: size.prefix_hi, prefix_len: size.prefix_len,
+      offset: header.offset + 3 * (header.width * y + x), row_bytes: size.width * 3, stride: 3 * header.width, rows: size.height };
+  }
+
+  fn sample_saved_ppm(i: i64, width: i64, span: i64, rows: i64, base: i64, flip_x: bool) -> i64 {
     let col: i64 = i % 32;
     let source_col: i64 = if flip_x { 31 - col } else { col };
     let sx: i64 = source_col * span / 32;
-    let sy: i64 = (i / 32) * span / 32;
+    let sy: i64 = (i / 32) * rows / 24;
     let offset: i64 = base + 3 * (sx + width * sy);
     return 4278190080 + session_input_byte(offset) + 256 * session_input_byte(offset + 1)
       + 65536 * session_input_byte(offset + 2);
@@ -62,10 +176,11 @@ mod cpu PixelMagicPixels {
     return fill_saved_ppm_viewport(pixels, 1);
   }
 
-  /// Sample a full document (1x) or the centered selection of a 160x120 document (2x).
+  /// Sample the full document (1x) or its centered 80x60 selection (2x).
   pub fn fill_saved_ppm_viewport(pixels: ref Buffer, zoom: i64) -> bool {
-    let x: i64 = if zoom == 2 { 40 } else { 0 };
-    let y: i64 = if zoom == 2 { 30 } else { 0 };
+    let header: PpmHeader = saved_ppm_header();
+    let x: i64 = if zoom == 2 { (header.width - 80) / 2 } else { 0 };
+    let y: i64 = if zoom == 2 { (header.height - 60) / 2 } else { 0 };
     return fill_saved_ppm_region(pixels, zoom, x, y);
   }
 
@@ -76,21 +191,26 @@ mod cpu PixelMagicPixels {
 
   /// Mirror sampled columns, not the source rectangle or its export descriptor.
   pub fn fill_saved_ppm_preview(pixels: ref Buffer, zoom: i64, x: i64, y: i64, flip_x: bool) -> bool {
-    if zoom != 1 && zoom != 2 { return false; }
-    if pixels.len != 768 { return false; }
-    let width: i64 = saved_ppm_width();
-    let span: i64 = width / zoom;
-    if span < 80 { return false; }
-    if x < 0 || y < 0 || x > width - span || y > (width - span) * 3 / 4 { return false; }
-    let header: i64 = if width == 80 { 13 } else { 15 };
-    let base: i64 = header + 3 * (x + width * y);
-    return fill_saved_texels(pixels, width, span, base, flip_x);
+    return fill_sized_preview(pixels, zoom, x, y, default_crop(), flip_x);
   }
 
-  fn fill_saved_texels(pixels: ref Buffer, width: i64, span: i64, base: i64, flip_x: bool) -> bool {
+  pub fn fill_sized_preview(pixels: ref Buffer, zoom: i64, x: i64, y: i64, size: CropSize, flip_x: bool) -> bool {
+    if zoom != 1 && zoom != 2 { return false; }
+    if pixels.len != 768 { return false; }
+    let header: PpmHeader = saved_ppm_header();
+    let selectable: bool = fits_crop(header, size);
+    if header.width == 0 || (zoom == 2 && !selectable) { return false; }
+    let span: i64 = if zoom == 2 { size.width } else { header.width };
+    let rows: i64 = if zoom == 2 { size.height } else { header.height };
+    if x < 0 || y < 0 || x > header.width - span || y > header.height - rows { return false; }
+    let base: i64 = header.offset + 3 * (x + header.width * y);
+    return fill_saved_texels(pixels, header.width, span, rows, base, flip_x);
+  }
+
+  fn fill_saved_texels(pixels: ref Buffer, width: i64, span: i64, rows: i64, base: i64, flip_x: bool) -> bool {
     let i: i64 = 0;
     while i < 768 {
-      pixels[i] = sample_saved_ppm(i, width, span, base, flip_x);
+      pixels[i] = sample_saved_ppm(i, width, span, rows, base, flip_x);
       let i: i64 = i + 1;
     }
     return true;

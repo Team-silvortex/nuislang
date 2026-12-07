@@ -240,6 +240,7 @@ for lane in stage0 candidate; do
       for fault in "${reply_faults[@]}"; do
         bash scripts/check-native-window-reload-close.sh "$scratch" "$lane" "$bundle" "$close_probe" "$fault"
       done
+      python3 -B scripts/check-native-window-apply-close.py "$scratch" "$lane" "$bundle" "$close_probe"
     fi
     continue
   fi

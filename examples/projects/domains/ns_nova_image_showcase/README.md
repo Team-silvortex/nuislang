@@ -69,10 +69,11 @@ bash scripts/check-native-window-presentation.sh --reload saved.ppm
 ```
 
 The strict `reload` registration takes a read-only snapshot of the file at
-launch, not packed pixel arguments. Nuis accepts two canonical P6 files:
-`P6\n160 120\n255\n` followed by 57,600 RGB bytes (a displayed frame), or
-`P6\n80 60\n255\n` followed by 14,400 RGB bytes (a source selection).
-A short file, trailing data or wrong header yields no frame. The program
+launch, not packed pixel arguments. PixelMagic reads `P6\nW H\n255\n`:
+positive ASCII decimals without leading zeroes, a single space between them,
+and exactly `3 * W * H` RGB bytes. The whole snapshot must fit in 1 MiB.
+Comments, alternative whitespace, other sample depths, truncated payloads
+and trailing bytes are not accepted. Neither source axis is inferred from the other. The program
 samples the document into its 32x24 texture and **inverts the sampled RGB**
 on the GPU. It is not a lossless full-resolution editor. An edit
 to the file on disk does not replace the open session's snapshot.
@@ -80,18 +81,41 @@ to the file on disk does not replace the open session's snapshot.
 In that same window, **Command-O** stages a bounded file without changing the
 display. **Space** asks Nuis to validate and render the staged bytes. If the
 PPM is invalid, nothing is drawn and the next ordinary redraw still uses the
-old input. A successful redraw commits the new snapshot. If you open an 80x60
-document while zoomed into a 160x120 document, the old selection is still
-exportable until that redraw succeeds. The compact document then starts in
-full view, with no selection. Opening a 160x120 file from that view does not
+old input. A successful redraw commits the new snapshot. If the current
+selection still fits as a crop, its width, height and filter are preserved;
+only an origin coordinate past the new right or bottom limit moves back
+to that limit. Staging the file alone changes neither the exported source
+rows nor the installed image. If the selection no longer fits as a crop
+(for example, a default 80x60 selection on an 80x60 replacement), the new
+document instead starts in full view, with no selection. Opening a larger file from that view does not
 restore the old crop: press Z to start a new centered selection.
+To work on the crop as a document **without a file**, press **Command-Return**
+on a selection, then **Space**. Command-Return snapshots the selected source
+rows, not the visible preview. Moving the selection before Space does not
+change those bytes. The last staging action wins; with no selection,
+Command-Return clears the pending input, so Space redraws the current source.
+On success the captured region becomes the whole document. When the selection
+has the same dimensions as that document, it clears; press **C** to select
+again in the new document's coordinates. **Command-E**, **Command-O**, then
+**Space** is still available when you also want to keep a P6 on disk.
 **Command-S** always exports the installed image, even when a different file is staged.
 
-On a 160x120 document, **Z** toggles between the full source and an 80x60 crop (2x). Each time you
-enter 2x, the crop starts in the center. **W/A/S/D** move it up, left,
-down or right by 16 source pixels, stopping at the document edges. These
-keys have no effect at 1x. Press **Space** to redraw. If you save after
-moving but before redrawing, Command-S still exports the previously
+If an 80x60 rectangle fits and is smaller than the source on at least one
+axis, **Z** starts a centered 80x60 selection (2x). From full view, **C**
+instead selects the centered half of each source axis, rounding down and
+keeping a one-pixel axis at one. On a 63x141 source, for example, Z does
+nothing but C selects 31x70 at (16,35). A 1x1 document has no smaller
+selection. C leaves an existing selection alone; Z returns it to full view.
+Neither action draws. **W/A/S/D** move the selection up, left,
+down or right by 16 source pixels, stopping at the document edges.
+**J/L** decrease/increase the width; **I/K** decrease/increase the height.
+Sizing also steps by 16 source pixels, but never shifts the upper-left
+corner or clamps the size: an out-of-bounds or empty rectangle is refused.
+For one source pixel at a time, use **1/2** for left/right, **3/4** for
+up/down, **5/6** for narrower/wider, and **7/8** for shorter/taller.
+These keys edit directly; they do not toggle a mode or change the letter keys.
+Pan and size keys have no effect at 1x. Press **Space** to redraw. If you save after
+editing but before redrawing, Command-S still exports the previously
 displayed pixels. A redraw samples the open document again; it does not
 stretch the old frame or modify the input file.
 Both views use the same 32x24 texture and 160x120 output.
@@ -151,12 +175,150 @@ are absolute selections, not toggles. Neither draws, changes the filter's
 undo slot, nor changes the last presented frame. Follow with
 `--event-command render` when you want to draw. A compact document ignores
 2x; a missing or malformed document or a zoom other than 1 or 2 is a no-op.
+
+At 2x, `pan_x=N` moves the selection right by N source pixels and `pan_y=N`
+moves it down; negative values move left or up. For example,
+`--event-command zoom=2 --event-command pan_x=13 --event-command pan_y=-7 --event-command render`
+draws the selection at (53,23) on a 160x120 source. Its origin stops at
+`x=0..W-80` and `y=0..H-60`, even for extreme signed offsets. Full view and compact
+documents ignore pan. As in the window, moving changes the source selection
+immediately but not the displayed image or the filter undo slot.
+
+Use `--export-source NEW.ppm` to copy the selection's **original RGB**
+at that point in the script, without rendering. For example:
+
+```sh
+nuis run-artifact out --native-session batch --open-args 2,56,30 --input-file source.ppm \
+  --export-source before.ppm --event-command threshold=129 --event-command render \
+  --event-command pan_x=-3 --event-command pan_y=-7 --export-source after.ppm \
+  --close-args 0,0 --presented-frame-output displayed.ppm
+```
+
+`before.ppm` and `after.ppm` contain unfiltered 80x60 crops at (56,30)
+and (53,23). Only `render` draws: `displayed.ppm` is the 160x120 threshold
+preview from **before** the pan. The two source queries use script slots,
+not callbacks. Each output needs a distinct new path. If there is no
+selection (for example at 1x), that query creates no file; accepted
+outputs are still written after a successful close and provider Finish,
+and the command reports the refusal. A completed GPU draw alone is not
+enough: if the final provider receipt is lost, the session reports a
+transport interruption and neither file is published. Reopen the same
+bundle with the same output paths to run the batch again; it does not
+retry automatically.
+
+For just the original pixels, omit both `render` and `--presented-frame-output`:
+
+```sh
+nuis run-artifact out --native-session batch --open-args 2,56,30 --input-file source.ppm \
+  --event-command pan_x=11 --event-command pan_y=-13 --export-source selection.ppm --close-args 0,0
+```
+
+This writes the 80x60 source crop at (67,17). Reusing a bundle that drew
+earlier does not deliver its old frame. The strict `batch` registration
+still connects to its live provider, but closes with `Finish(0)` rather
+than submitting a draw.
+
+If no draw provider is available, build the separate `crop` registration:
+
+```sh
+nuis build --packaging-mode native-session-aot-bundle:crop examples/projects/domains/ns_nova_image_showcase crop-out
+nuis run-artifact crop-out --native-session crop --open-args 56,30,80,60 --input-file source.ppm \
+  --event-args 11,-13 --export-source raw-selection.ppm --close-args 0,0
+```
+
+Open takes `x,y,width,height` in source pixels, not the batch registration's
+`zoom,x,y`. The rectangle must fit and be smaller than the source on at
+least one axis; an invalid opening rectangle has nothing to export. The
+`dx,dy` event clamps each axis without changing the dimensions. This
+example exports the same 80x60 crop at (67,17), with no provider
+connection, replay, or preview. It is not a
+fallback for `batch`: choose the registration when building the artifact.
+
+To preview that exact crop, pass its P6 directly to the draw-capable
+`batch` bundle built above. The compact document is already cropped, so
+open it at 1x rather than applying the original viewport a second time:
+
+```sh
+nuis run-artifact out --native-session batch --open-args 1,0,0 --input-file raw-selection.ppm \
+  --event-command render --close-args 0,0 --presented-frame-output selection-preview.ppm
+```
+
+Only this second process needs a live provider. Its single draw samples
+the crop into a 32x24 RGBA upload and produces the 160x120 inverted-color
+preview. Use a new path for the preview; the source P6 remains unfiltered.
+For example, a 197x93 original can export its bottom-right 80x60 at
+(117,33). The row stride is 591 bytes in the original and 240 in the
+exported P6; neither changes the 3,072-byte shader upload.
+
+For a 63x141 original, use `--open-args 5,7,37,109` and
+`--event-args 999,999` to export its bottom-right 37x109 pixels at
+(26,32). No 80x60 intermediate selection is required. Pass that file
+unchanged to the same 1x batch command.
+
+To preview the **whole original** without running `crop`, pass its path to
+the same 1x batch session:
+
+```sh
+nuis run-artifact out --native-session batch --open-args 1,0,0 --input-file original.ppm \
+  --event-command render --close-args 0,0 --presented-frame-output full-preview.ppm
+```
+
+For a 197x93 original, the last of the 32x24 texels samples (190,89).
+Both axes use the full source extent; the 160x120 output is still a preview,
+not a full-resolution export.
+
+In a 1x batch, each `--event-file` is read with its own dimensions. For
+example, replacing that landscape document with a 93x197 portrait changes
+the RGB row stride from 591 to 279 bytes even when the two files contain
+the exact same raster bytes. To edit that portrait in the same session:
+
+```sh
+nuis run-artifact out --native-session batch --open-args 1,0,0 \
+  --event-file original.ppm --event-frame-output landscape-preview.ppm --event-command render \
+  --event-file portrait.ppm --event-frame-output portrait-preview.ppm --event-command render \
+  --event-command zoom=2 --event-command pan_x=999 --event-command pan_y=999 \
+  --export-source edge-source.ppm --event-frame-output edge-preview.ppm --event-command render \
+  --close-args 0,0
+```
+
+On the 93x197 portrait, 2x starts at (6,68) and the pan stops at (13,137).
+`--export-source` captures those 80x60 **unfiltered** source pixels before
+the redraw; the file is published after a successful Finish. The last
+`render` presents the filtered preview without reopening the file.
+
+In the batch registration, `crop_width=N` and `crop_height=N` resize a
+2x selection in source pixels without moving its upper-left corner or
+submitting a draw. For example, on that same portrait, start at (6,68),
+set width to 37 and height to 109, then pan to the bottom right: the
+selection stops at (56,88). At that origin, width 38 or height 0 leaves
+the previous rectangle untouched. An export writes the selected rows
+at their original resolution; `render` samples them into 32x24 as before.
+This command edits an existing selection: switching from 1x to 2x still
+requires the default 80x60 rectangle to fit. The dedicated provider-free
+`crop` registration instead takes its dimensions at open.
+
+For two crops on one provider connection, attach each exported file and
+its own destination to its render event. With `raw-selection.ppm` from
+above, this adds a crop at (13,41) and writes the previews in order:
+
+```sh
+nuis run-artifact crop-out --native-session crop --open-args 56,30,80,60 --input-file source.ppm \
+  --event-args -43,11 --export-source second-selection.ppm --close-args 0,0
+nuis run-artifact out --native-session batch --open-args 1,0,0 \
+  --event-file raw-selection.ppm --event-frame-output first-preview.ppm --event-command render \
+  --event-file second-selection.ppm --event-frame-output second-preview.ppm --event-command render \
+  --close-args 0,0
+```
+
 Named commands bind to the built registration. If using raw `--event-args`
-after rebuilding this example, the six scalars are `do_threshold,arg_threshold,do_undo,do_render,do_zoom,arg_zoom`.
-The exporter writes the last **presented** RGBA8 frame as P6 (without alpha)
+after rebuilding this example, the fourteen scalars are
+`do_threshold,arg_threshold,do_undo,do_render,do_zoom,arg_zoom,do_pan_x,arg_pan_x,do_pan_y,arg_pan_y,do_crop_width,arg_crop_width,do_crop_height,arg_crop_height`.
+Both size flags may be set in one raw event to validate and apply a pair
+atomically. Do not combine a size edit with another command.
+`--presented-frame-output` writes the last **presented** RGBA8 frame as P6 (without alpha)
 after a successful close and provider Finish. It never overwrites a file,
 opens a window, reads an earlier result stream, or runs a second draw.
-A session that presents nothing or fails does not produce a P6.
+A session that presents nothing has no preview P6 to save.
 
 To process successive documents with the same edit settings and provider
 connection, bind each input and new output path to its own render event:
@@ -190,7 +352,7 @@ combine these per-event paths with `--presented-frame-output`.
 Use standalone events for edits: attaching document paths to `zoom` produces
 no frame, so neither the proposed document nor the edit is committed.
 
-At 2x, **Command-E** exports the selected 80x60 region from the open
+At 2x, **Command-E** exports the selected region at its current size from the open
 document as a new P6 file. It uses the current Nuis viewport immediately,
 even before Space, and copies the original RGB triplets without sampling
 or shader inversion. A file staged with Command-O is not the document
@@ -200,8 +362,8 @@ destination is never overwritten. Command-S still saves the displayed frame.
 
 To open that selection as a document, run the same `--reload` command with
 the Command-E file instead of `saved.ppm`. Its first draw shows the same
-pixels as the original selected view, on the same 160x120 output. The 80x60
-document is full-view only: Z does not select a further 40x30 crop.
+pixels as the original selected view, on the same 160x120 output. On an
+80x60 document, use C (not Z) to select a further 40x30 crop.
 
 ## Data Path
 

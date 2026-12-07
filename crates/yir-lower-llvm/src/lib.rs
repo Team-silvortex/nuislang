@@ -436,7 +436,8 @@ fn emit_module_with_checks(
             require_scalar_values,
             value_helpers.contains(function_name),
             &mut global_counter,
-        )?;
+        )
+        .map_err(|error| format!("CPU helper `{function_name}`: {error}"))?;
         globals.extend(emitted.globals);
         let args_sig = helper_signature.call_arguments(
             params

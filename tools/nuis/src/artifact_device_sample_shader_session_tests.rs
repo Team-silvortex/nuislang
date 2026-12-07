@@ -47,15 +47,9 @@ fn state_field(state: &Value, name: &str) -> i64 {
 fn executes_ns_nova_persistent_image_session_through_live_provider() {
     let output = Artifacts(temp_output_dir());
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    crate::handle_build(
-        workspace.join("examples/projects/domains/ns_nova_image_showcase"),
-        output.0.clone(),
-        false,
-        None,
-        None,
-        None,
-    )
-    .expect("compile the Nuis image project");
+    let showcase = workspace.join("examples/projects/domains/ns_nova_image_showcase");
+    crate::handle_build(showcase.clone(), output.0.clone(), false, None, None, None)
+        .expect("compile the Nuis image project");
     let prepared =
         crate::artifact_runtime_provider_results::prepare_runtime_provider_results(&output.0)
             .unwrap()
@@ -67,12 +61,11 @@ fn executes_ns_nova_persistent_image_session_through_live_provider() {
     let source = fs::read_to_string(&prepared.source_yir_path).unwrap();
     let module = yir_syntax::parse_module(&source).unwrap();
     assert_eq!(
-        module
-            .application_sessions
-            .iter()
-            .map(|session| session.id.as_str())
-            .collect::<BTreeSet<_>>(),
-        BTreeSet::from(["image", "window", "parent"]),
+        module.application_sessions,
+        nuisc::project::load_project(&showcase)
+            .unwrap()
+            .manifest
+            .application_sessions,
     );
     let record = source
         .lines()

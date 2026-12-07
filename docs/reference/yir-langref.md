@@ -436,6 +436,24 @@ destination; the application supplies no path, and the window never
 overwrites an existing file. This protocol exports source rows, not
 arbitrary memory, generated files or presented RGBA frames.
 
+`stage-selection\n` projects the same checked descriptor, but keeps the
+result in one session-owned slot without invoking a callback or transferring
+any bytes to the window. The reply is an ordinary zero-frame event ack. No
+selection clears the slot; later edits and queries do not mutate its bytes.
+`apply-staged SCALARS\n` consumes the slot **once**, using the same replacement
+transaction as `replace`. Without a snapshot it is an ordinary typed event.
+A replacement producing no frame drops the proposed input and state; it
+does not queue a retry. Explicit `replace` supersedes the slot, and close
+discards it. Both commands require an attached input and count against the
+same event budget. The runtime does not interpret pixel formats or key codes.
+
+In a scripted native session, `--export-source NEW` evaluates the same
+descriptor at its position among the events. It consumes one script slot
+but does not call the event callback. Bytes are retained independently of
+later state changes and written to the requested new path only after
+successful close and provider Finish. No selection is a refused output,
+not an empty file; it does not discard other accepted outputs.
+
 ## Rust-like verifier rules
 
 The current verifier treats this surface as an early Rust-like ownership model:

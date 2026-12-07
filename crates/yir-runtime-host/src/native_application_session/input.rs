@@ -24,9 +24,18 @@ pub(super) enum EventInput {
     },
 }
 
-pub(super) struct ScriptEvent {
-    pub args: Vec<Value>,
-    pub document: Option<(PathBuf, PathBuf)>,
+pub(super) enum ScriptEvent {
+    Call(Vec<Value>),
+    Capture {
+        args: Vec<Value>,
+        output: PathBuf,
+    },
+    Replace {
+        args: Vec<Value>,
+        source: PathBuf,
+        output: PathBuf,
+    },
+    ExportSource(PathBuf),
 }
 
 pub(super) fn parse(
@@ -75,17 +84,28 @@ pub(super) fn parse(
                 destination = Some((*value).into());
             }
             "--event-args" if events.len() < MAX_EVENTS => {
-                let document = match (source.take(), destination.take()) {
-                    (None, None) => None,
-                    (Some(src), Some(dst)) if outputs.insert(dst.clone()) => Some((src, dst)),
-                    _ => {
-                        return Err("each document event needs one input and a unique output".into())
+                let args = values(value, &kinds[1][state_slots..])?;
+                events.push(match (source.take(), destination.take()) {
+                    (None, None) => ScriptEvent::Call(args),
+                    (None, Some(output)) if outputs.insert(output.clone()) => {
+                        ScriptEvent::Capture { args, output }
                     }
-                };
-                events.push(ScriptEvent {
-                    args: values(value, &kinds[1][state_slots..])?,
-                    document,
+                    (Some(source), Some(output)) if outputs.insert(output.clone()) => {
+                        ScriptEvent::Replace {
+                            args,
+                            source,
+                            output,
+                        }
+                    }
+                    _ => return Err("document events require a unique output path".into()),
                 });
+            }
+            "--export-source" if events.len() < MAX_EVENTS && !value.is_empty() => {
+                let path = PathBuf::from(value);
+                if !outputs.insert(path.clone()) {
+                    return Err("source export needs a unique output path".into());
+                }
+                events.push(ScriptEvent::ExportSource(path));
             }
             "--close-args" if close.is_none() => {
                 close = Some(values(value, &kinds[2][state_slots..])?)
@@ -104,7 +124,17 @@ pub(super) fn parse(
     if source.is_some() || destination.is_some() {
         return Err("document paths require an event".into());
     }
-    if !outputs.is_empty() && presented_output.is_some() {
+    if presented_output
+        .as_ref()
+        .is_some_and(|p| outputs.contains(p))
+    {
+        return Err("script outputs need distinct paths".into());
+    }
+    if events
+        .iter()
+        .any(|e| matches!(e, ScriptEvent::Replace { .. } | ScriptEvent::Capture { .. }))
+        && presented_output.is_some()
+    {
         return Err("document outputs cannot be combined with --presented-frame-output".into());
     }
     if stdin && presented_output.is_some() {
@@ -249,12 +279,13 @@ mod tests {
             panic!("script expected")
         };
         assert_eq!(events.len(), 2);
-        assert_eq!(events[0].document, Some(("a".into(), "one".into())));
-        assert!(events[1].document.is_none());
+        assert!(
+            matches!(&events[0], ScriptEvent::Replace { source, output, .. } if source == std::path::Path::new("a") && output == std::path::Path::new("one"))
+        );
+        assert!(matches!(events[1], ScriptEvent::Call(_)));
         for tail in [
             &first[..2],
             &first[..4],
-            &first[2..],
             &["--event-file", "a", "--event-args", ""],
             &["--event-file", "a", "--event-input", "stdin"],
             &[
@@ -270,11 +301,99 @@ mod tests {
         }
         for extra in [
             &first[..],
+            &first[2..],
             &["--presented-frame-output", "last"],
             &["--event-input", "stdin"],
         ] {
             assert!(parse_tail(&[&first[..], extra].concat()).is_err());
         }
+        let EventInput::Script { events, .. } = parse_tail(&first[2..]).unwrap().input else {
+            panic!("script expected")
+        };
+        assert!(
+            matches!(events.as_slice(), [ScriptEvent::Capture { output, .. }] if output == std::path::Path::new("one"))
+        );
+        assert!(
+            parse_tail(&[&first[2..], &["--presented-frame-output", "last"]].concat()).is_err()
+        );
+    }
+
+    #[test]
+    fn source_queries_are_ordered_counted_and_cannot_consume_replacement_paths() {
+        let kinds = [vec![], vec![], vec![]];
+        let prefix = [
+            "--application-session",
+            "batch",
+            "--open-args",
+            "",
+            "--close-args",
+            "",
+        ];
+        let parse_tail = |t: &[&str]| parse(&[&prefix[..], t].concat(), "batch", &kinds, 0);
+        let EventInput::Script { events, .. } = parse_tail(&[
+            "--event-args",
+            "",
+            "--export-source",
+            "raw",
+            "--event-args",
+            "",
+            "--presented-frame-output",
+            "displayed",
+        ])
+        .unwrap()
+        .input
+        else {
+            panic!("expected script")
+        };
+        assert!(
+            matches!(events.as_slice(),[ScriptEvent::Call(_),ScriptEvent::ExportSource(p),ScriptEvent::Call(_)] if p == std::path::Path::new("raw"))
+        );
+        for bad in [
+            &["--export-source", ""][..],
+            &["--export-source", "raw", "--export-source", "raw"],
+            &["--export-source", "raw", "--presented-frame-output", "raw"],
+            &[
+                "--export-source",
+                "raw",
+                "--event-file",
+                "in",
+                "--event-frame-output",
+                "raw",
+                "--event-args",
+                "",
+            ],
+            &[
+                "--event-file",
+                "in",
+                "--export-source",
+                "raw",
+                "--event-args",
+                "",
+            ],
+        ] {
+            assert!(parse_tail(bad).is_err(), "{bad:?}");
+        }
+        assert!(parse(
+            &[
+                "--application-session",
+                "batch",
+                "--open-args",
+                "",
+                "--export-source",
+                "raw",
+                "--event-input",
+                "stdin"
+            ],
+            "batch",
+            &kinds,
+            0
+        )
+        .is_err());
+        let mut tail = ["--event-args", ""].repeat(MAX_EVENTS - 1);
+        tail.extend(["--export-source", "raw"]);
+        assert!(parse_tail(&tail).is_ok());
+        tail.extend(["--export-source", "another"]);
+        assert!(parse_tail(&tail).is_err());
     }
 
     #[test]

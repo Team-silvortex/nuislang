@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compare two built compilers without sharing project caches or rebuilding Cargo.
 set -euo pipefail
-if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window && $3 != --showcase-window-live && $3 != --showcase-window-reject-live && $3 != --showcase-window-disconnect-live && $3 != --showcase-window-completion-live && $3 != --showcase-image && $3 != --showcase-image-live && $3 != --showcase-batch-live && $3 != --showcase-tile-live && $3 != --showcase-reload-live && $3 != --showcase-reload-gray-live && $3 != --showcase-reload-close-live && $3 != --showcase-reload-reject-live ) ]]; then
-    echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-batch-live|--showcase-tile-live|--showcase-reload-live|--showcase-reload-gray-live|--showcase-reload-close-live|--showcase-reload-reject-live]" >&2
+if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window && $3 != --showcase-window-live && $3 != --showcase-window-reject-live && $3 != --showcase-window-disconnect-live && $3 != --showcase-window-completion-live && $3 != --showcase-image && $3 != --showcase-image-live && $3 != --showcase-crop && $3 != --showcase-crop-live && $3 != --showcase-batch-live && $3 != --showcase-batch-full-live && $3 != --showcase-tile-live && $3 != --showcase-reload-live && $3 != --showcase-reload-size-live && $3 != --showcase-reload-gray-live && $3 != --showcase-reload-close-live && $3 != --showcase-reload-reject-live ) ]]; then
+    echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-crop|--showcase-crop-live|--showcase-batch-live|--showcase-batch-full-live|--showcase-tile-live|--showcase-reload-live|--showcase-reload-size-live|--showcase-reload-gray-live|--showcase-reload-close-live|--showcase-reload-reject-live]" >&2
     exit 2
 fi
 if [[ ${3:-} == *-live && $(uname -s)/$(uname -m) != Darwin/arm64 ]]; then
@@ -251,6 +251,8 @@ if [[ $# == 3 ]]; then
     registration=${registration%-completion}
     registration=${registration%-close}
     registration=${registration%-gray}
+    registration=${registration%-size}
+    if [[ $registration == batch-full ]]; then registration=batch; fi
     demo="$root/examples/projects/domains/ns_nova_image_showcase"
     if [[ $registration == window-reject || $registration == reload-reject ]]; then
         registration=${registration%-reject}
@@ -310,14 +312,18 @@ if [[ $# == 3 ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --disconnect-pair "$reference/out" "$dir/out"
     elif [[ $3 == --showcase-window-reject-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --rejection-pair "$reference/out" "$dir/out"
-    elif [[ $3 == --showcase-batch-live ]]; then
+    elif [[ $registration == batch ]]; then
         cargo build --manifest-path "$root/Cargo.toml" --locked -j1 -p nuis --bin nuis
+        cargo rustc --manifest-path "$root/Cargo.toml" --locked -j1 -p nuis --example window_wire_probe \
+            --features live-window-probes -- --cfg nuis_window_wire_probe
         mkdir "$work/batch-extents"
-        python3 "$root/scripts/check-native-batch-extents.py" "${CARGO_TARGET_DIR:-$root/target}/debug/nuis" \
-            "$reference/out" "$dir/out" "$work/batch-extents"
+        front=("${CARGO_TARGET_DIR:-$root/target}/debug/nuis")
+        if [[ $3 == --showcase-batch-full-live ]]; then front=(--batch-full); fi
+        python3 "$root/scripts/check-native-batch-extents.py" "${front[@]}" \
+            "${CARGO_TARGET_DIR:-$root/target}/debug/examples/window_wire_probe" "$reference/out" "$dir/out" "$work/batch-extents"
     elif [[ $3 == --showcase-tile-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --tile-pair "$reference/out" "$dir/out"
-    elif [[ $3 == --showcase-reload-gray-live ]]; then
+    elif [[ $3 == --showcase-reload-gray-live || $registration == crop ]]; then
         for lane in stage0 candidate; do
             batch="$work/batch-$lane"
             mkdir -p "$batch/project"
@@ -330,8 +336,22 @@ if [[ $# == 3 ]]; then
         done
         compare_handoffs "$work/batch-stage0/out" "$work/batch-candidate/out" ns_nova_image_showcase
         cmp "$work/batch-stage0/out/ns_nova_image_showcase.ll" "$work/batch-candidate/out/ns_nova_image_showcase.ll"
-        bash "$root/scripts/check-native-window-presentation.sh" --batch-pair "$reference/out" "$dir/out" \
-            "$work/batch-stage0/out" "$work/batch-candidate/out"
+        if [[ $registration == crop ]]; then
+            cargo build --manifest-path "$root/Cargo.toml" --locked -j1 -p nuis --bin nuis
+            mode=(--provider-free)
+            if [[ $3 == --showcase-crop-live ]]; then
+                cargo rustc --manifest-path "$root/Cargo.toml" --locked -j1 -p nuis --example window_wire_probe \
+                    --features live-window-probes -- --cfg nuis_window_wire_probe
+                mode=(--crop-live "${CARGO_TARGET_DIR:-$root/target}/debug/examples/window_wire_probe")
+            fi
+            python3 "$root/scripts/check-native-batch-extents.py" "${mode[@]}" "${CARGO_TARGET_DIR:-$root/target}/debug/nuis" "$work" \
+                "$reference/out" "$dir/out" "$work/batch-stage0/out" "$work/batch-candidate/out"
+        else
+            bash "$root/scripts/check-native-window-presentation.sh" --batch-pair "$reference/out" "$dir/out" \
+                "$work/batch-stage0/out" "$work/batch-candidate/out"
+        fi
+    elif [[ $3 == --showcase-reload-size-live ]]; then
+        bash "$root/scripts/check-native-window-presentation.sh" --reload-size-pair "$reference/out" "$dir/out"
     elif [[ $3 == --showcase-reload-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --reload-pair "$reference/out" "$dir/out"
     elif [[ $3 == --showcase-reload-close-live ]]; then

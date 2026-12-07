@@ -9,9 +9,15 @@ use crate::native_event_wire::{admit_frame, MAX_REPLY_LINE, PROTOCOL};
 
 enum Command {
     Export,
-    Event(Vec<Value>),
-    Replace(Vec<Value>, Box<[u8]>),
+    StageSelection,
+    Event(Vec<Value>, EventInput),
     Close(Vec<Value>),
+}
+
+enum EventInput {
+    Current,
+    Staged,
+    Bytes(Box<[u8]>),
 }
 
 fn read_command(
@@ -38,11 +44,16 @@ fn read_command(
     let line = std::str::from_utf8(line.strip_suffix(b"\r").unwrap_or(&line))
         .map_err(|_| "invalid UTF-8 in native event input")?;
     let (op, args) = line.split_once(' ').unwrap_or((line, ""));
-    if line == "export" && delivered < MAX_EVENTS && yir_core::session_input_bytes::attached() {
-        return Ok(Command::Export);
+    let can_replace = delivered < MAX_EVENTS && yir_core::session_input_bytes::attached();
+    if can_replace {
+        match line {
+            "export" => return Ok(Command::Export),
+            "stage-selection" => return Ok(Command::StageSelection),
+            _ => {}
+        }
     }
     if op == "replace" {
-        if delivered >= MAX_EVENTS || !yir_core::session_input_bytes::attached() {
+        if !can_replace {
             return Err("replacement not admitted for this session or event budget".into());
         }
         let (length, args) = args.split_once(' ').unwrap_or((args, ""));
@@ -59,13 +70,21 @@ fn read_command(
         input.read_exact(&mut bytes).map_err(|e| {
             RunFailure::input_interrupted(format!("incomplete native event attachment: {e}"))
         })?;
-        return Ok(Command::Replace(args, bytes.into_boxed_slice()));
+        return Ok(Command::Event(
+            args,
+            EventInput::Bytes(bytes.into_boxed_slice()),
+        ));
     }
     if args.len() > MAX_ARGUMENT_BYTES {
         return Err("native event arguments exceed byte limit".into());
     }
     match op {
-        "event" if delivered < MAX_EVENTS => Ok(Command::Event(values(args, event)?)),
+        "event" if delivered < MAX_EVENTS => {
+            Ok(Command::Event(values(args, event)?, EventInput::Current))
+        }
+        "apply-staged" if can_replace => {
+            Ok(Command::Event(values(args, event)?, EventInput::Staged))
+        }
         "event" => Err("native event limit exceeded".into()),
         "close" => Ok(Command::Close(values(args, close)?)),
         _ => Err("expected native event or close command".into()),
@@ -119,6 +138,7 @@ pub(super) fn drive(
     };
     send(&mut out, 0, "open", session.state(), opened)?;
     let mut delivered = 0;
+    let mut staged = None;
     loop {
         let seq = delivered + 1;
         let (role, trace) = match read_command(&mut input, event, close, delivered)? {
@@ -131,18 +151,34 @@ pub(super) fn drive(
                 delivered += 1;
                 continue;
             }
-            Command::Event(args) => ("event", session.event(args)?),
-            Command::Replace(args, bytes) => {
-                yir_core::session_input_bytes::try_replacement::<RunFailure>(bytes, || {
-                    let trace = session.replacement_event(args)?;
-                    if trace.presented_frames.len() > 1 {
-                        return Err("replacement event must present at most one frame".into());
+            Command::StageSelection => {
+                let bytes = yir_core::session_input_bytes::export_selected(session.state())
+                    .map_err(str::to_owned)?;
+                staged = (!bytes.is_empty()).then(|| bytes.into_boxed_slice());
+                ("event", ExecutionTrace::default())
+            }
+            Command::Event(args, source) => {
+                let replacement = match source {
+                    EventInput::Current => None,
+                    EventInput::Staged => staged.take(),
+                    EventInput::Bytes(bytes) => {
+                        staged = None;
+                        Some(bytes)
                     }
-                    send(&mut out, seq, "event", session.state(), &trace)?;
-                    Ok(!trace.presented_frames.is_empty())
-                })?;
-                delivered += 1;
-                continue;
+                };
+                if let Some(bytes) = replacement {
+                    yir_core::session_input_bytes::try_replacement::<RunFailure>(bytes, || {
+                        let trace = session.replacement_event(args)?;
+                        if trace.presented_frames.len() > 1 {
+                            return Err("replacement event must present at most one frame".into());
+                        }
+                        send(&mut out, seq, "event", session.state(), &trace)?;
+                        Ok(!trace.presented_frames.is_empty())
+                    })?;
+                    delivered += 1;
+                    continue;
+                }
+                ("event", session.event(args)?)
             }
             Command::Close(args) => (
                 "close",
@@ -190,13 +226,31 @@ mod tests {
     }
 
     #[test]
+    fn selection_staging_is_attached_bounded_and_typed() {
+        let read = |mut bytes: &[u8], n| read_command(&mut bytes, &[ScalarKind::I64], &[], n);
+        for cmd in [b"stage-selection\n".as_slice(), b"apply-staged 7\n"] {
+            assert!(read(cmd, 0).is_err());
+        }
+        yir_core::session_input_bytes::scoped(Some(Box::new([])), || {
+            assert!(matches!(read(b"stage-selection\n", MAX_EVENTS - 1), Ok(Command::StageSelection)));
+            assert!(matches!(read(b"apply-staged 7\n", MAX_EVENTS - 1), Ok(Command::Event(v, EventInput::Staged)) if v == [Value::Int(7)]));
+            for cmd in [b"stage-selection x\n".as_slice(), b"apply-staged true\n"] {
+                assert!(read(cmd, 0).is_err());
+            }
+            for cmd in [b"stage-selection\n".as_slice(), b"apply-staged 7\n"] {
+                assert!(read(cmd, MAX_EVENTS).is_err());
+            }
+        }).unwrap();
+    }
+
+    #[test]
     fn replacement_payload_is_bounded_binary_and_requires_opt_in() {
         let read = |input: &mut &[u8], n| read_command(input, &[ScalarKind::I64], &[], n);
         assert!(read(&mut &b"replace 1 3\nx"[..], 0).is_err());
         yir_core::session_input_bytes::scoped(Some(Box::new([])), || {
             let mut stream = &b"replace 3 7\n\0\n\xffclose\n"[..];
             assert!(
-                matches!(read(&mut stream, 63), Ok(Command::Replace(args, b))
+                matches!(read(&mut stream, 63), Ok(Command::Event(args, EventInput::Bytes(b)))
                 if args == [Value::Int(7)] && *b == [0, 10, 255])
             );
             assert!(matches!(read(&mut stream, 64), Ok(Command::Close(_))));
@@ -224,7 +278,7 @@ mod tests {
     fn streamed_inputs_are_typed_bounded_and_require_explicit_close() {
         let read = |mut line: &[u8], n| read_command(&mut line, &[ScalarKind::Bool], &[], n);
         assert!(
-            matches!(read(b"event true\r\n", 63), Ok(Command::Event(v)) if v == [Value::Bool(true)])
+            matches!(read(b"event true\r\n", 63), Ok(Command::Event(v, EventInput::Current)) if v == [Value::Bool(true)])
         );
         assert!(matches!(read(b"close\n", 64), Ok(Command::Close(v)) if v.is_empty()));
         assert!(read(b"event true\n", 64).is_err());

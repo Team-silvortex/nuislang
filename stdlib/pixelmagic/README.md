@@ -33,6 +33,17 @@ Relationship:
 
 Current source-asset status:
 
+* [PixelMagicPixels](lib/pixels.ns) reads the dimensions and raster offset
+  of a canonical RGB8 P6 session snapshot. It validates the exact payload
+  before sampling or exposing source rows. The [ns-nova crop and preview
+  example](../../examples/projects/domains/ns_nova_image_showcase/README.md)
+  uses the original row stride for a source-pixel rectangle (80x60 by
+  default). `crop_size` builds its bounded canonical P6 prefix;
+  `saved_ppm_sized_crop` validates the rectangle and `fill_sized_preview`
+  samples its two axes independently into the unchanged 32x24 RGBA8 storage.
+  If a callback already read the current snapshot with `saved_ppm_header`,
+  it can pass that header to `sized_crop_rows` to compute the same descriptor
+  without parsing the file again. Do not reuse a header across input changes.
 * `PixelMagic` is now a checked-in stdlib package skeleton through
   [module.toml](module.toml)
 * the current first auto-injectable library module is

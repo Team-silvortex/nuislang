@@ -36,6 +36,7 @@ pub(super) fn parse(args: &mut impl Iterator<Item = String>) -> Result<CommandKi
             | "--input-file"
             | "--event-file"
             | "--event-frame-output"
+            | "--export-source"
             | "--presented-frame-output"
             | "--event-args"
             | "--event-command"
@@ -173,7 +174,7 @@ pub(super) fn parse(args: &mut impl Iterator<Item = String>) -> Result<CommandKi
         return Err("--window-session cannot be combined with --json or --export-frame".to_owned());
     }
     let input = input.ok_or(
-        "usage: nuis run-artifact <artifact> [--json | --export-frame PATH | --window-session ID [--window-events CODEPOINTS] [--window-parent-session ID] [--window-cancel-after-events [--drain-provider]] | --application-session ID --open-args I64,... [--event-args I64,...] (--close-args I64,... | --cancel-after-events --drain-provider) | --native-session ID --open-args SCALARS [--input-file PATH] (--event-input stdin | [[--event-file PATH --event-frame-output NEW.ppm] (--event-args SCALARS | --event-command NAME[=VALUE])]... --close-args SCALARS [--presented-frame-output PATH]) | --resource-session ID --buffer-words I64,... --open-arg I64 [--event-arg I64] --close-arg I64 [(--resource-frame WIDTHxHEIGHT | --resource-frame-fields WIDTH_FIELD,HEIGHT_FIELD) --resource-frame-output PATH]]",
+        "usage: nuis run-artifact <artifact> [--json | --export-frame PATH | --window-session ID [--window-events CODEPOINTS] [--window-parent-session ID] [--window-cancel-after-events [--drain-provider]] | --application-session ID --open-args I64,... [--event-args I64,...] (--close-args I64,... | --cancel-after-events --drain-provider) | --native-session ID --open-args SCALARS [--input-file PATH] (--event-input stdin | [--export-source NEW | [[--event-file PATH] --event-frame-output NEW.ppm] (--event-args SCALARS | --event-command NAME[=VALUE])]... --close-args SCALARS [--presented-frame-output PATH]) | --resource-session ID --buffer-words I64,... --open-arg I64 [--event-arg I64] --close-arg I64 [(--resource-frame WIDTHxHEIGHT | --resource-frame-fields WIDTH_FIELD,HEIGHT_FIELD) --resource-frame-output PATH]]",
     )?;
     Ok(CommandKind::RunArtifact {
         input,

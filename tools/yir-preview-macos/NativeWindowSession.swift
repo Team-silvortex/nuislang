@@ -2,19 +2,22 @@ import AppKit
 import Foundation
 
 enum CloseProbeStart {
-    case emptyView, visibleFirstFrame, replacement(path: String, barrier: URL)
+    case emptyView, visibleFirstFrame, replacement(inputs: [ResponderInput], barrier: URL)
 
     var needsFirstFrame: Bool {
         if case .emptyView = self { return false }
         return true
     }
 }
-enum ResponderInput { case key(String, UInt16), save, open(String), export(URL) }
+enum ResponderInput { case key(String, UInt16), save, open(String), export(URL), stageSelection }
+
+private enum StagedInput { case file(Data), selection }
 
 private struct PendingEvent {
     let arguments: String
-    var attachment: Data? = nil
+    var source: StagedInput? = nil
     var exportTarget: URL? = nil
+    var stageSelection = false
 }
 
 enum InputMode {
@@ -24,6 +27,13 @@ enum InputMode {
         switch self {
         case .pendingCloseProbe, .responderKeys: return true
         default: return false
+        }
+    }
+
+    var responderInputs: [ResponderInput]? {
+        switch self {
+        case .responderKeys(let inputs), .pendingCloseProbe(.replacement(let inputs, _)): return inputs
+        default: return nil
         }
     }
 }
@@ -43,7 +53,7 @@ final class NativeWindowSession {
     private var opened = false, closing = false
     private var outstanding: Int32?
     private var pending: [PendingEvent] = []
-    private var staged: Data?
+    private var staged: StagedInput?
     private var sent = 0
     private var sendingProbeKey = false
     private var probeExportTarget: URL?
@@ -77,6 +87,7 @@ final class NativeWindowSession {
         }
         if allowsReplacement {
             sink.window.onExport = { [weak self] in self?.requestExport() }
+            sink.window.onStageSelection = { [weak self] in self?.stageSelection() }
         }
         sink.view.onKey = { [weak self] code in self?.key(code) }
         sink.onClose = { [weak self] in self?.requestClose() }
@@ -111,8 +122,15 @@ final class NativeWindowSession {
     private func stage(_ path: String) -> Bool {
         guard opened, !closing, let bytes = NativeWindow.boundedFile(path, nuis_native_window_input_limit())
         else { return false }
-        staged = bytes
+        staged = .file(bytes)
         return true
+    }
+
+    private func stageSelection() {
+        guard opened, !closing, sent + pending.count < limit else { return }
+        staged = .selection
+        pending.append(PendingEvent(arguments: "", stageSelection: true))
+        pump()
     }
 
     private func key(_ code: UInt32) {
@@ -120,7 +138,7 @@ final class NativeWindowSession {
         if mode.drivesResponder && !sendingProbeKey { return }
         guard !closing, sent + pending.count < limit else { return }
         if mode.drivesResponder { print("responder-key=\(code)") }
-        pending.append(PendingEvent(arguments: "1,\(code)", attachment: code == 32 ? staged : nil))
+        pending.append(PendingEvent(arguments: "1,\(code)", source: code == 32 ? staged : nil))
         if code == 32 { staged = nil }
         pump()
     }
@@ -143,9 +161,24 @@ final class NativeWindowSession {
                 issue(Int32(NUIS_WINDOW_EXPORT), "export\n", exportTarget: url)
                 return
             }
-            let verb = event.attachment.map { "replace \($0.count)" } ?? "event"
-            issue(Int32(NUIS_WINDOW_EVENT), "\(verb) \(event.arguments)\n", event.attachment,
-                  secondEvent: sent == 2)
+            if event.stageSelection {
+                issue(Int32(NUIS_WINDOW_EVENT), "stage-selection\n")
+                return
+            }
+            let verb: String, bytes: Data?
+            switch event.source {
+            case .file(let data): (verb, bytes) = ("replace \(data.count)", data)
+            case .selection: (verb, bytes) = ("apply-staged", nil)
+            case nil: (verb, bytes) = ("event", nil)
+            }
+            let closeOnIssue: Bool
+            switch mode {
+            case .pendingCloseProbe(.replacement): closeOnIssue = event.source != nil
+            case .pendingCloseProbe: closeOnIssue = sent == 2
+            default: closeOnIssue = false
+            }
+            issue(Int32(NUIS_WINDOW_EVENT), "\(verb) \(event.arguments)\n", bytes,
+                  closeOnIssue: closeOnIssue)
         } else if closing || sent == limit {
             issue(Int32(NUIS_WINDOW_CLOSE), "close 0,0\n")
         } else if case .script = mode {
@@ -153,7 +186,7 @@ final class NativeWindowSession {
         }
     }
 
-    private func issue(_ phase: Int32, _ command: String?, _ attachment: Data? = nil, secondEvent: Bool = false,
+    private func issue(_ phase: Int32, _ command: String?, _ attachment: Data? = nil, closeOnIssue: Bool = false,
                        exportTarget: URL? = nil) {
         precondition(outstanding == nil)
         outstanding = phase
@@ -169,7 +202,7 @@ final class NativeWindowSession {
                     try self.input.write(contentsOf: Data(command.utf8))
                     if let bytes = attachment { try self.input.write(contentsOf: bytes) }
                     if phase == NUIS_WINDOW_CLOSE { try self.input.close() }
-                    if case .pendingCloseProbe(let probe) = self.mode, secondEvent {
+                    if case .pendingCloseProbe(let probe) = self.mode, closeOnIssue {
                         if case .replacement(_, let barrier) = probe {
                             // The test provider holds the decoded request, not a simulated frame.
                             let received = barrier.appendingPathComponent("received").path
@@ -251,9 +284,14 @@ final class NativeWindowSession {
             if !closing {
                 if case .pendingCloseProbe(.emptyView) = mode { probeKey("A", 0) }
             }
-        } else if case .responderKeys(let keys) = mode, !closing {
+        } else if let keys = mode.responderInputs, !closing {
             guard sink.window.isVisible, sink.view.image != nil else {
                 probeFailure(); return
+            }
+            if case .pendingCloseProbe(.replacement) = mode, sent == 1 {
+                guard sink.assignments == 1, let pixels = installedPixels() else { probeFailure(); return }
+                firstPresented = sink.view.image
+                firstPixels = pixels
             }
             while nextResponderInput < keys.count {
                 let action = keys[nextResponderInput]
@@ -269,11 +307,17 @@ final class NativeWindowSession {
                     return
                 case .open(let path):
                     guard stage(path) else { probeFailure(); return }
+                case .stageSelection:
+                    let before = sent + pending.count
+                    guard commandKey("\r", 36), sent + pending.count == before + 1 else { probeFailure(); return }
+                    return
                 case .save:
                     // Save is a window command: there is no session event/ack.
                     guard probeSave() else { probeFailure(); return }
                 }
             }
+            // A replacement probe must close while the redraw is outstanding, never here.
+            if case .pendingCloseProbe = mode { probeFailure(); return }
             sink.window.performClose(nil)
             guard closing else { probeFailure(); return }
         } else if case .pendingCloseProbe(let probe) = mode, !closing, sent == 1 {
@@ -282,10 +326,6 @@ final class NativeWindowSession {
                     probeFailure(); return
                 }
                 firstPresented = image
-            }
-            if case .replacement(let path, _) = probe {
-                guard let pixels = installedPixels(), stage(path) else { probeFailure(); return }
-                firstPixels = pixels
             }
             probeKey(" ", 49)
         }

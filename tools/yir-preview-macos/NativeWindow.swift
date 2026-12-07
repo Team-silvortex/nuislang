@@ -17,11 +17,13 @@ final class PresentationWindow: NSWindow {
     var onSave: (() -> Void)?
     var onOpen: (() -> Void)?
     var onExport: (() -> Void)?
+    var onStageSelection: (() -> Void)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
            let key = event.charactersIgnoringModifiers?.lowercased() {
             if key == "s" { onSave?(); return true }
             if key == "e", let export = onExport { export(); return true }
+            if key == "\r", let stage = onStageSelection { stage(); return true }
             if key == "o", let open = onOpen { open(); return true }
         }
         return super.performKeyEquivalent(with: event)
@@ -239,12 +241,14 @@ enum NativeWindow {
                 guard tail.count == 2, !attachment.isEmpty, saveTargets.count == 1,
                       let dir = ProcessInfo.processInfo.environment["NUIS_TEST_WINDOW_BARRIER"]
                 else { exit(2) }
-                mode = .pendingCloseProbe(.replacement(path: tail[1], barrier: URL(fileURLWithPath: dir)))
-            } else if tail.first == "--check-keys" {
+                mode = .pendingCloseProbe(.replacement(inputs: [.open(tail[1]), .key(" ", 49)],
+                                                      barrier: URL(fileURLWithPath: dir)))
+            } else if tail.first == "--check-keys" || tail.first == "--check-apply-close" {
                 // The script supplies AppKit characters and virtual key codes; only Nuis
                 // interprets them as application commands.
                 let keys: [ResponderInput] = tail.dropFirst().compactMap { arg in
                     if arg == "save" { return .save }
+                    if arg == "stage-selection", !attachment.isEmpty { return .stageSelection }
                     if arg.hasPrefix("export:"), !attachment.isEmpty, arg.count > 7 {
                         return .export(URL(fileURLWithPath: String(arg.dropFirst(7))))
                     }
@@ -257,7 +261,22 @@ enum NativeWindow {
                     return .key(String(pair[0]), code)
                 }
                 guard !keys.isEmpty, keys.count == tail.count - 1 else { exit(2) }
-                mode = .responderKeys(keys)
+                if tail.first == "--check-apply-close" {
+                    guard requireInitialFrame, !attachment.isEmpty,
+                          let dir = ProcessInfo.processInfo.environment["NUIS_TEST_WINDOW_BARRIER"],
+                          keys.contains(where: { if case .stageSelection = $0 { return true }; return false }),
+                          keys.allSatisfy({ input in
+                              switch input {
+                              case .key(let text, _): return text != " "
+                              case .stageSelection: return true
+                              default: return false
+                              }
+                          }) else { exit(2) }
+                    mode = .pendingCloseProbe(.replacement(inputs: keys + [.key(" ", 49)],
+                                                          barrier: URL(fileURLWithPath: dir)))
+                } else {
+                    mode = .responderKeys(keys)
+                }
             } else {
                 guard tail.allSatisfy(isPair) else { fputs("expected i64 pairs\n", stderr); exit(2) }
                 mode = .script(tail)
@@ -278,11 +297,11 @@ enum NativeWindow {
         if case .responderKeys(let keys) = mode {
             let saves = keys.filter { if case .save = $0 { return true }; return false }.count
             let events = keys.filter {
-                switch $0 { case .key, .export: return true; default: return false }
+                switch $0 { case .key, .export, .stageSelection: return true; default: return false }
             }.count
             guard saves == saveTargets.count, events < limit else { exit(2) }
-        } else if case .pendingCloseProbe(.replacement) = mode {
-            guard saveTargets.count == 1 else { exit(2) }
+        } else if case .pendingCloseProbe(.replacement(let inputs, _)) = mode {
+            guard saveTargets.count == 1, inputs.count + 1 < limit else { exit(2) }
         } else if !saveTargets.isEmpty { exit(2) }
         let session = NativeWindowSession(child, input.fileHandleForWriting, reader, limit, mode, requireInitialFrame, !attachment.isEmpty,
                                           WindowSink(captures: captures, drainCapture: drainCapture,

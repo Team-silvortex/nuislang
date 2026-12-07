@@ -36,6 +36,36 @@ fn serve_window_probe(
     };
     let fault = match delivery {
         "dispatch" if barrier.is_some() => return serve(output, socket, read),
+        "capture-upload" if barrier.is_none() => {
+            use std::io::Write;
+            let directory = std::env::var_os("NUIS_TEST_BATCH_UPLOAD_DIR")
+                .map(std::path::PathBuf::from)
+                .ok_or("missing upload capture directory")?;
+            let mut next = 0;
+            return serve(output, socket, |stream| {
+                let request = read(stream)?;
+                if let Message::Dispatch {
+                    sequence,
+                    arguments,
+                    ..
+                } = &request
+                {
+                    let upload = arguments
+                        .uploads
+                        .get("fragment.storage.3")
+                        .ok_or("missing slot 3")?;
+                    if *sequence != next || upload.element_type != "u32" || upload.shape != [768] {
+                        return Err("unexpected batch dispatch or upload layout".into());
+                    }
+                    let bytes = upload.payload()?;
+                    std::fs::File::create_new(directory.join(format!("slot3-{sequence}.rgba")))
+                        .and_then(|mut file| file.write_all(bytes))
+                        .map_err(|e| e.to_string())?;
+                    next += 1;
+                }
+                Ok(request)
+            });
+        }
         "truncated" if barrier.is_some() => Fault::Truncated,
         "disconnect" if barrier.is_none() => {
             return serve(output, socket, |stream| {
@@ -51,6 +81,7 @@ fn serve_window_probe(
         }
         "malformed" => Fault::Malformed,
         "stale" => Fault::Stale,
+        "drop-finish" if barrier.is_none() => Fault::LostFinish,
         _ => return Err("expected an explicit window probe case".into()),
     };
     let controls = std::env::var_os("NUIS_TEST_WINDOW_CONTROLS")
@@ -69,7 +100,21 @@ fn serve_window_probe(
             Ok(())
         },
     );
-    serve(output, &mut tap, |stream| read(&mut stream.socket))
+    serve(output, &mut tap, |stream| {
+        let request = read(&mut stream.socket)?;
+        if matches!(fault, Fault::LostFinish) && matches!(request, Message::Finish(1)) {
+            for name in ["source.ppm", "preview.ppm"] {
+                if controls
+                    .join(name)
+                    .try_exists()
+                    .map_err(|e| e.to_string())?
+                {
+                    return Err(format!("{name} was already published before Finish"));
+                }
+            }
+        }
+        Ok(request)
+    })
 }
 
 #[cfg(nuis_window_wire_probe)]

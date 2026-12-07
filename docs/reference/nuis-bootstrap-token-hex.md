@@ -328,14 +328,162 @@ For a headless mixed-size check on M2, run the same bootstrap script with
 `--showcase-batch-live`. Each compiler cold-builds the strict `batch`
 registration. On one connection it switches between full-size and compact
 documents, then explicitly selects centered and full views of the committed
-source. Six render events must each present one frame; the filter and zoom
-edits must present none, including the last edit before close. The check
+source. It pans by (13,-7) from center and checks saturation at the top-right
+and bottom-left corners with signed 64-bit extremes. Nine render events must
+each present one frame; filter, zoom and pan edits must present none,
+including the last edit before close. The check
 independently derives the upload hash, threshold uniform and Metal RGBA for
-every draw, plus the three document P6s. It requires dispatches 0..5 and
-Finish 6. A separate launch deliberately pairs a staged compact input with
-a zoom edit: that output must be absent and the next render must still match
-the original off-center selection (one dispatch, Finish 1, nonzero exit).
-Both checks need Metal but no window.
+every draw, plus the three document P6s. It requires dispatches 0..8 and
+Finish 9. Before redrawing, it also exports the unfiltered source at (53,23)
+and at the clamped edge (80,0), comparing both P6s byte for byte with
+independent crops. A one-draw launch exports once before the first render
+and once after an unrendered pan: the selected rows must change while the
+last presented P6 still matches the sole draw. A third launch pairs a
+staged compact input with a zoom edit, then requests a source export at
+1x. Both refused paths must remain absent; the intervening render must
+still publish the original off-center preview (one dispatch, Finish 1,
+nonzero exit). These checks need Metal but no window.
+
+The same gate tests loss of the final receipt. Its test-only launcher
+forwards the real Metal frame, checks that the two requested paths are
+absent when `Finish(1)` arrives, and disconnects just as the provider
+sends `Closed(1)`. The provider has already recorded its device result;
+that record is **not** permission to publish the batch's source crop or
+preview. The session must report transport interruption (exit 87) with
+both paths still absent. The ordinary launcher then reruns the exact
+script on the unchanged bundle and paths, without clearing device results.
+The check requires a newer physical completion and compares both P6s with
+independent source and preview pixels. Each launch gets just one dispatch.
+
+After that successful draw, the gate keeps the provider result stream
+and RGBA payload in place and reopens the same bundle. Two pan commands
+move the viewport from (56,30) to (67,17); a source query is the only
+output. It must match the independently cropped RGB rows. The provider
+must see only connect and `Finish(0)`; neither a draw, a presentation
+nor a frame delivery is allowed. The previous device evidence must remain
+byte-for-byte unchanged. This tests zero dispatch, not provider-free startup.
+
+Use `--showcase-crop` instead to test provider-free startup. Both
+compilers build the non-drawing `crop` registration and a separate
+draw-capable `batch` control from the same project. With the provider and
+replay variables unset, both the ordinary launcher and a standalone copy
+of the crop executable must export the original 80x60 pixels at (67,17).
+The standalone run has no bundle sidecars or tool search path. The batch
+executable must refuse to open in that environment, even for an export
+script that requests no render. No Metal device is exercised by this gate.
+
+On Apple Silicon, `--showcase-crop-live` adds a strict preview using
+the P6 written by each lane's standalone `crop`. The `batch` process
+opens that file as an 80x60 compact document and renders once. A test-only
+observer records the actual fragment slot 3 bytes and forwards the
+unchanged request to the Metal provider. From the original 160x120 RGB
+at (67,17), the gate independently predicts all 3,072 upload bytes,
+the 160x120 RGBA readback and the presented P6. It requires exactly one
+dispatch, one physical Metal completion, one delivered frame and
+`Finish(1)`; the upstream crop still has no provider or replay.
+
+The same gate exports a second crop at (13,41) in an independent
+provider-free process. It then reopens the batch bundle and attaches the
+two P6s to two render events on one connection. For each event the
+captured slot 3 bytes, Metal RGBA, delivered frame hash and destination
+P6 must match that region of the original, in order. The two physical
+completions must be fresh and increasing, and the only wire requests
+after connect must be dispatch 0, dispatch 1 and `Finish(2)`.
+
+The variable-extent case starts from a 197x93 P6, pans to its lower-right
+80x60 rectangle at (117,33), and exports without a provider. A fresh batch
+session renders that file once and closes with `Finish(1)`. Expected bytes
+for the exported RGB rows, slot 3, device readback and delivered P6 come
+from coordinates in the 197x93 original, not from decoding the exported crop.
+
+The sized case uses a 63x141 original, narrower than the default batch
+selection. The copied executable opens `crop` at `5,7,37,109`, pans to
+(26,32) and exports the original RGB rows, without a draw provider or
+sidecars. Reopening one column out of bounds must not publish a stale
+selection. The live gate passes the successful 37x109 P6 to `batch` at
+1x. The expected texel at (c,r) uses the original pixel
+`(26 + c * 37 // 32, 32 + r * 109 // 24)`; the slot-3 upload, Metal
+readback and delivered P6 must match, ending with one dispatch and `Finish(1)`.
+
+To test the original directly on Metal, use `--showcase-batch-full-live`.
+It cold-builds only the `batch` showcase registration in each lane. Each
+fresh bundle opens the same 197x93 P6 at 1x and receives one render command;
+no crop is created or consumed. Expected texel (c,r) reads original pixel
+`(c * 197 // 32, r * 93 // 24)`. The gate compares the slot-3 upload, the
+160x120 inverted RGBA readback, and the delivered P6. It requires one draw,
+one presentation, a physical Metal completion, and `Finish(1)` in each lane.
+
+The gate then starts a second session on each bundle. Two render events
+load 197x93 and 93x197 P6s, respectively. The RGB payloads are identical,
+so only the new header can account for the different expected slot-3 bytes.
+Each event must produce its own Metal RGBA, delivered frame and saved P6;
+both physical completion ticks must be fresh and increasing on the same
+connection, with dispatch 0, dispatch 1, then `Finish(2)`.
+
+A third session renders that same pair, then edits the committed portrait
+without supplying another file. Selecting 2x captures the original 80x60
+rows at (6,68); panning beyond both edges captures the rows at (13,137).
+Zoom and both pan callbacks must produce no draw or delivery; querying the
+source adds no callback. The final explicit render must use the 279-byte
+source stride. Slot 3, Metal readback and the presented P6 are compared
+with coordinates in the original portrait raster, not either exported file.
+The connection must close with three dispatches and `Finish(3)`.
+The final `--event-frame-output` has no `--event-file`: it requests only
+the frame from the following ordinary callback, leaving its input snapshot
+alone. If the callback presents nothing, that path is reported missing;
+the session does not reuse an earlier frame. As with replacement renders,
+the path must be new and publication waits for successful Finish.
+
+The same gate also opens the 93x197 portrait directly and resizes the 2x
+selection to 37x109, keeping the origin (6,68). Panning past both edges
+must stop at (56,88); width 38 at that origin and height zero are refused.
+The gate compares both source exports to independently sliced RGB rows.
+All seven edits must be draw-free. Only the explicit render may upload
+32x24 RGBA8 words to slot 3, submit one Metal draw and deliver one frame;
+its readback and delivered pixels must match the selected source before
+the connection ends at `Finish(1)`.
+
+On an Apple Silicon desktop, `--showcase-reload-size-live` cold-builds the
+strict `reload` registration twice. On a 157x113 original, Z, J and K
+select a 64x76 rectangle at (38,26); a second K would cross the bottom
+edge and must leave it unchanged. Before Space, Command-E must export
+that rectangle while Command-S still saves the installed full view.
+The first Space installs the selected view. Staging a 90x139 document
+must still export the old region until Space commits it at (26,26).
+A truncated replacement must leave that image and its source rows intact
+without dispatching. A valid 143x89 replacement then moves only Y, to
+(26,13). The gate compares the original RGB rows, all four installed
+RGBA buffers, the saved P6s and slot-3 upload digests against independent
+source-coordinate expectations. The provider sees four dispatches and `Finish(4)`.
+
+Each bundle then opens a fresh window on a 63x141 portrait. Z cannot
+select 80x60 and must not create an export. C must immediately export
+the centered 31x70 original RGB rows at (16,35), without changing the
+installed full frame. After Space installs this crop, keys 2, 3, 5 and 8
+move it right one pixel, up one, shrink its width by one and grow its height
+by one. Command-E must now export 30x71 source rows at (17,34), while
+Command-S must still save the installed 31x70 selection's preview. Only the
+next Space installs the edited preview.
+
+In that same window, move left one pixel and redraw before staging the
+actual 30x71 P6 from Command-E. This leaves a distinguishable neighbor at
+(16,34) on screen. A save and a source export must still match that
+neighbor until Space commits the file. The next frame must reproduce the
+exported region at (17,34), with a fresh Metal completion and no inherited
+selection: Command-E reports no selection and creates no file. Pressing C
+now exports 15x35 at (7,18) in the reopened document, or (24,52) in the
+original, without a draw. The gate compares source rows, saves, slot-3
+digests, installed RGBA and device readbacks. One connection serves the
+initial draw and four explicit redraws, then `Finish(5)`.
+
+The in-memory control uses the same original but stages (17,34;30x71)
+with Command-Return, then moves the live selection left. The pending
+source export must follow the new origin while saving still returns the
+full preview. One Space applies the captured bytes: its upload and RGBA
+must match the file-reopen control, and selecting again must read from
+the new origin. No intermediate file is supplied to the session.
+The paired no-frame control applies a staged selection to a filter edit
+rather than a redraw: both proposed state and replacement are discarded.
 
 Use `--showcase-reload-close-live` to isolate the close race. Each strict
 bundle first renders the original and replacement through the ordinary
@@ -348,6 +496,16 @@ with the replacement control. It also checks the original image object's
 identity and bytes after drain, exactly two dispatches, one Finish and one
 close acknowledgement. This orders host close intent against the provider
 request; it does not establish GPU preemption or physical compositor timing.
+
+This gate also applies a session-owned 30x71 crop at (17,34) from a
+63x141 original, with no replacement file. After Command-Return, moving
+left must not change the captured source. The barrier waits for the
+apply redraw, not for the preceding edit or staging acknowledgements.
+The pending save and the sole installed image must match the full view;
+only the drain may contain the selected pixels. Both slot-3 uploads,
+device readbacks and advancing Metal completion ticks are checked against
+the original coordinates. A second Space queued while waiting is discarded;
+two close gestures must yield just one close ack and `Finish(2)`.
 
 The same gate then reopens each unchanged bundle with the successful
 provider results moved out of its output directory. After close intent the

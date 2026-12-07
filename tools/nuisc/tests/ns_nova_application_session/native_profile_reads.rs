@@ -34,10 +34,12 @@ const PROBE: &str = r#"
     return ProfileSample {color: sample.color, speed: sample.speed, radius: sample.radius};
   }
   fn frame_pipe_event(state: ProfileSample, frame_index: i64) -> ProfileSample {
+    let view: PpmView = origin_view(0, PixelMagicPreview.default_filter());
     FRAME_PACKET_PREFIX
     return profile_event(state, frame_index);
   }
   fn frame_binding_event(state: ProfileSample, frame_index: i64) -> ProfileSample {
+    let view: PpmView = origin_view(0, PixelMagicPreview.default_filter());
     FRAME_PACKET_PREFIX
     let binding: Binding = shader_uniform_binding(2, gpu_packet);
     return profile_event(state, frame_index);

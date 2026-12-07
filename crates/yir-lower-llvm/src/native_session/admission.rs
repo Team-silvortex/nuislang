@@ -60,7 +60,10 @@ pub(super) fn select(
             continue;
         }
         if selected_functions.len() == calls::MAX_STORAGE_FRAME_FUNCTIONS {
-            return Err("native scalar bridge exceeds its reachable-function bound".to_owned());
+            return Err(format!(
+                "native scalar bridge exceeds its reachable-function bound ({}); next helper: `{name}`",
+                calls::MAX_STORAGE_FRAME_FUNCTIONS
+            ));
         }
         let function = functions[name];
         admission.validate(
@@ -91,7 +94,10 @@ pub(super) fn select(
             .iter()
             .any(|id| admission.nodes[id.as_str()].op.full_name() == "shader.storage_binding")
     {
-        return Err("native scalar bridge exceeds its reachable-function bound".into());
+        return Err(format!(
+            "native scalar bridge exceeds its reachable-function bound ({} functions without shader storage, limit {})",
+            selected_functions.len(), calls::MAX_FUNCTIONS
+        ));
     }
     calls::validate_graph(&graph)?;
     selected_nodes.extend(metadata);

@@ -42,12 +42,10 @@ mod cpu Main {
     );
   }
 
-  struct PpmView { zoom: i64, x: i64, y: i64, filter: PreviewFilter }
+  struct PpmView { zoom: i64, x: i64, y: i64, size: CropSize, filter: PreviewFilter }
 
-  fn centered_view(zoom: i64, filter: PreviewFilter) -> PpmView {
-    let x: i64 = if zoom == 2 { 40 } else { 0 };
-    let y: i64 = if zoom == 2 { 30 } else { 0 };
-    return PpmView { zoom: zoom, x: x, y: y, filter: filter };
+  fn origin_view(zoom: i64, filter: PreviewFilter) -> PpmView {
+    return PpmView { zoom: zoom, x: 0, y: 0, size: PixelMagicPixels.default_crop(), filter: filter };
   }
 
   fn fill_source(pixels: ref Buffer, phase: i64, top: i64, bottom: i64, view: PpmView) -> bool {
@@ -55,7 +53,7 @@ mod cpu Main {
     let end: i64 = if top < 0 && !file { 768 } else { 0 };
     let generated: bool = PixelMagicPixels.fill_checkerboard_region(pixels, 0, end, 32, 4, phase);
     let imported: bool = PixelMagicPixels.fill_rgb24_tile(pixels, 32, 24, top, bottom);
-    let loaded: bool = PixelMagicPixels.fill_saved_ppm_preview(pixels, view.zoom, view.x, view.y, view.filter.flip_x);
+    let loaded: bool = PixelMagicPixels.fill_sized_preview(pixels, view.zoom, view.x, view.y, view.size, view.filter.flip_x);
     let other: bool = if top < 0 { generated } else { imported };
     return if file { loaded } else { other };
   }
@@ -118,7 +116,7 @@ mod cpu Main {
   }
 
   fn image_event(state: NovaAppState, frame_index: i64) -> NovaAppState {
-    return render_showcase_frame(state, frame_index, 4278255360, 0 - 1, 0, centered_view(0, PixelMagicPreview.default_filter()));
+    return render_showcase_frame(state, frame_index, 4278255360, 0 - 1, 0, origin_view(0, PixelMagicPreview.default_filter()));
   }
 
   struct ShowcaseWindow { app: NovaAppState, marker_word: i64 }
@@ -135,7 +133,7 @@ mod cpu Main {
     }
     if kind != 0 && (kind != 1 || code != 32) { return state; }
     let frame_index: i64 = if kind == 0 { 0 } else { (state.app.frame_index % 2) * 2 };
-    let app: NovaAppState = render_showcase_frame(state.app, frame_index, state.marker_word, 0 - 1, 0, centered_view(0, PixelMagicPreview.default_filter()));
+    let app: NovaAppState = render_showcase_frame(state.app, frame_index, state.marker_word, 0 - 1, 0, origin_view(0, PixelMagicPreview.default_filter()));
     return ShowcaseWindow { app: app, marker_word: state.marker_word };
   }
 
@@ -149,36 +147,63 @@ mod cpu Main {
   struct ReloadWindow { app: NovaAppState, view: PpmView, source_export_v1: SourceRowExport, undo: FilterUndo }
 
   fn reload_state(app: NovaAppState, view: PpmView, undo: FilterUndo) -> ReloadWindow {
-    let selection: SourceRowExport = PixelMagicPixels.saved_ppm_crop(view.zoom, view.x, view.y);
+    let selection: SourceRowExport = PixelMagicPixels.saved_ppm_sized_crop(view.zoom, view.x, view.y, view.size);
     return ReloadWindow { app: app, view: view, source_export_v1: selection, undo: undo };
   }
 
   fn with_filter(state: ReloadWindow, filter: PreviewFilter, undo: FilterUndo) -> ReloadWindow {
-    let view: PpmView = PpmView { zoom: state.view.zoom, x: state.view.x, y: state.view.y, filter: filter };
+    let view: PpmView = PpmView { zoom: state.view.zoom, x: state.view.x, y: state.view.y, size: state.view.size, filter: filter };
     return ReloadWindow { app: state.app, view: view, source_export_v1: state.source_export_v1, undo: undo };
   }
 
-  fn select_zoom(state: ReloadWindow, zoom: i64) -> ReloadWindow {
-    if zoom != 1 && zoom != 2 { return state; }
-    let width: i64 = PixelMagicPixels.saved_ppm_width();
-    if width == 0 || (width == 80 && zoom == 2) { return state; }
-    return reload_state(state.app, centered_view(zoom, state.view.filter), state.undo);
+  fn zoom_view(zoom: i64, filter: PreviewFilter, half_source: bool) -> PpmView {
+    if zoom != 2 { return origin_view(zoom, filter); }
+    let header: PpmHeader = PixelMagicPixels.saved_ppm_header();
+    let w: i64 = if header.width == 1 { 1 } else { header.width / 2 };
+    let h: i64 = if header.height == 1 { 1 } else { header.height / 2 };
+    let size: CropSize = requested_crop_size(half_source, w, h, PixelMagicPixels.default_crop());
+    return PpmView { zoom: zoom, x: (header.width - size.width) / 2, y: (header.height - size.height) / 2, size: size, filter: filter };
   }
 
-  fn pan_axis(origin: i64, code: i64, back: i64, forward: i64, limit: i64) -> i64 {
-    if code == back || code == back - 32 {
-      return if origin < 16 { 0 } else { origin - 16 };
-    }
-    if code == forward || code == forward - 32 {
-      return if origin > limit - 16 { limit } else { origin + 16 };
-    }
-    return origin;
+  fn select_zoom(state: ReloadWindow, view: PpmView) -> ReloadWindow {
+    if view.zoom != 1 && view.zoom != 2 { return state; }
+    let header: PpmHeader = PixelMagicPixels.saved_ppm_header();
+    let selectable: bool = PixelMagicPixels.fits_crop(header, view.size);
+    if header.width == 0 || (view.zoom == 2 && !selectable) { return state; }
+    return reload_state(state.app, view, state.undo);
+  }
+
+  fn key_delta(code: i64, back: i64, forward: i64, fine_back: i64) -> i64 {
+    if code == fine_back { return 0 - 1; }
+    if code == fine_back + 1 { return 1; }
+    if code == back || code == back - 32 { return 0 - 16; }
+    return if code == forward || code == forward - 32 { 16 } else { 0 };
+  }
+
+  fn pan_axis(origin: i64, delta: i64, limit: i64) -> i64 {
+    if delta < 0 - origin { return 0; }
+    if delta > limit - origin { return limit; }
+    return origin + delta;
+  }
+
+  fn pan_view(state: ReloadWindow, dx: i64, dy: i64) -> ReloadWindow {
+    if state.view.zoom != 2 || (dx == 0 && dy == 0) { return state; }
+    let header: PpmHeader = PixelMagicPixels.saved_ppm_header();
+    if !PixelMagicPixels.fits_crop(header, state.view.size) { return state; }
+    let xmax: i64 = header.width - state.view.size.width;
+    let ymax: i64 = header.height - state.view.size.height;
+    if state.view.x < 0 || state.view.x > xmax || state.view.y < 0 || state.view.y > ymax { return state; }
+    let x: i64 = pan_axis(state.view.x, dx, xmax);
+    let y: i64 = pan_axis(state.view.y, dy, ymax);
+    if x == state.view.x && y == state.view.y { return state; }
+    let view: PpmView = PpmView { zoom: 2, x: x, y: y, size: state.view.size, filter: state.view.filter };
+    return reload_state(state.app, view, state.undo);
   }
 
   fn reload_open(width: i64, height: i64) -> ReloadWindow {
     let app: NovaAppState = NovaAppRuntime.open(width, height, 60, 0);
     let edits: PreviewEdits = PixelMagicPreview.initial();
-    return reload_state(app, centered_view(1, edits.current), edits.undo);
+    return reload_state(app, origin_view(1, edits.current), edits.undo);
   }
 
   fn filter_action(code: i64) -> PreviewAction {
@@ -199,6 +224,11 @@ mod cpu Main {
   }
 
   fn reload_event(state: ReloadWindow, kind: i64, code: i64) -> ReloadWindow {
+    let dw: i64 = key_delta(code, 106, 108, 53);
+    let dh: i64 = key_delta(code, 105, 107, 55);
+    let resize: bool = kind == 1 && state.view.zoom == 2 && (dw != 0 || dh != 0);
+    let size: CropSize = requested_crop_size(resize, state.view.size.width + dw, state.view.size.height + dh, state.view.size);
+    if resize { return resize_crop(state, size); }
     let action: PreviewAction = filter_action(code);
     let edit: bool = is_filter_edit(action);
     if kind == 1 && edit {
@@ -206,45 +236,110 @@ mod cpu Main {
       let edits: PreviewEdits = PixelMagicPreview.apply(old, action);
       return with_filter(state, edits.current, edits.undo);
     }
-    if kind == 1 && (code == 90 || code == 122) {
-      let zoom: i64 = if state.view.zoom == 1 { 2 } else { 1 };
-      return select_zoom(state, zoom);
+    let toggle: bool = kind == 1 && (code == 90 || code == 122);
+    let compact: bool = kind == 1 && state.view.zoom == 1 && (code == 67 || code == 99);
+    let zoom: i64 = if (toggle || compact) && state.view.zoom == 1 { 2 } else { 1 };
+    let view: PpmView = zoom_view(zoom, state.view.filter, compact);
+    if toggle || compact {
+      return select_zoom(state, view);
     }
     if kind == 1 && state.view.zoom == 2 && code != 32 {
-      let x: i64 = pan_axis(state.view.x, code, 97, 100, 80);
-      let y: i64 = pan_axis(state.view.y, code, 119, 115, 60);
-      let view: PpmView = PpmView { zoom: 2, x: x, y: y, filter: state.view.filter };
-      return reload_state(state.app, view, state.undo);
+      return pan_view(state, key_delta(code, 97, 100, 49), key_delta(code, 119, 115, 51));
     }
     if kind != 0 && (kind != 1 || code != 32) { return state; }
     return render_saved_document(state);
   }
 
   fn render_saved_document(state: ReloadWindow) -> ReloadWindow {
-    let width: i64 = PixelMagicPixels.saved_ppm_width();
-    if width == 0 { return state; }
-    let view: PpmView = reload_document_view(width, state.view);
+    let header: PpmHeader = PixelMagicPixels.saved_ppm_header();
+    if header.width == 0 { return state; }
+    // Only a previously validated selection can be normalized on document replacement.
+    let selectable: bool = PixelMagicPixels.fits_crop(header, state.view.size);
+    let selected: bool = state.source_export_v1.rows > 0;
+    if state.view.zoom == 2 && !selectable && !selected { return state; }
+    let view: PpmView = reload_document_view(header, state.view, selectable, selected);
     let app: NovaAppState = render_showcase_frame(state.app, 0, 0, 0 - 1, 0, view);
     if app.frame_index == state.app.frame_index { return state; }
     return reload_state(app, view, state.undo);
   }
 
-  fn reload_document_view(width: i64, previous: PpmView) -> PpmView {
-    if width == 80 { return centered_view(1, previous.filter); }
-    return previous;
+  fn reload_document_view(header: PpmHeader, previous: PpmView, selectable: bool, selected: bool) -> PpmView {
+    if !selectable { return origin_view(1, previous.filter); }
+    if !selected { return previous; }
+    let x: i64 = pan_axis(previous.x, 0, header.width - previous.size.width);
+    let y: i64 = pan_axis(previous.y, 0, header.height - previous.size.height);
+    return PpmView { zoom: previous.zoom, x: x, y: y, size: previous.size, filter: previous.filter };
   }
 
   fn batch_open(zoom: i64, x: i64, y: i64) -> ReloadWindow {
     let app: NovaAppState = NovaAppRuntime.open(160, 120, 60, 0);
     let edits: PreviewEdits = PixelMagicPreview.initial();
-    let view: PpmView = PpmView { zoom: zoom, x: x, y: y, filter: edits.current };
+    let view: PpmView = PpmView { zoom: zoom, x: x, y: y, size: PixelMagicPixels.default_crop(), filter: edits.current };
     return reload_state(app, view, edits.undo);
   }
 
-  fn batch_event(state: ReloadWindow, do_threshold: bool, arg_threshold: i64, do_undo: bool, do_render: bool, do_zoom: bool, arg_zoom: i64) -> ReloadWindow {
+  struct CropDocument { x: i64, y: i64, size: CropSize, source_export_v1: SourceRowExport }
+
+  fn crop_document(header: PpmHeader, x: i64, y: i64, size: CropSize) -> CropDocument {
+    let rows: SourceRowExport = PixelMagicPixels.sized_crop_rows(header, 2, x, y, size);
+    return CropDocument { x: x, y: y, size: size, source_export_v1: rows };
+  }
+
+  fn crop_open(x: i64, y: i64, width: i64, height: i64) -> CropDocument {
+    let size: CropSize = PixelMagicPixels.crop_size(width, height);
+    return crop_document(PixelMagicPixels.saved_ppm_header(), x, y, size);
+  }
+
+  fn crop_pan(state: CropDocument, dx: i64, dy: i64) -> CropDocument {
+    if state.source_export_v1.rows == 0 { return state; }
+    let header: PpmHeader = PixelMagicPixels.saved_ppm_header();
+    let x: i64 = pan_axis(state.x, dx, header.width - state.size.width);
+    let y: i64 = pan_axis(state.y, dy, header.height - state.size.height);
+    return crop_document(header, x, y, state.size);
+  }
+
+  fn crop_close(state: CropDocument, reason: i64, failure: i64) -> CropDocument {
+    return state;
+  }
+
+  fn batch_event(state: ReloadWindow, do_threshold: bool, arg_threshold: i64, do_undo: bool, do_render: bool,
+    do_zoom: bool, arg_zoom: i64, do_pan_x: bool, arg_pan_x: i64, do_pan_y: bool, arg_pan_y: i64,
+    do_crop_width: bool, arg_crop_width: i64, do_crop_height: bool, arg_crop_height: i64) -> ReloadWindow {
+    let resize: bool = do_crop_width || do_crop_height;
+    let w: i64 = if do_crop_width { arg_crop_width } else { state.view.size.width };
+    let h: i64 = if do_crop_height { arg_crop_height } else { state.view.size.height };
+    let size: CropSize = requested_crop_size(resize, w, h, state.view.size);
+    let mixed: bool = do_threshold || do_undo || do_render || do_zoom || do_pan_x || do_pan_y;
+    if resize && mixed { return state; }
+    if resize { return resize_crop(state, size); }
+    return batch_action(state, do_threshold, arg_threshold, do_undo, do_render, do_zoom, arg_zoom, do_pan_x, arg_pan_x, do_pan_y, arg_pan_y);
+  }
+
+  fn requested_crop_size(resize: bool, w: i64, h: i64, old: CropSize) -> CropSize {
+    if !resize { return old; }
+    return PixelMagicPixels.crop_size(w, h);
+  }
+
+  fn resize_crop(state: ReloadWindow, size: CropSize) -> ReloadWindow {
+    if state.view.zoom != 2 { return state; }
+    let selection: SourceRowExport = PixelMagicPixels.saved_ppm_sized_crop(2, state.view.x, state.view.y, size);
+    if selection.rows == 0 { return state; }
+    let view: PpmView = PpmView { zoom: 2, x: state.view.x, y: state.view.y, size: size, filter: state.view.filter };
+    return ReloadWindow { app: state.app, view: view, source_export_v1: selection, undo: state.undo };
+  }
+
+  fn batch_action(state: ReloadWindow, do_threshold: bool, arg_threshold: i64, do_undo: bool, do_render: bool,
+    do_zoom: bool, arg_zoom: i64, do_pan_x: bool, arg_pan_x: i64, do_pan_y: bool, arg_pan_y: i64) -> ReloadWindow {
+    if do_pan_x || do_pan_y {
+      if (do_pan_x && do_pan_y) || do_threshold || do_undo || do_render || do_zoom { return state; }
+      if do_pan_x { return pan_view(state, arg_pan_x, 0); }
+      return pan_view(state, 0, arg_pan_y);
+    }
+    let zoom: i64 = if do_zoom { arg_zoom } else { 0 };
+    let view: PpmView = zoom_view(zoom, state.view.filter, false);
     if do_zoom {
       if do_threshold || do_undo || do_render { return state; }
-      return select_zoom(state, arg_zoom);
+      return select_zoom(state, view);
     }
     let old: PreviewEdits = PreviewEdits { current: state.view.filter, undo: state.undo };
     if do_threshold {
@@ -261,7 +356,7 @@ mod cpu Main {
     // Do not let a compact document normalize an invalid caller-supplied viewport.
     if state.view.zoom != 1 && state.view.zoom != 2 { return state; }
     if state.view.zoom == 1 && (state.view.x != 0 || state.view.y != 0) { return state; }
-    if state.view.x < 0 || state.view.x > 80 || state.view.y < 0 || state.view.y > 60 { return state; }
+    if state.view.x < 0 || state.view.y < 0 { return state; }
     return render_saved_document(state);
   }
 
@@ -285,7 +380,7 @@ mod cpu Main {
   fn tile_event(state: TileWindow, kind: i64, code: i64) -> TileWindow {
     if !state.valid { return state; }
     if kind != 0 && (kind != 1 || code != 32) { return state; }
-    let app: NovaAppState = render_showcase_frame(state.app, 0, 0, state.top, state.bottom, centered_view(0, PixelMagicPreview.default_filter()));
+    let app: NovaAppState = render_showcase_frame(state.app, 0, 0, state.top, state.bottom, origin_view(0, PixelMagicPreview.default_filter()));
     return TileWindow { app: app, valid: state.valid, top: state.top, bottom: state.bottom };
   }
 

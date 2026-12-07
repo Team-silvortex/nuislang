@@ -8,6 +8,8 @@ pub(crate) enum Fault {
     Malformed,
     Stale,
     Truncated,
+    #[cfg(nuis_window_wire_probe)]
+    LostFinish,
 }
 
 // nsdb flushes one whole IPC message at a time. Pass the real device output to
@@ -54,6 +56,20 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
             return Err(io::Error::other("unexpected trailing provider bytes"));
         }
         let mut changed = false;
+        #[cfg(nuis_window_wire_probe)]
+        if matches!(self.fault, Fault::LostFinish) && matches!(message, Message::Closed(_)) {
+            if !matches!(message, Message::Closed(1)) || self.frames != 1 {
+                return Err(io::Error::other("unexpected Finish receipt or frame count"));
+            }
+            // The real provider finalized and encoded Closed. Neither this
+            // receipt nor its best-effort error reply may reach the client.
+            self.socket.shutdown(Shutdown::Write)?;
+            eprintln!("batch probe: dropped Closed(1) after verified Metal frame");
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "lost Finish receipt",
+            ));
+        }
         if let Message::Frame(mut frame) = message {
             if frame.sequence != self.frames || self.frames >= 2 {
                 return Err(io::Error::other("unexpected provider frame sequence"));
@@ -66,6 +82,8 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
                     return Err(io::Error::other("second physical completion was not fresh"));
                 }
                 match self.fault {
+                    #[cfg(nuis_window_wire_probe)]
+                    Fault::LostFinish => return Err(io::Error::other("unexpected second draw")),
                     Fault::Truncated => {
                         // Preserve the valid length and fence. EOF must not be
                         // followed by nsdb's best-effort rejection on this socket.
