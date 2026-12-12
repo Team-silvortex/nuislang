@@ -16,10 +16,10 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 
 ## Current Line
 
-The repository is on `beta-0.19.*`. Git history is authoritative; the dated
-[current snapshot](docs/versioning/nuis-beta-0.19.0-snapshot.md) records this
+The repository is on `beta-0.20.*`. Git history is authoritative; the dated
+[current snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md) records this
 minor's committed identity separately from worktree follow-ups. Cargo package and protocol versions
-are independent. Use the [validation checklist](docs/versioning/nuis-beta-0.19.0-release-checklist.md)
+are independent. Use the [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md)
 for operating gates and the [versioning index](docs/versioning/README.md) for history.
 
 The mainline is **ns-nova application-led development**: grow one Nuis-owned
@@ -92,11 +92,24 @@ and the actual resident collector remain unimplemented. Existing caches are unch
 ## Current Mainline
 
 The application goal is `standard-library/ns-nova/interactive-image-workflow`.
-The selected prerequisite is `compiler-toolchain/nuisc/native-cpu-frame-dispatch`:
-compare one fixed-size, headless ns-nova frame against the embedded-YIR reference.
-Native callback delivery and embedded application execution each have evidence;
-equivalence on the same input is **not** established. `nuis dev-tensor --json`
-lists the selected task and the other actionable dependencies in `mainline_actionable_frontier`.
+The selected prerequisite is `heterogeneous-runtime/shader/shader-resource-bindings`.
+Use the [mainline map](docs/current-mainline-map.md#selected-prerequisite) to read
+`mainline_actionable_frontier` and the next acceptance step from `nuis dev-tensor --json`.
+The [paired window checks](docs/reference/nuis-bootstrap-token-hex.md#live-window-comparison)
+compare stage0 and a compiler with selected Nuis frontend components. Both
+build the same strict `native-session-aot-bundle:reload` registration independently.
+On Apple Silicon the checks compare Metal uploads, installed pixels, saves and
+raw selections across edits, undo and document replacement.
+The [window-to-batch check](docs/reference/nuis-bootstrap-token-hex.md#window-to-batch-handoff)
+opens the raw selection in a new strict session. Both builds verify the
+unmirrored samples and a fresh Metal frame, including after a refused Open.
+The [binding check](docs/reference/nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings)
+compares request declarations and live uploads with the compiled layout
+before dispatch. During [close with a draw outstanding](docs/reference/nuis-bootstrap-token-hex.md#held-draw-binding-identity),
+the checks distinguish a drained frame, preflight refusal, a launched adapter
+failing after upload validation and failed delivery after device completion.
+The [Unix upload check](docs/reference/nuis-bootstrap-token-hex.md#unix-upload-carriers)
+independently observes release of the original file references, not device memory.
 
 The native CPU profile runs checked, fixed-extent Buffer/Bytes callbacks with
 scalar state. The [guarded canvas guide](examples/projects/domains/native_guarded_canvas_session_demo/README.md)
@@ -107,10 +120,9 @@ value, then writes once. For supported combinations and their limits, see the
 [resource lowering proof](docs/reference/nuis-native-resource-short-circuit-v1.md)
 and [implementation map](docs/repo-layout.md#native-resource-session-ownership).
 
-The image showcase exercises real Metal image processing and explicit stateful
-AppKit sessions. Its compiled host still embeds the YIR lifecycle runtime.
-The separate native-session profile executes bounded registered CPU callbacks;
-one profile's acceptance must not be attributed to the other.
+For the embedded application route, the host embeds the YIR lifecycle runtime.
+The strict route executes bounded registered native callbacks without reference
+fallback. Neither route proves complete compiler self-hosting or backend parity.
 
 ### Native CPU Progress
 
@@ -227,7 +239,7 @@ cargo fmt --all -- --check
 git diff --check
 ```
 
-The [current validation checklist](docs/versioning/nuis-beta-0.19.0-release-checklist.md)
+The [current validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md)
 separates existing CI coverage from focused native, migration and provider checks.
 The [beta-0.12 checklist](docs/versioning/nuis-beta-0.12.0-release-checklist.md)
 remains historical evidence, not a current acceptance result.

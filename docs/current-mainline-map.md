@@ -5,10 +5,10 @@ Use code/tests and the live development tensor to resolve implementation claims.
 
 ## Current Direction
 
-The current `beta-0.19.*` priority is ns-nova application-led development.
-Git history is authoritative; the [dated snapshot](versioning/nuis-beta-0.19.0-snapshot.md)
+The current `beta-0.20.*` priority is ns-nova application-led development.
+Git history is authoritative; the [dated snapshot](versioning/nuis-beta-0.20.0-snapshot.md)
 separates this minor's committed identity from its worktree follow-ups.
-The [validation checklist](versioning/nuis-beta-0.19.0-release-checklist.md) gives
+The [validation checklist](versioning/nuis-beta-0.20.0-release-checklist.md) gives
 operating gates; the [proof index](reference/nuis-native-session-proof-index.md)
 catalogues detailed native-session receipts without duplicating them here.
 
@@ -24,173 +24,77 @@ It keeps pure discovery and backend effect grants separate.
 
 ## Selected Prerequisite
 
-Run from the repository root:
+Use the live tensor rather than copying a task list or a completion percentage.
+The first entry in `mainline_actionable_frontier` is the selected coordinate.
+Print its current acceptance step alongside the application goal:
 
 ```sh
-CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo run -p nuis -- dev-tensor --json
+nuis dev-tensor --json | jq -r '
+  .mainline_actionable_frontier[0] as $selected |
+  .cells[] | ([.architecture, .module, .function] | join("/")) as $id |
+  select($id == $selected or $id == "standard-library/ns-nova/interactive-image-workflow") |
+  [$id, .next_step] | @tsv'
 ```
 
-The goal is `standard-library/ns-nova/interactive-image-workflow`.
-The [declared dependency plan](reference/nuis-development-tensor.mainline.toml)
-selects a prerequisite of this goal, not the globally lowest percentage:
+The [dependency plan](reference/nuis-development-tensor.mainline.toml) selects
+`shader-resource-bindings` for this workflow. The other actionable prerequisites,
+`native-cpu-frame-dispatch` and `native-resource-session-callbacks`, still gate
+`standard-library/ns-nova/persistent-application-session`. The working
+fixed-extent example does not close either contract.
 
-```text
-Rank  Actionable now                         Required for
-1     native-cpu-frame-dispatch (early/10)   persistent-application-session
-2     shader-resource-bindings (early/15)    interactive-image-workflow
-3     native-resource-session-callbacks      persistent-application-session
-      (active/95)
-```
+### Application And Compiler Checkpoint
 
-**Next proof:** feed acknowledged native event replies to the window presentation
-adapter. An event with no presented frame must not repaint the previous frame;
-an event with one frame must hand it off once, without re-executing YIR.
-A native executable silently falling back to embedded YIR does not pass.
-General resource callbacks still gate `standard-library/ns-nova/persistent-application-session`,
-not the start of this experiment. Reopen a lowering case when the application reproduces it.
+- **Established on M2:** the [paired window check](reference/nuis-bootstrap-token-hex.md#live-window-comparison)
+  uses stage0 and the component-seeded compiler to build separate
+  `native-session-aot-bundle:reload` outputs. In `--crop-filter-pair`, a short P6
+  leaves the installed frame and undo state intact. A subsequent 197x93 P6
+  replaces the document in one draw. Its centered 98x46 selection at (49,23)
+  exports from the new source. After panning away, Apply uses the captured
+  center, not the live rectangle. One new mirrored draw installs the crop;
+  the nested 49x23 export matches the original at (73,34). A second Apply
+  after leaving selection mode installs those rows without opening an export.
+  Both the control and recovery windows export the unmirrored 24x11 center
+  at original (85,40) and end at `Finish(9)`.
+- **Independent consumer:** the [paired batch check](reference/nuis-bootstrap-token-hex.md#window-to-batch-handoff)
+  reopened all four actual 24x11 exports. Each strict client sampled the
+  original RGB rows without the window's flip, submitted one 32x24 upload,
+  delivered one new 160x120 Metal preview and ended at `Finish(1)`.
+- **Shader admission:** [reflected fragment bindings](reference/nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings)
+  are checked before worker dispatch. The paired witness compares the incoming
+  YIR target and immutable arguments with the result for each sequence,
+  then checks the physical completion, payload and actual delivery.
+- **Close during draw:** the [held dispatch check](reference/nuis-bootstrap-token-hex.md#held-draw-binding-identity)
+  distinguishes a late frame drained without installation, a refusal without
+  a second fence and a completed frame whose delivery failed.
+- **Upload lifetime:** the [Unix carrier check](reference/nuis-bootstrap-token-hex.md#unix-upload-carriers)
+  verifies that no reference to the original upload remains at the frame
+  boundary. A budget rejection never opens the second carrier. A launched
+  [Metal adapter failure](reference/nuis-bootstrap-token-hex.md#adapter-failure-after-upload)
+  releases it without committing the failed request. Both compiler lanes
+  retained frame 0, exited 83 and reopened the same bundle at `Finish(1)`.
+- **Next proof:** fail output publication after GPU completion but before
+  the worker returns a frame. Check the fence and both carriers separately.
+  Do not infer device retirement from host descriptor release.
+- **Where to change things:** edit state and selection semantics in the
+  [Nuis showcase](../examples/projects/domains/ns_nova_image_showcase);
+  transport and receipt checks belong to the host and provider. The
+  [scripted inputs](../scripts/native_crop_scenario.py) drive the
+  [window check](../scripts/check-native-window-crop-filter.py); the
+  [pixel oracle](../scripts/native_preview_pixels.py) derives independent
+  expected bytes. Do not implement the editor in the test driver.
+- **Evidence boundaries:** the [image showcase proofs](reference/nuis-native-ns-nova-image-showcase.md)
+  cover callback effects, packet flow, failure and delivery. The paired builds
+  demonstrate bounded frontend component migration, not a self-hosted compiler,
+  general GPU parity or a fully native application on every platform.
 
-The [ns-nova image showcase proofs](reference/nuis-native-ns-nova-image-showcase.md)
-track native control, packet windows/uplink, and the packaged headless
-LLVM projection plus live Metal draw. The strict packet frame updates Nuis state
-from a validated draw completion. The mixed-binding callback sends both a
-packet uniform and an owned pixel snapshot in one dispatch. It passes the
-returned RGBA8 frame through the Data output/input pair before Nuis decides
-whether to present it or release it. PixelMagic's Nuis checkerboard helper
-writes the callback's borrowed buffer. Nuis then reads the first pixel, calls
-`recolor_run`, and checks the returned end, write count and checksum. Across
-eight inputs, three draws produce two headless frame digests, matching GPU
-readbacks one and three. Invalid fills and rejected runs release their snapshot
-before Data or draw; a subsequent valid frame still presents. Callback state
-and per-event presentation counts match the reference. The full showcase keeps
-this storage region in its native `render_showcase_frame` helper rather than in
-the registered callback. A paired live-Metal and reference test checks the
-complete window script, including a bad-checksum variant followed by a good frame.
-When the provider instead rejects the second dispatch, the script stops. The
-provider observes no retry or reconnect, and only the first frame and its state
-are published. Cutting the reply connection after the same request also stops
-the session without retry. Callers distinguish refusal from transport loss via
-the strict native exit contract, not stderr. If the second draw executes but
-its complete reply carries a malformed or stale fence, the same artifact returns
-`InvalidCompletion` (88). Only the first draw is published. A fresh launch on
-the same bundle then ignores a no-op without delivery, presents phases 0 and 1,
-and closes on its own two physical receipts. This is not in-process recovery.
-The strict launcher also admits host-driven events with `--event-input stdin`:
-after open the host observes a no-op, then uses the first Metal frame's RGBA
-bytes to choose the next key. Both frames arrive before close, without replay.
-Losing stdin after the first acknowledged frame instead exits 89: no new
-callback, provider retry or Finish, and no replacement of the last successful
-result stream. This identifies host input loss, not provider transport loss.
-The host now reads these callbacks with a bounded reader that publishes State
-and frames together. An invalid or incomplete second reply cannot reissue the
-first frame. This is a host library boundary, not yet an OS window presentation.
+### Resource Callback Backlog
 
-The [2026-11-13 recalibration](reference/nuis-development-tensor-recalibration-2026-11-13.md)
-retains the preceding early/0 checkpoint. Current resource evidence is the
-[short-circuit proof](reference/nuis-native-resource-short-circuit-v1.md):
-fixed-extent synchronous Buffer/Bytes callbacks, flat i64-plus-Bytes State,
-checked errors and early owned returns execute natively. Both nonempty arms
-can rejoin one shared suffix after an untaken inner return, preserving ownership
-and once-only effects. Explicit, inferred and aliased i64 local declarations
-preserve lexical identities through shared semantic type resolution; true
-assignments remain distinct. Flat and nested i64/bool record helpers compose with held
-Bytes through checked calls and allocation-free private value returns. Projections
-check complete records, including unselected subtrees, without consuming owners.
-Boolean validation, negation and same-kind equality/inequality retain exact types
-and nonpublishing checked error paths. Exact bool/i64 parameters compose through
-direct and helper-to-helper calls without integer coercion in native value calls.
-Immutable bool locals cross resource-return outlines as typed value snapshots;
-branch-local flags remain separate from the shared root continuation's scope.
-Same-kind bool shadows retain separate identities across explicit, inferred,
-aliased and mutable/redeclared locals; each enclosing value is restored on exit.
-Bounded i64/bool scalar helpers share the record-helper call graph. Pure logical
-initializers preserve selected-only RHS evaluation; unoutlined non-total RHS
-expressions now fail rather than falling back to eager execution.
-Registration, cache, source-free NSB relocation,
-binary-only launch and final accepted CPU pixel export have scoped regressions.
-
-Canonical negation such as `!(a || helper(...))` now uses the same guarded
-normalization directly, including nested/double negation and original budgets.
-
-Nested resource-read declarations now reuse owned branch pairs and shared
-suffixes. Left/right logical subtrees and negation evaluate reads only on the
-selected path; resources do not enter the pure helper ABI. Lazy left results
-have independent lexical snapshots, and existing terminal continuations are
-forwarded rather than wrapped in redundant helpers.
-
-Read/helper composition now keeps argument reads and pure scalar/record calls
-inside selected owned regions, without widening pure helper signatures.
-Short-circuit bool arguments now preserve left-to-right snapshots and selected
-reads, including nested and multiple arguments.
-Inlined conditional helpers now admit exact bool-controlled `select` over two
-ready same-kind i64/bool values, without selecting records/resources or coercing types.
-Comparison/XOR wrappers now reuse ordered scalar snapshots and guarded logical
-children, including helper arguments and exact i64 ordering comparisons.
-Direct i64 local initialization now uses the same typed snapshots and guarded
-arguments, including inferred and const-alias declarations. Complete source
-proof still precedes extraction, and the existing closure limits remain.
-Direct inline bool conditions now reuse that path through one hygienic snapshot,
-without requiring a source local or duplicating either branch. The snapshot still
-counts toward the original capture limit; both arms retain existing owner joins.
-Directly returned mixed-State fields now use ordered snapshots, including
-`width: width + word(mode >= 0 && bytes_len(saved) == 48)` beside `pixels: move(saved)`.
-Plain State and checked Ok layouts share the contract; terminal cleanup bindings
-retain field order and exact Bytes transfer.
-Direct checked Err codes now use one typed snapshot before terminal cleanup.
-Owned continuations remain guarded even when they capture no Bytes; they are
-not candidates for eager pure-helper return selection.
-Borrowed `buffer_len` now participates in the same scalar vocabulary, such as
-`width: buffer_len(pixels) + word(mode >= 0 && bytes_len(saved) == 48)`.
-Exact `ref Buffer` proof, original expression budgets and scalar snapshot order remain.
-Helper-returned value-record locals now stage their scalar arguments and retain
-the exact nominal binding, including nested projections and const aliases.
-Project record fields to scalar locals before crossing later resource continuations.
-Nested record literal locals now stage scalar leaves in source field order,
-including `let local: Flags = Flags { valid: mode == 0 && buffer_len(pixels) == 6 };`.
-Native local construction now distinguishes pure values from owned mixed State,
-while retaining the shared value-layout limits and exact State rules.
-Record-valued helper fields now execute once and immediately freeze scalar leaves,
-including projected nested results and multiple helper fields. Only scalar
-snapshots cross subsequent resource branches; reconstructed shapes are bounded.
-Previously bound records now use a separate block-local availability proof:
-`let prior: Packet = packet(0, true, 0); let local: Envelope = Envelope { packet: prior, unused: mode == 0 && buffer_len(pixels) == 6 };`.
-Exact nominal nested projections freeze scalar leaves before later resource branches.
-Rebindings and control-flow boundaries invalidate the local table, not the capture ABI.
-Scalar liveness now also handles a lazy field before an existing record field:
-`let local: Envelope = Envelope { unused: mode == 0 && buffer_len(pixels) == 6, packet: prior };`.
-Only completed record projections move before evaluation; repeated/overlapping
-paths share scalar snapshots. New calls, reads and checked arithmetic stay ordered.
-Local-record scalar operands now participate in constructor predicates:
-`let local: Envelope = Envelope { unused: prior.flags.valid && bytes_len(saved) == 48, packet: prior };`.
-The original tree is bounded before exact type-witness proof; witnesses are never
-emitted. Shared pure projections serve both predicates and later record fields,
-including nested paths, indices, helper arguments and comparison/XOR wrappers.
-Standalone scalar declarations now reuse that proof and snapshot planner:
-`let valid: bool = prior.flags.valid && bytes_len(saved) == 48;`.
-Bool/i64 declarations keep their original lexical identity; reads, calls and
-checked arithmetic remain inside the existing owned-region normalization.
-Unchanged or already rewritten declarations stay on the ordinary scalar route.
-Direct resource conditions now reuse that proof without an intermediate declaration:
-`if prior.flags.valid && bytes_len(saved) == 48 { return Result.Ok(Canvas { width: width + 1, pixels: move(saved) }); }`.
-Original arms and suffix remain intact. Checked-error arms use registered outcome
-identity even without held Bytes, rather than selecting owned Results as scalars.
-Generated temporaries remain inside the unchanged 33-input guard budget.
-Directly returned State fields now admit local-record operands:
-`return Result.Ok(Canvas { width: word(prior.flags.valid && bytes_len(saved) == 48), pixels: move(saved) });`.
-Checked error payloads now admit the same operands:
-`return Result.Err(word(prior.flags.valid && bytes_len(saved) == 48));`.
-An immediately following checked error or success State can also use a prior
-record's scalar fields after a guarded boolean initializer. Resource moves and
-copies stay in the State constructor; the continuation does not capture the record.
-Consecutive buffer writes can now intervene: their indices, values and the
-return can reuse the same completed field, while reads and writes stay in order.
-Both i64 store operands may independently short-circuit resource reads. The
-index finishes before the value starts; all four combinations feed one store.
-**Resource-callback backlog (not the selected task):** retain a prior record field in a local that reads back the buffer after
-the write and before the checked return. Preserve selected-only reads,
-borrow lifetimes, lexical identities, whole-state publication and native traps.
-Captured writes,
-resource-changing joins, general resource loops, broader layouts and provider/device
-completion remain separate. CPU export does not establish interactive frame dispatch.
+The [resource lowering proof](reference/nuis-native-resource-short-circuit-v1.md)
+tracks ownership, joins, checked returns and selected-only reads. Store indices
+complete before values and each write occurs once. Retaining a prior record
+field across a post-write buffer read is backlog, not the selected application
+task. Keep moves in the State constructor, preserve lexical identity and do
+not publish State on failure.
 
 Use the [resource example ladder](../examples/projects/domains/README.md#native-cpu-resource-sessions)
 for runnable entrypoints and the [implementation owner map](repo-layout.md#native-resource-session-ownership)
@@ -216,6 +120,7 @@ maintenance do not advance functional tensor scores.
 | Route | Existing Evidence | Remaining Boundary |
 | --- | --- | --- |
 | Embedded-YIR application | Nuis callbacks, real Metal image work, explicit AppKit/headless sessions and provider observations. | The host embeds the YIR lifecycle runtime; not every callback executes through native CPU lowering. |
+| Strict native window | The registered `reload` callback, AppKit window adapter and Metal provider deliver paired, checked uploads and installs. | Bounded strict route only. Neither the embedded host nor a headless digest proves this result. |
 | Native CPU session | Bounded registered callbacks, current State, selected effects, loops/exits, cache and source-free restoration. | Not arbitrary resource/I/O/async capture or a complete native engine. |
 | Native resource session | Fixed-extent Buffer/Bytes and flat i64-plus-Bytes records, bounded ownership, exact registration/NSB/export checkpoints, source-free launch and State-driven CPU canvas export. | Not yet resource loops/helpers, arbitrary mixed layouts, native ns-nova windows or provider/device completion; not pure Nsld finalization. |
 | Nsld private image | Scoped Mach-O/ELF assembly and explicit admission/final-output selection. | Not a self-contained heterogeneous application or full provider/PE parity. |
@@ -253,7 +158,7 @@ commands rather than reproducing their entire history in this router.
 | Basic host CLI | [filesystem_io_report_demo](../examples/projects/tooling/filesystem_io_report_demo), [stdin_runtime_demo](../examples/projects/tooling/stdin_runtime_demo), [cli_report_file_demo](../examples/projects/tooling/cli_report_file_demo) | Native executables with observable I/O and output-file checks. |
 | Text statistics | [cli_wc_demo](../examples/projects/tooling/cli_wc_demo) | One 4096-byte read and ASCII separators, not complete streaming `wc`. |
 | Simple file/image transform | [cli_pgm_invert_demo](../examples/projects/tooling/cli_pgm_invert_demo) | Checked small PGM input/output, not a general image-codec library. |
-| Current application goal | [ns_nova_image_showcase](../examples/projects/domains/ns_nova_image_showcase) | Real Metal processing, compiled export and explicit stateful AppKit window; embedded YIR host runtime remains. |
+| Current application goal | [ns_nova_image_showcase](../examples/projects/domains/ns_nova_image_showcase) | Choose embedded-YIR application or strict native `reload` explicitly. Compare the same registration across compilers. |
 | Small render/uniform route | [ns_nova_showcase](../examples/projects/domains/ns_nova_showcase) | Bounded frame loop, registered render resources and live/replay evidence. |
 | Native CPU canvas | [native_canvas_session_demo](../examples/projects/domains/native_canvas_session_demo) | Nuis pixel callbacks and final accepted RGBA8 State exported as PPM; source-free, CPU-only, no window/provider dispatch. |
 | Native mixed-State canvas | [native_mixed_canvas_session_demo](../examples/projects/domains/native_mixed_canvas_session_demo) | Nuis-owned dimensions, event count, cursor and pixels; complete State publication and source-free final image export. |

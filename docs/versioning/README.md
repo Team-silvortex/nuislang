@@ -12,8 +12,8 @@ below and the [repository cleanup policy](../repo-cleanup-candidates.md) instead
 
 ### Current Line
 
-For `beta-0.19.*`, consult the [dated snapshot](nuis-beta-0.19.0-snapshot.md)
-for committed identity and the [validation checklist](nuis-beta-0.19.0-release-checklist.md)
+For `beta-0.20.*`, consult the [dated snapshot](nuis-beta-0.20.0-snapshot.md)
+for committed identity and the [validation checklist](nuis-beta-0.20.0-release-checklist.md)
 for operating gates. The [mainline map](../current-mainline-map.md) tracks work
 after the snapshot; navigation updates do not create a release.
 
@@ -24,26 +24,14 @@ task. Cargo/protocol versions remain independent from project releases.
 
 ### Previous Minor Checkpoints
 
-The beta-0.18 entry remains `7f61e841` (2026-10-26):
+| Minor entry | Commit | Date | Validation |
+| --- | --- | --- | --- |
+| [beta-0.19.0](nuis-beta-0.19.0-snapshot.md) | `2b392a16` | 2026-11-13 | [Checklist](nuis-beta-0.19.0-release-checklist.md) |
+| [beta-0.18.0](nuis-beta-0.18.0-snapshot.md) | `7f61e841` | 2026-10-26 | [Checklist](nuis-beta-0.18.0-release-checklist.md) |
+| [beta-0.17.0](nuis-beta-0.17.0-snapshot.md) | `ccc16af9` | 2026-10-15 | [Checklist](nuis-beta-0.17.0-release-checklist.md) |
+| [beta-0.16.0](nuis-beta-0.16.0-snapshot.md) | `dff1bdbc` | 2026-10-07 | [Checklist](nuis-beta-0.16.0-release-checklist.md) |
+| [beta-0.15.0](nuis-beta-0.15.0-snapshot.md) | `05951bef` | 2026-09-24 | [Checklist](nuis-beta-0.15.0-release-checklist.md) |
 
-* [Beta-0.18 snapshot](nuis-beta-0.18.0-snapshot.md)
-* [Beta-0.18 validation checklist](nuis-beta-0.18.0-release-checklist.md)
-
-The beta-0.17 entry remains `ccc16af9` (`beta-0.17.0`, 2026-10-15):
-
-* [Beta-0.17 snapshot](nuis-beta-0.17.0-snapshot.md)
-* [Beta-0.17 validation checklist](nuis-beta-0.17.0-release-checklist.md)
-
-The beta-0.16 entry remains `dff1bdbc` (`beta-0.16.0`, 2026-10-07):
-
-* [Beta-0.16 snapshot](nuis-beta-0.16.0-snapshot.md)
-* [Beta-0.16 validation checklist](nuis-beta-0.16.0-release-checklist.md)
-
-The preceding beta-0.15 minor entry remains `05951bef`
-(`beta-0.15.0`, 2026-09-24):
-
-* [Beta-0.15 snapshot](nuis-beta-0.15.0-snapshot.md)
-* [Beta-0.15 validation checklist](nuis-beta-0.15.0-release-checklist.md)
 * [Beta-0.15.9 patch](nuis-beta-0.15.9-patch.md), `585eb409`
 
 Their original acceptance and follow-up dates remain historical. No totals are
