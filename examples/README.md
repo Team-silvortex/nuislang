@@ -1,3 +1,5 @@
+<a href="../README.md"><img align="right" src="../nuis-logo/Nuis_Logo.svg" width="64" height="64" alt="Nuis home"></a>
+
 # Examples
 
 Start with a project when testing the complete toolchain path, a single `.ns`
@@ -12,8 +14,8 @@ but they are not the source of truth for current executable behavior.
 ## Start Here
 
 Use the [current mainline map](../docs/current-mainline-map.md),
-[current snapshot](../docs/versioning/nuis-beta-0.17.0-snapshot.md) and
-[validation checklist](../docs/versioning/nuis-beta-0.17.0-release-checklist.md)
+[current snapshot](../docs/versioning/nuis-beta-0.20.0-snapshot.md) and
+[validation checklist](../docs/versioning/nuis-beta-0.20.0-release-checklist.md)
 for current direction and evidence boundaries. Earlier minor entries belong in
 the [versioning history](../docs/versioning/README.md), not the shortest start path.
 

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nuis | One language. Many targets.</title>
+  <meta name="description" content="An AOT-first systems language for heterogeneous computing. Follow a real frame from CPU to GPU in the ns-nova image application.">
+  <meta name="theme-color" content="#090911">
+  <meta property="og:title" content="Nuis | One language. Many targets.">
+  <meta property="og:description" content="An AOT-first systems language for heterogeneous computing. Follow a real frame from CPU to GPU in the ns-nova image application.">
+  <meta property="og:image" content="https://team-silvortex.github.io/nuislang/nuis-logo/Nuis_Social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Nuis: one language, many targets">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../nuis-logo/Nuis_Logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="orbit.js"></script>
+</head>
+<body>
+  <header class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="44" height="44" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <nav aria-label="Main">
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/docs">Docs</a>
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/examples">Examples</a>
+      <a href="beta-0.20.0.html">Release notes</a>
+    </nav>
+    <a class="github external" href="https://github.com/Team-silvortex/nuislang">GitHub</a>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="headline">
+      <div class="intro">
+        <a class="version" href="beta-0.20.0.html">beta-0.20.0 <span>Developer preview</span></a>
+        <h1 id="headline">One language.<br><em>Many targets.</em></h1>
+        <p>Nuis is an ahead-of-time systems language for heterogeneous computing. Write CPU logic, data transfers and GPU work in one project.</p>
+        <div class="actions">
+          <a class="button" href="#start">Get started <span aria-hidden="true">&darr;</span></a>
+          <a class="button secondary" href="#frame">Explore the code <span aria-hidden="true">&rarr;</span></a>
+        </div>
+      </div>
+      <div class="orbit" aria-hidden="true">
+        <canvas></canvas>
+        <img src="../nuis-logo/Nuis_Logo.svg" alt="" width="320" height="320">
+      </div>
+    </section>
+
+    <section id="frame" class="section wrap">
+      <div>
+        <p class="eyebrow">ns-nova / Image showcase</p>
+        <h2>Follow a frame.</h2>
+        <p>Trace a single draw through <code>render_showcase_frame</code> in the Nuis image app. The CPU prepares pixels, the shader renders them, and the app decides when to present.</p>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/tree/main/examples/projects/domains/ns_nova_image_showcase">Run the Metal example</a>
+      </div>
+      <div class="source">
+        <div class="steps" role="group" aria-label="Frame stages" hidden>
+          <button type="button" aria-controls="prepare">01 Prepare</button>
+          <button type="button" aria-controls="draw">02 Draw</button>
+          <button type="button" aria-controls="present">03 Present</button>
+        </div>
+        <div id="prepare">
+          <a class="filename external" href="https://github.com/Team-silvortex/nuislang/blob/0364202d9697fe350380a42b44c5c0b53f27c2b4/examples/projects/domains/ns_nova_image_showcase/main.ns#L75-L78">main.ns : 75</a>
+          <pre tabindex="0"><code><b>let</b> snapshot: <i>Bytes</i> = copy_bytes(pixels);
+pixels[<samp>0</samp>] = <samp>0</samp>;
+free(pixels);
+<b>if</b> filled == <samp>false</samp> { <b>return</b> state; }</code></pre>
+          <p>The snapshot keeps the source pixels after the private buffer is freed.</p>
+        </div>
+        <div id="draw">
+          <a class="filename external" href="https://github.com/Team-silvortex/nuislang/blob/0364202d9697fe350380a42b44c5c0b53f27c2b4/examples/projects/domains/ns_nova_image_showcase/main.ns#L91-L96">main.ns : 91</a>
+          <pre tabindex="0"><code><b>let</b> storage: <i>Binding</i> = shader_storage_binding(3, snapshot);
+<b>let</b> packet_uniform: <i>Binding</i> = shader_uniform_binding(2, gpu_packet);
+<b>let</b> pipeline: <i>Pipeline</i> = shader_profile_pipeline(
+  <samp>"PixelMagicImageSurface"</samp>);
+<b>let</b> bindings: <i>BindingSet</i> =
+  shader_bind_set(pipeline, packet_uniform, storage);
+<b>let</b> render_result: <i>FrameStatus</i> = shader_result(
+  shader_draw_instanced(pass, gpu_packet,
+    vertex_count, instance_count, bindings));</code></pre>
+          <p>The shader gets the snapshot and the packet delivered by the data plane in a single draw.</p>
+        </div>
+        <div id="present">
+          <a class="filename external" href="https://github.com/Team-silvortex/nuislang/blob/0364202d9697fe350380a42b44c5c0b53f27c2b4/examples/projects/domains/ns_nova_image_showcase/main.ns#L111-L115">main.ns : 111</a>
+          <pre tabindex="0"><code><b>if</b> submitted.present_requested == <samp>1</samp> {
+  cpu_present_frame(host_frame);
+}
+<b>let</b> committed: <i>NovaAppState</i> =
+  NovaAppRuntime.commit_frame(submitted);
+<b>return</b> committed;</code></pre>
+          <p>Only a requested frame reaches the window. The app then commits the transaction.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="start" class="section wrap">
+      <div>
+        <p class="eyebrow">Quick start / CLI</p>
+        <h2>Start on the CPU.</h2>
+        <p>Install Rust and the host LLVM and linker tools for your platform. Check a small file I/O project before building it. No GPU is needed for this check.</p>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang#quick-start">Build and run the project</a>
+      </div>
+      <div class="terminal">
+        <div class="bar">Shell <button id="copy" hidden type="button" aria-live="polite">Copy commands</button></div>
+        <pre tabindex="0"><code id="commands">git clone https://github.com/Team-silvortex/nuislang.git
+cd nuislang
+cargo run --locked -p nuis -- check \
+  examples/projects/tooling/filesystem_io_report_demo</code></pre>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="32" height="32" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <a href="https://github.com/Team-silvortex/nuislang/blob/main/LICENSE">MIT License</a>
+    <a class="external" href="https://github.com/Team-silvortex/nuislang/issues">Report an issue</a>
+  </footer>
+  <script src="examples.js"></script>
+</body>
+</html>

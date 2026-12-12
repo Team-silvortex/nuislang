@@ -216,6 +216,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let iconURL = URL(fileURLWithPath: rootDir, isDirectory: true)
+            .appendingPathComponent("nuis-logo/Nuis_Logo_Transparent.png")
+        if let icon = NSImage(contentsOf: iconURL), icon.isValid {
+            NSApp.applicationIconImage = icon
+        }
+
         do {
             let plan = try parseUiPlan(at: planPath)
             let ppm = try parsePpm(at: imagePath)

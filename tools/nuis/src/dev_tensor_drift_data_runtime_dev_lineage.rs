@@ -177,6 +177,8 @@ pub(crate) const DEV_TENSOR_RUNTIME_DEV_LINEAGE_DRIFT_CHECKS: &[DevTensorDriftCh
         id: "current-beta-repository-frontdoor",
         path: "README.md",
         required_patterns: &[
+            "nuis-logo/README.md",
+            "site/README.md",
             "repository is on `beta-0.20.*`",
             "mainline_actionable_frontier",
             "nuis-bootstrap-token-hex.md#live-window-comparison",

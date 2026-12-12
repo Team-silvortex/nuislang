@@ -79,8 +79,8 @@ to trust first when implementation and future direction are both present.
 
 ## Support / Secondary Directories
 
-* [nuis-logo](../nuis-logo)
-  branding assets
+* [nuis-logo](../nuis-logo/README.md)
+  shared SVG and PNG marks for the repository and first-party tools
 * `target/`
   local build outputs and scratch artifacts; not part of the curated source
   layout and absent from a clean checkout

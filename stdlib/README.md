@@ -1,3 +1,5 @@
+<a href="../README.md"><img align="right" src="../nuis-logo/Nuis_Logo.svg" width="64" height="64" alt="Nuis home"></a>
+
 # Nuis Standard Library And Official Galaxies
 
 This tree contains Nuis library modules, source recipes and registered assets.

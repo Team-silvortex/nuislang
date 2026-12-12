@@ -1,6 +1,7 @@
 """Keep source checkouts clean and their current entrypoints discoverable."""
 
 from datetime import date
+from html.parser import HTMLParser
 from pathlib import Path
 import os
 import re
@@ -10,6 +11,25 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY_ROUTERS = ("README.md", "docs/README.md", "docs/current-mainline-map.md")
+
+
+class ReadmeAssets(HTMLParser):
+    """Collect HTML links and images missed by the Markdown link checker."""
+
+    def __init__(self):
+        super().__init__()
+        self.links = []
+        self.images = []
+        self.sources = {}
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "a" and "href" in attrs:
+            self.links.append(attrs["href"])
+        elif tag == "img":
+            self.images.append(attrs["src"])
+        elif tag == "source" and "srcset" in attrs:
+            self.sources[attrs.get("media")] = attrs["srcset"]
 
 
 def local_markdown_targets(relative):
@@ -23,6 +43,31 @@ def local_markdown_targets(relative):
 
 
 class RepositoryHygiene(unittest.TestCase):
+    def test_logo_variants_and_navigation_resolve_from_each_entrypoint(self):
+        for directory in ("", "docs", "examples", "stdlib", "nuis-logo"):
+            with self.subTest(directory=directory):
+                base = ROOT / directory
+                assets = ReadmeAssets()
+                assets.feed((base / "README.md").read_text(encoding="utf-8"))
+                assets.close()
+                self.assertTrue(assets.images)
+                local_links = [link for link in assets.links if not link.startswith("https://")]
+                for target in (*local_links, *assets.images, *assets.sources.values()):
+                    path = target.split("#", 1)[0]
+                    if path:
+                        self.assertFalse(Path(path).is_absolute(), target)
+                        self.assertTrue((base / path).is_file(), target)
+                if not directory:
+                    self.assertIn("https://team-silvortex.github.io/nuislang/", assets.links)
+                    self.assertIn("nuis-logo/README.md", assets.links)
+                    self.assertIn("nuis-logo/Nuis_Logo_Transparent.png", assets.images)
+                    for scheme, suffix in (("dark", "_Dark"), ("light", "")):
+                        self.assertEqual(assets.sources[f"(prefers-color-scheme: {scheme})"],
+                                         f"nuis-logo/Nuis_Logo{suffix}.svg")
+                elif directory != "nuis-logo":
+                    self.assertIn("../README.md", assets.links)
+                    self.assertIn("../nuis-logo/Nuis_Logo.svg", assets.images)
+
     def test_aot_packer_frontdoor_does_not_absorb_source_generators(self):
         root = ROOT / "tools/yir-pack-aot/src"
         source = (root / "main.rs").read_text(encoding="utf-8")
@@ -97,7 +142,8 @@ class RepositoryHygiene(unittest.TestCase):
                     for suffix in ("snapshot.md", "release-checklist.md")}
         for path in expected:
             self.assertTrue(path.is_file(), path.name)
-        for relative in (*ENTRY_ROUTERS, "docs/reference/README.md", "docs/versioning/README.md"):
+        for relative in (*ENTRY_ROUTERS, "docs/reference/README.md", "docs/versioning/README.md",
+                         "examples/README.md"):
             with self.subTest(path=relative):
                 self.assertTrue(expected <= local_markdown_targets(relative),
                                 "current routers must not point at an earlier minor's operating gates")

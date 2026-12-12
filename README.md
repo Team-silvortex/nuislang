@@ -1,7 +1,21 @@
-# nuislang
-
-> An AOT-first heterogeneous systems language and toolchain built around
-> `nuis -> NIR -> YIR -> registered Nustar backends -> Nsld -> runtime`.
+<p align="center">
+  <a href="nuis-logo/README.md">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="nuis-logo/Nuis_Logo_Dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="nuis-logo/Nuis_Logo.svg">
+      <img src="nuis-logo/Nuis_Logo_Transparent.png" width="160" height="160" alt="Nuis logo assets">
+    </picture>
+  </a>
+</p>
+<h1 align="center">Nuis</h1>
+<p align="center">An AOT-first systems language and toolchain for heterogeneous computing.</p>
+<p align="center">
+  <a href="https://team-silvortex.github.io/nuislang/">Developer preview</a> &middot;
+  <a href="#quick-start">Quick start</a> &middot;
+  <a href="examples/projects/domains/ns_nova_image_showcase/README.md">Image showcase</a> &middot;
+  <a href="examples/README.md">Examples</a> &middot;
+  <a href="docs/README.md">Documentation</a>
+</p>
 
 Nuis treats CPU, shader, kernel, data, network, and C compatibility as
 registered execution domains under shared function/node, clock, GLM, artifact,
@@ -17,9 +31,8 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 ## Current Line
 
 The repository is on `beta-0.20.*`. Git history is authoritative; the dated
-[current snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md) records this
-minor's committed identity separately from worktree follow-ups. Cargo package and protocol versions
-are independent. Use the [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md)
+[current snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md) separates commits from worktree changes.
+Cargo and protocol versions are independent. Use the [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md)
 for operating gates and the [versioning index](docs/versioning/README.md) for history.
 
 The mainline is **ns-nova application-led development**: grow one Nuis-owned
@@ -171,6 +184,7 @@ Read the [native workflow](docs/reference/nuis-native-artifact-workflow.md),
 | [`nustar-packages/`](nustar-packages) | Static manifests, backend registrations, ABI targets and packaged assets |
 | [`stdlib/`](stdlib) | Nuis sources for core, std, PixelMagic, WitSage and ns-nova |
 | [`examples/`](examples) | Runnable projects, source probes, verifier cases and explicit legacy material |
+| [`nuis-logo/`](nuis-logo/README.md), [`site/`](site/README.md) | Logo assets, social preview, project homepage and release notes |
 | [`docs/reference/`](docs/reference) | Current implementation contracts and boundaries |
 | [`docs/versioning/`](docs/versioning) | Minor-line history and long-range policy |
 | [`subprojects/`](subprojects) | Separately owned Vulpoya and Yalivia shells |
@@ -180,6 +194,8 @@ See the [repository layout](docs/repo-layout.md) and
 [documentation index](docs/README.md) before adding another top-level entry.
 
 ## Toolchain Boundaries
+
+`nuis -> NIR -> YIR -> registered Nustar backends -> Nsld -> runtime`
 
 ```text
 nuis             workflow and project frontdoor

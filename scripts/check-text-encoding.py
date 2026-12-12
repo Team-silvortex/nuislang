@@ -12,7 +12,10 @@ from pathlib import Path
 TEXT_SUFFIXES = {
     ".bnf",
     ".c",
+    ".css",
     ".gitignore",
+    ".html",
+    ".js",
     ".json",
     ".ll",
     ".lock",
