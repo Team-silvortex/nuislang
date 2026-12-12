@@ -42,7 +42,7 @@ Chromium executable on your path, from the repository root:
 ```sh
 chromium --headless --hide-scrollbars --window-size=1280,640 \
   --force-device-scale-factor=1 --screenshot="nuis-logo/Nuis_Social.png" \
-  "file://$PWD/site/social.html"
+  site/social.html
 ```
 
 Open Graph metadata points to the PNG deployed with the site.
