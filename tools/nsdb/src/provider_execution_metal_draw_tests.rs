@@ -1,5 +1,8 @@
 use super::*;
 
+const STORAGE: &[u8] = b"// nuis-fragment-storage-u32 3:768\n";
+const UNIFORM: &[u8] = b"// nuis-fragment-uniform-f32x4 2\n";
+
 fn request() -> ProviderRequest {
     let mut request = crate::provider_request::provider_request_from_evidence(
         "provider_buffer_descriptor_contract=nuis-provider-buffer-descriptor-v1;provider_buffer_id=input.pixels;provider_buffer_element_type=u8;provider_buffer_layout=image-2d-row-major:pixel-format=gray8;provider_buffer_shape=2x2;provider_buffer_row_stride_bytes=2;provider_buffer_byte_length=4;provider_buffer_payload_path=pixels.bin;provider_buffer_content_hash=0x1234;provider_kernel_descriptor_contract=nuis-provider-kernel-descriptor-v1;provider_kernel_id=render;provider_kernel_operation=invert;provider_kernel_input_buffer=input.pixels;provider_kernel_output_buffer=output.pixels;provider_kernel_dispatch=2x2x1;provider_kernel_scalar_bindings=max_value:u8:15"
@@ -10,6 +13,50 @@ fn request() -> ProviderRequest {
     request.output_bindings[0].row_stride_bytes = 8;
     request.output_bindings[0].byte_length = 16;
     request
+}
+
+#[test]
+fn preflight_rejects_agreeing_request_and_upload_when_the_asset_disagrees() {
+    let mut request = request();
+    for (name, value) in [
+        ("fragment_uniform_slot", "5"),
+        ("fragment_storage_slot", "8"),
+        ("fragment_storage_count", "2"),
+    ] {
+        request.kernel.scalar_bindings.push(ProviderScalarBinding {
+            name: name.into(),
+            value_type: "u64".into(),
+            value: value.into(),
+        });
+    }
+    let mut args = ShaderDrawArguments {
+        width: 2,
+        height: 2,
+        vertex_count: 3,
+        instance_count: 1,
+    }
+    .to_dispatch();
+    let uniform = ShaderFragmentUniform {
+        slot: 5,
+        bytes: [0; 16],
+    };
+    let storage = yir_domain_shader::ShaderFragmentStorage::from_elements(8, &[1, 2]).unwrap();
+    yir_domain_shader::bind_fragment_resources(&mut args, Some(uniform), Some(&storage)).unwrap();
+    let valid = b"// nuis-fragment-uniform-f32x4 5\n// nuis-fragment-storage-u32 8:2\n";
+    let before = request.clone();
+    for reflection in [
+        None,
+        Some(b"".as_slice()),
+        Some(b"// nuis-fragment-uniform-f32x4 4\n// nuis-fragment-storage-u32 8:2\n"),
+        Some(b"// nuis-fragment-uniform-f32x4 5\n// nuis-fragment-storage-u32 9:2\n"),
+        Some(b"// nuis-fragment-uniform-f32x4 5\n// nuis-fragment-storage-u32 8:3\n"),
+    ] {
+        assert!(prepare_runtime_arguments(&mut request, Some(&args), reflection).is_err());
+        assert_eq!(request, before);
+    }
+    let prepared = prepare_runtime_arguments(&mut request, Some(&args), Some(valid)).unwrap();
+    assert_eq!(prepared, args);
+    assert_eq!(request.runtime_uploads, args.uploads);
 }
 
 #[test]
@@ -24,7 +71,7 @@ fn runtime_draw_binding_changes_only_admitted_scalars() {
     }
     .to_dispatch();
     assert_eq!(
-        prepare_runtime_arguments(&mut request, Some(&arguments)).unwrap(),
+        prepare_runtime_arguments(&mut request, Some(&arguments), Some(b"")).unwrap(),
         arguments
     );
     assert_eq!(render_draw_counts(&request).unwrap(), (3, 2));
@@ -47,7 +94,7 @@ fn invalid_runtime_draw_binding_does_not_mutate_admitted_request() {
             instance_count: instances,
         }
         .to_dispatch();
-        assert!(prepare_runtime_arguments(&mut request, Some(&arguments)).is_err());
+        assert!(prepare_runtime_arguments(&mut request, Some(&arguments), Some(b"")).is_err());
         assert_eq!(request, original);
     }
     let mut request = request();
@@ -59,13 +106,13 @@ fn invalid_runtime_draw_binding_does_not_mutate_admitted_request() {
     }
     .to_dispatch();
     arguments.scalars.insert("resource".to_owned(), 1);
-    assert!(prepare_runtime_arguments(&mut request, Some(&arguments)).is_err());
+    assert!(prepare_runtime_arguments(&mut request, Some(&arguments), Some(b"")).is_err());
 }
 
 #[test]
 fn offline_defaults_and_runtime_counts_share_validation() {
     let mut request = request();
-    let arguments = prepare_runtime_arguments(&mut request, None).unwrap();
+    let arguments = prepare_runtime_arguments(&mut request, None, Some(b"")).unwrap();
     assert_eq!(arguments.scalars["vertex_count"], 4);
     assert_eq!(arguments.scalars["instance_count"], 1);
     request
@@ -110,9 +157,21 @@ fn storage_admission_binds_layout_and_requires_owned_payload_before_mutating_req
         .unwrap(),
     };
     storage.bind_dispatch(&mut arguments).unwrap();
+    #[cfg(unix)]
+    {
+        use crate::provider_carrier_channel_unix::watch::during;
+        let mut over_budget = arguments.clone();
+        over_budget.scalars.insert("instance_count".into(), 258);
+        let mut rejected = original.clone();
+        let (result, carriers) =
+            during(|| prepare_runtime_arguments(&mut rejected, Some(&over_budget), Some(STORAGE)));
+        assert!(result.unwrap_err().contains("vertex/instance budget"));
+        assert_eq!(rejected, original);
+        assert!(carriers.is_empty());
+    }
     let mut admitted = original.clone();
     assert_eq!(
-        prepare_runtime_arguments(&mut admitted, Some(&arguments)).unwrap(),
+        prepare_runtime_arguments(&mut admitted, Some(&arguments), Some(STORAGE)).unwrap(),
         arguments
     );
     assert!(super::super::storage::validate_upload(&admitted)
@@ -170,7 +229,7 @@ fn storage_admission_binds_layout_and_requires_owned_payload_before_mutating_req
         }
         let before = request.clone();
         assert!(
-            prepare_runtime_arguments(&mut request, Some(&invalid)).is_err(),
+            prepare_runtime_arguments(&mut request, Some(&invalid), Some(STORAGE)).is_err(),
             "case {case}"
         );
         assert!(
@@ -178,9 +237,11 @@ fn storage_admission_binds_layout_and_requires_owned_payload_before_mutating_req
             "invalid admission must not partially update request, case {case}"
         );
     }
-    assert!(prepare_runtime_arguments(&mut original.clone(), None)
-        .unwrap_err()
-        .contains("requires runtime upload data"));
+    assert!(
+        prepare_runtime_arguments(&mut original.clone(), None, Some(STORAGE))
+            .unwrap_err()
+            .contains("requires runtime upload data")
+    );
 }
 
 #[test]
@@ -205,7 +266,7 @@ fn uniform_upload_requires_exact_compiled_slot_and_typed_runtime_bytes() {
     uniform.bind_dispatch(&mut arguments).unwrap();
     let mut request = original.clone();
     assert_eq!(
-        prepare_runtime_arguments(&mut request, Some(&arguments)).unwrap(),
+        prepare_runtime_arguments(&mut request, Some(&arguments), Some(UNIFORM)).unwrap(),
         arguments
     );
     assert_eq!(
@@ -247,14 +308,14 @@ fn uniform_upload_requires_exact_compiled_slot_and_typed_runtime_bytes() {
             }
         }
         let before = request.clone();
-        assert!(prepare_runtime_arguments(&mut request, Some(&invalid)).is_err());
+        assert!(prepare_runtime_arguments(&mut request, Some(&invalid), Some(UNIFORM)).is_err());
         assert_eq!(
             request, before,
             "failed admission must not mutate request authority"
         );
     }
     assert!(
-        prepare_runtime_arguments(&mut original, None).is_err(),
+        prepare_runtime_arguments(&mut original, None, Some(UNIFORM)).is_err(),
         "no invented offline uniform defaults"
     );
 }

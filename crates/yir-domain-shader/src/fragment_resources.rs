@@ -1,10 +1,74 @@
 use crate::{
-    ShaderFragmentStorage as Storage, ShaderFragmentUniform as Uniform,
-    SHADER_FRAGMENT_STORAGE_CONTRACT, SHADER_FRAGMENT_UNIFORM_CONTRACT,
+    ShaderFragmentStorage as Storage, ShaderFragmentStorageCapability,
+    ShaderFragmentUniform as Uniform, SHADER_FRAGMENT_STORAGE_CONTRACT,
+    SHADER_FRAGMENT_UNIFORM_CONTRACT,
 };
 use yir_core::provider_runtime_ipc::DispatchArguments;
 
 const MIXED: &str = "nuis-shader-fragment-uniform-storage-v1";
+
+/// The fixed fragment ABI, independent of the backend's upload mechanism.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShaderFragmentLayout {
+    uniform: Option<usize>,
+    storage: Option<ShaderFragmentStorageCapability>,
+}
+
+impl ShaderFragmentLayout {
+    pub fn new(
+        uniform: Option<usize>,
+        storage: Option<ShaderFragmentStorageCapability>,
+    ) -> Result<Self, String> {
+        if uniform.is_some_and(|slot| slot > 30) {
+            return Err("invalid fragment uniform slot".into());
+        }
+        if let Some(s) = storage {
+            s.validate()?;
+            if Some(s.slot) == uniform {
+                return Err("fragment binding slots overlap".into());
+            }
+        }
+        Ok(Self { uniform, storage })
+    }
+
+    /// Read compiler metadata from the caller's verified code asset, not a runtime request.
+    pub fn from_reflection(source: &str) -> Result<Self, String> {
+        Self::new(
+            crate::fragment_uniform_capability(source)?,
+            crate::fragment_storage_capability(source)?,
+        )
+    }
+
+    pub fn uniform_slot(self) -> Option<usize> {
+        self.uniform
+    }
+
+    pub fn storage(self) -> Option<ShaderFragmentStorageCapability> {
+        self.storage
+    }
+
+    /// Unlike a replay descriptor, a live draw must supply its immutable upload body.
+    pub fn admit_live(
+        self,
+        args: &DispatchArguments,
+    ) -> Result<(Option<Uniform>, Option<Storage>), String> {
+        let (uniform, storage) = decode_fragment_resources(args)?;
+        if storage.as_ref().map(|s| s.capability) != self.storage {
+            return Err(
+                "fragment storage slot or length differs from admitted code capability".into(),
+            );
+        }
+        if uniform.map(|u| u.slot) != self.uniform {
+            return Err(
+                "fragment uniform is missing or differs from admitted code capability".into(),
+            );
+        }
+        if let Some(s) = &storage {
+            s.upload.payload()?;
+        }
+        Ok((uniform, storage))
+    }
+}
 
 pub fn bind_fragment_resources(
     args: &mut DispatchArguments,
@@ -116,6 +180,48 @@ mod tests {
                     .extend((0..3).map(|i| (i.to_string(), Value::Int(i)))),
             }
             assert!(uniform(w).is_err(), "case {case}");
+        }
+    }
+
+    #[test]
+    fn reflection_admits_exact_mixed_live_bindings_not_just_their_descriptors() {
+        let source = "// nuis-fragment-uniform-f32x4 7\n// nuis-fragment-storage-u32 11:3\n";
+        let layout = ShaderFragmentLayout::from_reflection(source).unwrap();
+        let mut args = crate::ShaderDrawArguments {
+            width: 4,
+            height: 2,
+            vertex_count: 3,
+            instance_count: 1,
+        }
+        .to_dispatch();
+        let u = Uniform {
+            slot: 7,
+            bytes: [0; 16],
+        };
+        let s = Storage::from_elements(11, &[1, 2, 3]).unwrap();
+        bind_fragment_resources(&mut args, Some(u), Some(&s)).unwrap();
+        assert_eq!(layout.admit_live(&args).unwrap(), (Some(u), Some(s)));
+        assert!(layout.admit_live(&args.descriptor()).is_err());
+        for drift in [
+            source.replace(" 7", " 9"),
+            source.replace("11:3", "12:3"),
+            source.replace("11:3", "11:4"),
+            source.lines().next().unwrap().to_owned(),
+            source.lines().last().unwrap().to_owned(),
+        ] {
+            assert!(ShaderFragmentLayout::from_reflection(&drift)
+                .unwrap()
+                .admit_live(&args)
+                .is_err());
+        }
+        for invalid in [
+            source.replace(" 7", " 07"),
+            source.replace(" 7", " +7"),
+            source.replace("11:3", "7:3"),
+            source.replace("11:3", "11:0"),
+            source.repeat(2),
+        ] {
+            assert!(ShaderFragmentLayout::from_reflection(&invalid).is_err());
         }
     }
 

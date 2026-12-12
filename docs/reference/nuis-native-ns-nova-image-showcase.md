@@ -167,6 +167,54 @@ session on Finish. Physical time must advance within that session; it need not
 restart at zero across processes. This establishes a fresh launch, not resuming
 a failed callback or reusing its device work.
 
+### Reflected fragment bindings
+
+The strict draw path uses three independent inputs: compiler reflection in
+the content-identified code asset, the provider request's declared slots and
+count, and the runtime draw's immutable arguments. Agreement between the
+last two cannot override the first.
+
+1. [ShaderFragmentLayout](../../crates/yir-domain-shader/src/fragment_resources.rs)
+   reads the emitted reflection markers. The bounded layout admits at most one
+   f32x4 uniform and one contiguous read-only u32 array, in distinct slots.
+   Slots and counts use canonical decimal spelling. A descriptor without an
+   upload body can identify a replay, but cannot authorize a live upload.
+2. The [render projection](../../tools/nuis/src/artifact_device_sample_shader_render.rs)
+   derives the request scalars from that layout. During [graph preflight](../../tools/nsdb/src/provider_runtime_dispatch_session.rs),
+   Nsdb hands the registered adapter the same bytes whose length and hash it
+   checked. The [Metal adapter](../../tools/nsdb/src/provider_execution_metal_draw.rs)
+   validates the declaration and live inputs before binding runtime data or
+   launching dependencies. The worker preparation path rechecks the asset;
+   Metal's pipeline reflection still checks the device-side ABI. The common
+   dispatch layer neither parses Shader metadata nor assigns binding slots.
+3. In the [paired desktop check](nuis-bootstrap-token-hex.md#window-to-batch-handoff),
+   the test-only wire probe captures the inbound target and canonical argument
+   descriptor before the reply. For each sequence, the result stream must
+   agree on source YIR, module, instruction, node, resource and arguments.
+   The payload hash, all RGBA bytes, physical completion order and delivered
+   pixels are checked independently. The probe discovers the storage slot;
+   the showcase oracle still requires slots 2 and 3 and the 32x24 sample grid.
+4. For [close during an in-memory crop](nuis-bootstrap-token-hex.md#held-draw-binding-identity),
+   the probe saves the original request **before** signaling that the host
+   can close. A session-local trace records the provider's actual replies
+   before fault injection. A frame must echo the dispatch arguments; an
+   execution refusal identifies the pending sequence without echoing a
+   payload or supplying a completion. Only the first frame is installed.
+5. The [Unix upload witness](nuis-bootstrap-token-hex.md#unix-upload-carriers)
+   checks for the last reference to the uploaded file description independently
+   of the GPU fence. The sender borrows a descriptor from its prepared channel;
+   the receiving worker owns the reference it gets via SCM_RIGHTS. Ordinary
+   path inputs still open a file, and explicitly transferable outputs can
+   still be cloned. The [adapter failure check](nuis-bootstrap-token-hex.md#adapter-failure-after-upload)
+   also requires an actual worker exit and a released upload before the
+   rejection. The failed logical request can only be closed, never retried
+   or counted as a delivered frame.
+
+This does not parse arbitrary MSL or change the IPC or result stream format.
+The probe's request captures are temporary test evidence, not an application
+API. No delivered frame is expected for rejected work. Draining an in-flight
+frame, abandoning a callback and retiring device resources are distinct.
+
 ### Host-driven native events
 
 Launch the same bundle with `nuis run-artifact OUT --native-session window

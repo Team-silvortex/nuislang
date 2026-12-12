@@ -8,6 +8,9 @@ repository.workspace = true
 readme.workspace = true
 description = "Nsdb YIR-layer debugger front-door prototype for the Nuis toolchain."
 
+[features]
+carrier-probes = []
+
 [dependencies]
 nuisc = { path = "../nuisc" }
 ed25519-dalek.workspace = true

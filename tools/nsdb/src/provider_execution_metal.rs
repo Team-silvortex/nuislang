@@ -43,10 +43,21 @@ fn prepare_worker_adapter(
     validate_metal_input_count(output_dir, request, inputs.len())?;
     let (prepared, arguments) = if is_rgba8_render(request) {
         let render = validated_metal_render_request(output_dir, request)?;
+        let vertex = render.vertex_entry;
+        // Fault only the adapter invocation, never the admitted request or
+        // upload. The runner validates the storage carrier before stage lookup.
+        #[cfg(feature = "carrier-probes")]
+        let vertex = if !request.runtime_uploads.is_empty()
+            && crate::provider_carrier_channel_unix::watch::take_missing_entry()
+        {
+            "nuis_probe_missing_vertex".to_owned()
+        } else {
+            vertex
+        };
         (
             crate::provider_runner_metal_render::prepare_rgba8_render_worker_invocation(cache)?,
             vec![
-                format!("literal:{}", render.vertex_entry),
+                format!("literal:{vertex}"),
                 format!("literal:{}", render.fragment_entry),
                 format!("literal:{}", render.width),
                 format!("literal:{}", render.height),
@@ -345,6 +356,14 @@ fn validated_metal_code_asset(
     output_dir: &Path,
     request: &ProviderRequest,
 ) -> Result<(std::path::PathBuf, String), String> {
+    let (path, entry, _) = read_metal_code_asset(output_dir, request)?;
+    Ok((path, entry))
+}
+
+fn read_metal_code_asset(
+    output_dir: &Path,
+    request: &ProviderRequest,
+) -> Result<(std::path::PathBuf, String, Vec<u8>), String> {
     let asset = request
         .code_asset
         .as_ref()
@@ -358,8 +377,9 @@ fn validated_metal_code_asset(
     {
         return Err("Metal request code asset descriptor is incompatible".to_owned());
     }
-    let path = crate::provider_process_adapter::validate_provider_code_asset(output_dir, request)?;
-    Ok((path, asset.entry.clone()))
+    let (path, bytes) =
+        crate::provider_process_adapter::read_verified_provider_code_asset(output_dir, request)?;
+    Ok((path, asset.entry.clone(), bytes))
 }
 
 struct ValidatedMetalRenderRequest {
@@ -381,7 +401,7 @@ fn validated_metal_render_request(
     if !is_rgba8_render(request) || request.input_bindings.len() != 1 {
         return Err("Metal RGBA8 render request shape is incompatible".to_owned());
     }
-    let (code_asset_path, vertex_entry) = validated_metal_code_asset(output_dir, request)?;
+    let (code_asset_path, vertex_entry, code) = read_metal_code_asset(output_dir, request)?;
     let asset = request
         .code_asset
         .as_ref()
@@ -435,22 +455,7 @@ fn validated_metal_render_request(
         return Err("Metal RGBA8 render output descriptor is incompatible".to_owned());
     }
     let (vertex_count, instance_count) = draw::render_draw_counts(request)?;
-    let source = std::fs::read_to_string(&code_asset_path)
-        .map_err(|error| format!("failed to read Metal resource capability: {error}"))?;
-    let uniform_slot = draw::uniform_slot(request)?;
-    if yir_domain_shader::fragment_uniform_capability(&source)? != uniform_slot {
-        return Err(
-            "Metal fragment uniform capability differs from verified code asset".to_owned(),
-        );
-    }
-    let storage_capability = storage::capability(request)?;
-    if yir_domain_shader::fragment_storage_capability(&source)? != storage_capability
-        || storage_capability.is_some_and(|s| Some(s.slot) == uniform_slot)
-    {
-        return Err(
-            "Metal fragment storage capability differs from verified code asset".to_owned(),
-        );
-    }
+    draw::verified_layout(request, &code)?;
     let uniform_upload = draw::uniform_upload(request)?;
     let storage_upload = storage::validate_upload(request)?;
     Ok(ValidatedMetalRenderRequest {

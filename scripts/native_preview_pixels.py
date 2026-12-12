@@ -1,5 +1,6 @@
 """Independent source-to-upload and readback pixel oracles for the native preview gates."""
 import re
+import struct
 
 
 def pixels(width, height):
@@ -30,15 +31,18 @@ def source_upload(src, stride, x0, y0, width, height):
     return bytes(upload)
 
 
-def preview_result(upload, *, threshold):
+def preview_result(upload, *, threshold, grayscale=False):
     rgba, rgb = bytearray(), bytearray()
     for row in range(24):
         line = bytearray()
         for col in range(32):
             pos = 4 * (row * 32 + col)
             r, g, b = (255 - c for c in upload[pos:pos + 3])
-            if threshold:
-                r = g = b = 255 if (77 * r + 150 * g + 29 * b + 128) // 256 >= 129 else 0
+            if grayscale or threshold:
+                luma = (77 * r + 150 * g + 29 * b + 128) // 256
+                if threshold:
+                    luma = 255 if luma >= 129 else 0
+                r = g = b = luma
             line.extend(bytes((r, g, b, 213 if row == col == 0 else 255)) * 5)
         rgba.extend(line * 5)
         rgb.extend(b"".join(line[i:i + 3] for i in range(0, len(line), 4)) * 5)
@@ -56,13 +60,52 @@ def fnv1a64(payload):
     return f"0x{h:016x}"
 
 
-def check_provider_frames(bundle, views, last_tick=0):
+def check_preview_bindings(wire, digest, *, grayscale=False):
+    """Check both the content identities and all four lanes of the preview packet."""
+    fields = wire.split("|")
+    storage = f"fragment.storage.3:immutable-upload-le:u32:768:3072:{digest}"
+    uniform = struct.pack("<4f", 4109 + (65536 if grayscale else 0), 266, 134, 0)
+    expected = f"fragment.uniform.2:immutable-le:f32:4:{fnv1a64(uniform)}:{uniform.hex()}"
+    assert [f for f in fields if f.startswith("fragment.storage.3:")] == [storage], wire
+    assert [f for f in fields if f.startswith("fragment.uniform.2:")] == [expected], wire
+    return storage, expected
+
+
+def check_dispatch_receipt(directory, index, header, frame, rgba):
+    """Join an intercepted live request to the persisted result, not just its pixels."""
+    source, module, instruction, node, resource, wire = (
+        directory / f"dispatch-{index}.txt").read_text().splitlines()
+    for record, key, expected in (
+        (header, "source_yir_fnv1a64", source),
+        (frame, "module", module),
+        (frame, "instruction", instruction),
+        (frame, "node", node),
+        (frame, "resource", resource),
+        (frame, "dispatch_arguments", wire),
+        (frame, "payload_hash", fnv1a64(rgba)),
+    ):
+        assert re.findall(rf'^{key} = "([^"]+)"$', record, re.M) == [expected], (index, key)
+    assert re.findall(r"^index = (\d+)$", frame, re.M) == [str(index)], index
+
+
+def check_provider_frames(bundle, views, last_tick=0, *, color_bindings=False, capture_dir=None):
     stream = (bundle / "nuis.runtime.provider-result-stream.toml").read_text()
     header, *frames = stream.split("[[frame]]\n")
     assert f"frame_count = {len(views)}" in header.splitlines() and len(frames) == len(views)
+    if capture_dir is not None:
+        assert {p.name for p in capture_dir.glob("dispatch-*.txt")} == {
+            f"dispatch-{i}.txt" for i in range(len(views))
+        }, "missing or extra captured draw"
     for i, (rgba, _, digest) in enumerate(views):
         assert (bundle / f"nuis.runtime.provider-result.{i:04}.bin").read_bytes() == rgba, (bundle, i)
-        assert f"fragment.storage.3:immutable-upload-le:u32:768:3072:{digest}" in frames[i], (bundle, i)
+        if capture_dir is not None:
+            check_dispatch_receipt(capture_dir, i, header, frames[i], rgba)
+        if color_bindings:
+            calls = re.findall(r'^dispatch_arguments = "([^"]+)"$', frames[i], re.M)
+            assert len(calls) == 1 and f"index = {i}" in frames[i].splitlines(), frames[i]
+            check_preview_bindings(calls[0], digest)
+        else:
+            assert f"fragment.storage.3:immutable-upload-le:u32:768:3072:{digest}" in frames[i], (bundle, i)
         ticks = re.findall(r'^completion_wire = "nuis-yir-provider-physical-completion-v1\|shader\.clock\.frame\.v1\|'
                            r'apple\.mach-continuous\.v1\|metal\.command-buffer\.completed\|([1-9]\d*)"$', frames[i], re.M)
         assert len(ticks) == 1 and int(ticks[0]) > last_tick, (bundle, i, ticks)

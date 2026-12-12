@@ -1,4 +1,6 @@
 use super::*;
+#[path = "provider_worker_upload_tests.rs"]
+mod upload;
 use std::{
     fs::{self, File},
     io::Read,

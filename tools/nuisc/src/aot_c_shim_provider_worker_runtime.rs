@@ -73,12 +73,14 @@ static void nuis_provider_worker_release_output(void) {
     nuis_provider_worker_input_byte_sum = 0;
 }
 
-static void nuis_provider_worker_release_fds(void) {
+static int nuis_provider_worker_release_fds(void) {
+    int first_error = 0;
     for (size_t index = 0; index < nuis_provider_worker_fd_count; index++) {
-        close(nuis_provider_worker_fds[index]);
+        if (close(nuis_provider_worker_fds[index]) < 0 && !first_error) first_error = errno;
     }
     nuis_provider_worker_fd_count = 0;
     nuis_provider_worker_input_fd_count = 0;
+    return first_error;
 }
 
 static int64_t nuis_provider_worker_receive_fail(int64_t status) {

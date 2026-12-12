@@ -172,15 +172,32 @@ pub(crate) fn encode_provider_worker_reply(
     Ok(frame)
 }
 
+#[cfg(unix)]
+pub(crate) fn decode_provider_worker_failure(
+    frame: &[u8],
+    descriptor_count: usize,
+) -> Result<Option<(&str, i32)>, String> {
+    let Some(fields) = frame.strip_prefix(b"NUISPWUE1\t") else {
+        return Ok(None);
+    };
+    if descriptor_count != 0 {
+        return Err("provider worker error receipt carries descriptors".to_owned());
+    }
+    let (stage, status) = std::str::from_utf8(fields)
+        .map_err(|_| "provider worker error receipt is not UTF-8")?
+        .split_once('\t')
+        .ok_or("provider worker error receipt is missing its status")?;
+    validate_frame_token(stage, "failure stage")?;
+    let status = status
+        .parse()
+        .map_err(|_| "provider worker error status is invalid")?;
+    Ok(Some((stage, status)))
+}
+
 pub(crate) fn decode_provider_worker_reply(
     frame: &[u8],
     received_output_descriptor_count: usize,
 ) -> Result<ProviderWorkerReplyEnvelope, String> {
-    if let Some(error) = frame.strip_prefix(b"NUISPWUE1\t") {
-        let error = std::str::from_utf8(error)
-            .map_err(|_| "provider worker error receipt is not UTF-8".to_owned())?;
-        return Err(format!("provider worker reported {error}"));
-    }
     let header_end = frame
         .iter()
         .position(|byte| *byte == b'\n')

@@ -183,13 +183,42 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
     assert!(resource
         .evidence
         .contains("successfully closed RGBA8 State"));
-    assert_eq!(
-        (
-            find("native-cpu-frame-dispatch").status,
-            find("native-cpu-frame-dispatch").progress
-        ),
-        ("early", 10)
-    );
+    for (name, progress) in [
+        ("native-cpu-frame-dispatch", 60),
+        ("shader-resource-bindings", 50),
+        ("interactive-image-workflow", 40),
+        ("lifecycle-failure-resource-safety", 25),
+    ] {
+        let cell = find(name);
+        assert_eq!((cell.status, cell.progress), ("active", progress), "{name}");
+        assert!(!cell.bootstrap_critical);
+    }
+    let shader = find("shader-resource-bindings");
+    assert!(shader.evidence.contains("uniform 2"));
+    assert!(shader.evidence.contains("storage 3"));
+    assert!(shader.evidence.contains("ShaderFragmentLayout"));
+    assert!(shader.evidence.contains("Unix upload reference"));
+    assert!(shader
+        .validation_command
+        .contains("provider_worker_transport_unix"));
+    assert!(shader
+        .validation_command
+        .contains("provider_execution_metal"));
+    assert!(shader
+        .validation_command
+        .contains("--showcase-reload-gray-live"));
+    assert!(shader
+        .validation_command
+        .contains("--showcase-reload-close-live"));
+    assert!(shader
+        .validation_command
+        .contains("--showcase-reload-reject-live"));
+    assert!(find("interactive-image-workflow")
+        .evidence
+        .contains("unmirrored 24x11 P6"));
+    assert!(find("native-cpu-frame-dispatch")
+        .evidence
+        .contains("window-to-batch"));
     assert!(resource.blocker.contains("provider/device completion"));
     assert!(resource
         .evidence

@@ -1,11 +1,12 @@
 """Verify pending source edits and installed Metal pixels through the window responder."""
+import io
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 
-from native_preview_pixels import check_provider_frames, pixels, ppm, preview_result, source_crop, source_upload
+from native_preview_pixels import check_provider_frames, fnv1a64, pixels, ppm, preview_result, source_crop, source_upload
 
 
 def check_key_replies(stdout, expected):
@@ -163,12 +164,13 @@ def check_apply(scratch, launcher, bundle, lane, last_tick):
     assert (work / "neighbor.ppm").read_bytes() == source_crop(source, 16, 34, 63, width=30, height=71)
     assert (work / "before.ppm").read_bytes() == views[0][1]
     assert (work / "nested.ppm").read_bytes() == source_crop(source, 24, 52, 63, width=15, height=35)
-    check_frames(bundle, work, views, last_tick)
+    last_tick = check_frames(bundle, work, views, last_tick)
     file_reopen = scratch / f"{lane}-compact" / "installed-4.rgba"
     assert (work / "installed-1.rgba").read_bytes() == file_reopen.read_bytes()
     print(f"strict-window-apply: {lane} applied the captured 30x71, not the live neighbor; "
           f"slot 3 {views[1][2]} matches file reopen, Finish(2)", flush=True)
     check_no_frame_apply(launcher, bundle, original, source)
+    return last_tick
 
 
 def check_no_frame_apply(launcher, bundle, original, source):
@@ -193,11 +195,222 @@ def check_no_frame_apply(launcher, bundle, original, source):
     print("strict-window-apply: no-frame replacement discarded, staged input consumed, Finish(0)", flush=True)
 
 
+def provider_requests(count):
+    return ["connect", *(f"dispatch:{i}" for i in range(count)), f"finish:{count}"]
+
+
+def check_staging_stream(launcher, bundle, original, tail, frames, last_tick):
+    # A second Space in the window sends an ordinary event. Force apply-staged
+    # on the wire as well: an uncleared slot would now present the old crop.
+    commands = [f"event 1,{ord(c)}\n".encode() for c in "C2358"]
+    commands.extend([b"stage-selection\n", b"event 1,49\n", *tail, b"close 0,0\n"])
+    run = subprocess.run([
+        launcher, "run-artifact", bundle, "--native-session", "reload", "--open-args", "160,120",
+        "--input-file", original, "--event-input", "stdin",
+    ], input=b"".join(commands), capture_output=True, timeout=240,
+        env=dict(os.environ, NUIS_TRACE_PROVIDER_REQUESTS="1"))
+    assert run.returncode == 0, run.stderr
+    assert re.findall(rb"^nuis: provider_request=(.*)$", run.stderr, re.M) == [
+        request.encode() for request in provider_requests(len(frames))], run.stderr
+    replies = io.BytesIO(run.stdout)
+    previous = None
+    for seq, command in enumerate([b"", *commands]):
+        role = "open" if seq == 0 else "close" if seq == len(commands) else "event"
+        count = int(seq in frames)
+        if count:
+            assert replies.readline() == f"nuis-event-v1\tframe\t{seq}\t160\t120\t76800\n".encode(), seq
+            assert replies.read(76800) == frames[seq][0], seq
+        prefix = f"nuis-event-v1\t{role}\t{seq}\t{count}\t".encode()
+        reply = replies.readline()
+        assert reply.startswith(prefix) and reply.endswith(b"\n"), (seq, reply[:100])
+        state = reply[len(prefix):-1]
+        if command == b"stage-selection\n" or (not count and command.startswith(b"replace ")):
+            assert state and state == previous, (seq, "staging or rejected input changed State")
+        previous = state
+    # run-artifact appends its provider count after the native close ack.
+    trailer = replies.read()
+    assert trailer == f"  native_draw_provider_invocations: {len(frames)}\n".encode(), trailer[:160]
+    return check_provider_frames(bundle, list(frames.values()), last_tick), run.stdout
+
+
+def check_supersede(scratch, launcher, probe, bundle, lane, last_tick):
+    root = scratch / f"{lane}-supersede"
+    root.mkdir()
+    source = pixels(63, 141)
+    original = root / "original.ppm"
+    original.write_bytes(ppm(63, 141, source))
+    other = pixels(30, 71)
+    replacement = root / "replacement.ppm"
+    replacement.write_bytes(ppm(30, 71, other))
+    short = root / "short.ppm"
+    short.write_bytes(replacement.read_bytes()[:-1])
+    full, staged, neighbor = [source_upload(source, 63, *rect)
+                              for rect in [(0, 0, 63, 141), (17, 34, 30, 71), (16, 34, 30, 71)]]
+    new = source_upload(other, 30, 0, 0, 30, 71)
+    assert len({full, staged, neighbor, new}) == 4
+    pending = source_crop(source, 16, 34, 63, width=30, height=71)
+    from_file = source_crop(other, 7, 18, 30, width=15, height=35)
+    from_crop = source_crop(source, 17 + 7, 34 + 18, 63, width=15, height=35)
+    assert from_file != from_crop
+
+    for path, winner, final in [
+        (replacement, new, from_file),
+        (short, neighbor, source_crop(source, 15, 34, 63, width=30, height=71)),
+    ]:
+        truncated = path == short
+        view = preview_result(winner, threshold=False)
+        # 8 is replace, 9 is apply-staged. Even a zero-frame replace retires the slot.
+        frames = {9: view} if truncated else {8: view, 9: view}
+        data = path.read_bytes()
+        tail = [f"replace {len(data)} 1,32\n".encode() + data, b"apply-staged 1,32\n"]
+        last_tick, _ = check_staging_stream(launcher, bundle, original, tail, frames, last_tick)
+        last_tick = check_staging_window(
+            scratch, probe, bundle, original, root / path.stem, last_tick,
+            staging=["stage-selection", "1:18", f"open:{path}"],
+            uploads=[full, neighbor] if truncated else [full, new, new],
+            pending=pending, final=final, truncated=truncated)
+        print(f"strict-window-supersede{'-short' if truncated else ''}: {lane} slot 3 {view[2]}, "
+              f"stdin Finish({len(frames)}), window Finish({len(frames) + 1})", flush=True)
+
+    # Reverse priority using the very same valid file. Open is window-local
+    # until Space, so no replace command should reach the runtime this time.
+    assert replacement.read_bytes() == ppm(30, 71, other)
+    last_tick = check_staging_window(
+        scratch, probe, bundle, original, root / "selection", last_tick,
+        staging=[f"open:{replacement}", "stage-selection", "1:18"],
+        uploads=[full, staged, staged], pending=pending, final=from_crop)
+    print(f"strict-window-selection-wins: {lane} retained full save and live (16,34) export; "
+          f"both redraws matched staged (17,34) slot 3 {fnv1a64(staged)}, nested export (24,52), "
+          f"last tick {last_tick}, Finish(3)", flush=True)
+
+    # Stage (17,34), move and stage (16,34), then leave (15,34) live.
+    # In the stream, select inside the winning image between the two applies.
+    # Even replaying the *same* snapshot would now draw the wrong pixels.
+    live = source_upload(source, 63, 15, 34, 30, 71)
+    nested = source_upload(source, 63, 16 + 7, 34 + 18, 15, 35)
+    assert len({full, staged, neighbor, live, nested}) == 5
+    tail = [b"stage-selection\n", b"event 1,49\n", b"apply-staged 1,32\n",
+            b"event 1,67\n", b"apply-staged 1,32\n"]
+    frames = {10: preview_result(neighbor, threshold=False), 12: preview_result(nested, threshold=False)}
+    last_tick, transcript = check_staging_stream(launcher, bundle, original, tail, frames, last_tick)
+    last_tick = check_staging_window(
+        scratch, probe, bundle, original, root / "restaged", last_tick,
+        staging=["stage-selection", "1:18", "stage-selection", "1:18"],
+        uploads=[full, neighbor, neighbor],
+        pending=source_crop(source, 15, 34, 63, width=30, height=71),
+        final=source_crop(source, 23, 52, 63, width=15, height=35))
+    print(f"strict-window-restaged: {lane} pending (15,34), both redraws matched (16,34) "
+          f"{frames[10][2]}, second forced apply drew nested (23,52) {frames[12][2]}, "
+          f"stdin Finish(2), window Finish(3), last tick {last_tick}", flush=True)
+    retained, cleared = check_empty_stage(scratch, launcher, probe, bundle, lane, last_tick,
+                                           original, source, full, staged)
+    return {"restaged": transcript, "retained": retained, "cleared": cleared}
+
+
+def check_empty_stage(scratch, launcher, probe, bundle, lane, last_tick, original, source, full, staged):
+    # Both streams have already captured (17,34) and panned left. Leaving
+    # selection mode is an edit, not a request to discard the captured bytes.
+    reset, apply = b"event 1,90\n", b"apply-staged 1,32\n"
+    last_tick, retained = check_staging_stream(
+        launcher, bundle, original, [reset, apply],
+        {9: preview_result(staged, threshold=False)}, last_tick)
+
+    # Insert an empty capture before apply. Then select again and force a
+    # second apply to check both the committed source and the consumed slot.
+    fresh = source_upload(source, 63, 16, 35, 31, 70)
+    assert len({full, staged, fresh}) == 3
+    frames = {10: preview_result(full, threshold=False), 12: preview_result(fresh, threshold=False)}
+    last_tick, cleared = check_staging_stream(
+        launcher, bundle, original, [reset, b"stage-selection\n", apply, b"event 1,67\n", apply],
+        frames, last_tick)
+    last_tick = check_staging_window(
+        scratch, probe, bundle, original, original.parent / "cleared", last_tick,
+        staging=["stage-selection", "1:18", "Z:6", "stage-selection"],
+        uploads=[full, full, full], pending=None,
+        final=source_crop(source, 16, 35, 63, width=31, height=70))
+    print(f"strict-window-cleared: {lane} reset alone kept {fnv1a64(staged)}, empty staging drew nothing; "
+          f"both redraws matched full {frames[10][2]}, fresh (16,35) {frames[12][2]}, "
+          f"stdin Finish(1)/Finish(2), window Finish(3), last tick {last_tick}", flush=True)
+    return retained, cleared
+
+
+def check_staging_window(scratch, probe, bundle, original, work, last_tick, *,
+                         staging, uploads, pending, final, truncated=False):
+    work.mkdir()
+    views = [preview_result(upload, threshold=False) for upload in uploads]
+    final_key = "1:18" if truncated else "C:8"
+
+    run = subprocess.run([
+        scratch / "NativeWindow", probe, bundle, "160,120", "--registration", "reload",
+        "--input-file", original, "--require-initial-frame",
+        *(arg for i in range(len(views)) for arg in ("--capture-installed", work / f"installed-{i}.rgba")),
+        *(arg for i in range(3) for arg in ("--save-to", work / f"saved-{i}.ppm")),
+        "--check-keys", "C:8", "2:19", "3:20", "5:23", "8:28", *staging,
+        f"export:{work / 'pending.ppm'}", "save", " :49",
+        f"export:{work / 'after.ppm'}", "save", " :49", "save", final_key, f"export:{work / 'final.ppm'}",
+    ], cwd=work, capture_output=True, text=True, timeout=240,
+        env=dict(os.environ, NUIS_TEST_WINDOW_WIRE="capture-upload", NUIS_TEST_BATCH_UPLOAD_DIR=str(work),
+                 NUIS_TRACE_PROVIDER_REQUESTS="1"))
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert re.findall(r"^nuis: provider_request=(.*)$", run.stderr, re.M) == provider_requests(len(views)), run.stderr
+    after = 1 if truncated else 2
+    total = len(views)
+    # File Open is window-local. Staging takes a wire sequence number
+    # without passing through the ordinary key responder.
+    edits = [action for action in staging if not action.startswith("open:")]
+    keys = "".join(action[0] for action in edits if action != "stage-selection")
+    check_key_replies(run.stdout, [(ord(c), False, 1) for c in "C2358" + keys] +
+                      [(32, not truncated, after), (32, True, total), (ord(final_key[0]), False, total)])
+    pending_seq = 7 + len(edits)
+    close_seq = pending_seq + 6
+    assert re.findall(r"^ack=(\d+) ", run.stdout, re.M) == [
+        str(i) for i in range(close_seq + 1) if i - pending_seq not in (0, 2, 5)], run.stdout
+    for seq, edit in enumerate(edits, 7):
+        if edit == "stage-selection":
+            assert f"ack={seq} no-frame assignments=1" in run.stdout.splitlines(), run.stdout
+    exports = [("pending", pending, 1), ("after", pending if truncated else None, after),
+               ("final", final, total)]
+    expected_exports = []
+    for name, data, assignment in exports:
+        path = work / f"{name}.ppm"
+        if data is None:
+            assert not path.exists(), path
+            expected_exports.append(f"no-selection assignments={assignment}")
+        else:
+            assert path.read_bytes() == data, path
+            expected_exports.append(f"written assignments={assignment}")
+    assert re.findall(r"^source-export=(.*)$", run.stdout, re.M) == expected_exports, run.stdout
+    assert re.findall(r"^saved-presented assignment=(\d+)$", run.stdout, re.M) == ["1", str(after), str(total)]
+    assert run.stdout.splitlines()[-2:] == [
+        f"ack={close_seq} no-frame assignments={total}", f"native-window-finished assignments={total}"]
+    (work / "acks").write_text(run.stdout)
+    for i, upload in enumerate(uploads):
+        assert (work / f"slot3-{i}.rgba").read_bytes() == upload, (work, i)
+    for i, assignment in enumerate([1, after, total]):
+        assert (work / f"saved-{i}.ppm").read_bytes() == views[assignment - 1][1], (work, i)
+    return check_frames(bundle, work, views, last_tick)
+
+
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("the live evidence check requires Python assertions")
-    scratch, launcher, stage0, candidate = (Path(arg).resolve() for arg in sys.argv[1:])
+    scratch, launcher, stage0, candidate, probe = (Path(arg).resolve() for arg in sys.argv[1:])
+    transcripts = {}
     for lane, bundle in [("stage0", stage0), ("candidate", candidate)]:
         last_tick = check(scratch, launcher, bundle, lane)
         last_tick = check_compact(scratch, launcher, bundle, lane, last_tick)
-        check_apply(scratch, launcher, bundle, lane, last_tick)
+        last_tick = check_apply(scratch, launcher, bundle, lane, last_tick)
+        transcripts[lane] = check_supersede(scratch, launcher, probe, bundle, lane, last_tick)
+    for case, replies in transcripts["stage0"].items():
+        assert replies == transcripts["candidate"][case], (case, "wire replies differ")
+    files = ["acks", "final.ppm"]
+    for i in range(3):
+        files.extend([f"slot3-{i}.rgba", f"installed-{i}.rgba", f"saved-{i}.ppm"])
+    for case in ("selection", "restaged", "cleared"):
+        reference = scratch / "stage0-supersede" / case
+        actual = scratch / "candidate-supersede" / case
+        for name in files + ([] if case == "cleared" else ["pending.ppm"]):
+            assert (reference / name).read_bytes() == (actual / name).read_bytes(), (case, name)
+    print("strict-window-selection-wins: stage0 and candidate matched uploads, frames, exports, saves and acks")
+    print("strict-window-restaged: both window outputs and strict wire replies matched")
+    print("strict-window-cleared: both window outputs and both strict control streams matched")

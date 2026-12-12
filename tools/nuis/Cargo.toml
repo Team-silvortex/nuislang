@@ -12,7 +12,7 @@ description = "Front-door workflow tool for the Nuis toolchain."
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nuis_window_wire_probe)'] }
 
 [features]
-live-window-probes = []
+live-window-probes = ["nsdb/carrier-probes"]
 
 [[example]]
 name = "window_wire_probe"

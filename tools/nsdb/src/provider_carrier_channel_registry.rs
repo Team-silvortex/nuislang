@@ -1,8 +1,9 @@
 use crate::provider_carrier_channel::encode_provider_carrier_frames;
 #[cfg(unix)]
 use crate::provider_carrier_channel_unix::InheritedFdCarrier;
+#[cfg(unix)]
+use std::os::fd::{AsFd, BorrowedFd};
 use std::{
-    fs::File,
     io::Write,
     process::{Child, Command, Stdio},
 };
@@ -102,10 +103,10 @@ impl PreparedProviderCarrierChannel {
     }
 
     #[cfg(unix)]
-    pub(crate) fn try_clone_worker_descriptor(&self) -> Result<Option<File>, String> {
+    pub(crate) fn worker_descriptor(&self) -> Option<BorrowedFd<'_>> {
         match self {
-            Self::InheritedFd(carrier) => carrier.try_clone_descriptor().map(Some),
-            Self::FramedStdin(_) => Ok(None),
+            Self::InheritedFd(carrier) => Some(carrier.as_fd()),
+            Self::FramedStdin(_) => None,
         }
     }
 }

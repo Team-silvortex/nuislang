@@ -30,13 +30,19 @@ pub(crate) fn select_provider_session_adapter(
     (runner_execution_mode == "real-device-provider-runner").then_some(LOGICAL_REQUEST_PROCESS)
 }
 
+enum LeaseState {
+    Open,
+    Active(String),
+    Failed,
+    Closed,
+}
+
 pub(crate) struct ProviderSessionLease {
     lease_id: String,
     provider_family: String,
     adapter: ProviderSessionAdapter,
     next_sequence: usize,
-    active_request: Option<String>,
-    status: &'static str,
+    state: LeaseState,
 }
 
 pub(crate) struct ProviderSessionRequest {
@@ -70,8 +76,7 @@ impl ProviderSessionLease {
             provider_family: provider_family.to_owned(),
             adapter,
             next_sequence: 0,
-            active_request: None,
-            status: "open",
+            state: LeaseState::Open,
         }
     }
 
@@ -80,7 +85,7 @@ impl ProviderSessionLease {
         request_id: &str,
         output_roles: &[String],
     ) -> Result<ProviderSessionRequest, String> {
-        if self.status != "open" || self.active_request.is_some() {
+        if !matches!(self.state, LeaseState::Open) {
             return Err("provider session lease cannot begin another request".to_owned());
         }
         let unique_roles = output_roles.iter().collect::<BTreeSet<_>>();
@@ -92,7 +97,6 @@ impl ProviderSessionLease {
             return Err("provider session output roles are invalid".to_owned());
         }
         let sequence = self.next_sequence;
-        self.active_request = Some(request_id.to_owned());
         let output_handles = output_roles
             .iter()
             .map(|role| ProviderSessionOutputHandle {
@@ -104,6 +108,7 @@ impl ProviderSessionLease {
                 ),
             })
             .collect::<Vec<_>>();
+        self.state = LeaseState::Active(output_handles[0].handle_id.clone());
         Ok(ProviderSessionRequest {
             lease_id: self.lease_id.clone(),
             session_adapter_id: self.adapter.adapter_id,
@@ -117,20 +122,33 @@ impl ProviderSessionLease {
         })
     }
 
-    pub(crate) fn complete_request(&mut self, request_id: &str) -> Result<(), String> {
-        if self.active_request.as_deref() != Some(request_id) {
+    pub(crate) fn complete_request<T>(
+        &mut self,
+        request: &ProviderSessionRequest,
+        execution: Result<T, String>,
+    ) -> Result<T, String> {
+        if !matches!(&self.state, LeaseState::Active(id) if *id == request.output_handle_id) {
             return Err("provider session request completion is out of order".to_owned());
         }
-        self.active_request = None;
-        self.next_sequence += 1;
-        Ok(())
+        // A failed invocation retires the logical request, but grants neither
+        // an output nor permission to reuse the sequence. Workers close separately.
+        if execution.is_ok() {
+            self.next_sequence += 1;
+            self.state = LeaseState::Open;
+        } else {
+            self.state = LeaseState::Failed;
+        }
+        execution
     }
 
     pub(crate) fn close(&mut self) -> Result<(), String> {
-        if self.status != "open" || self.active_request.is_some() {
-            return Err("provider session lease cannot close with an active request".to_owned());
+        match self.state {
+            LeaseState::Open | LeaseState::Failed => self.state = LeaseState::Closed,
+            LeaseState::Closed => return Err("provider session lease is already closed".to_owned()),
+            LeaseState::Active(_) => {
+                return Err("provider session lease cannot close with an active request".to_owned());
+            }
         }
-        self.status = "closed";
         Ok(())
     }
 }
@@ -160,7 +178,7 @@ mod tests {
         assert!(lease
             .begin_request_with_output_roles("add", &roles)
             .is_err());
-        lease.complete_request("affine").expect("complete");
+        lease.complete_request(&first, Ok(())).expect("complete");
         assert_eq!(
             lease
                 .begin_request_with_output_roles("add", &roles)
@@ -168,6 +186,31 @@ mod tests {
                 .sequence,
             1
         );
+    }
+
+    #[test]
+    fn failed_request_can_only_close_without_committing_or_reusing_its_sequence() {
+        let adapter = select_provider_session_adapter("real-device-provider-runner").unwrap();
+        let mut lease = ProviderSessionLease::open("trace", "data:host", adapter);
+        let roles = ["output.result".to_owned()];
+        let first = lease
+            .begin_request_with_output_roles("draw", &roles)
+            .unwrap();
+        lease.complete_request(&first, Ok(())).unwrap();
+        let second = lease
+            .begin_request_with_output_roles("draw", &roles)
+            .unwrap();
+        assert!(lease.complete_request(&first, Ok(())).is_err());
+        assert!(lease.close().is_err());
+        let failed = lease.complete_request(&second, Err::<(), _>("adapter failed".into()));
+        assert_eq!(failed.unwrap_err(), "adapter failed");
+        assert_eq!(lease.next_sequence, 1);
+        assert!(lease.complete_request(&second, Ok(())).is_err());
+        assert!(lease
+            .begin_request_with_output_roles("draw", &roles)
+            .is_err());
+        lease.close().unwrap();
+        assert!(lease.close().is_err());
     }
 
     #[test]

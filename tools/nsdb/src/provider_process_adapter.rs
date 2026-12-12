@@ -314,6 +314,13 @@ pub(crate) fn validate_provider_code_asset(
     output_dir: &Path,
     request: &ProviderRequest,
 ) -> Result<PathBuf, String> {
+    read_verified_provider_code_asset(output_dir, request).map(|(path, _)| path)
+}
+
+pub(crate) fn read_verified_provider_code_asset(
+    output_dir: &Path,
+    request: &ProviderRequest,
+) -> Result<(PathBuf, Vec<u8>), String> {
     let asset = request
         .code_asset
         .as_ref()
@@ -328,7 +335,7 @@ pub(crate) fn validate_provider_code_asset(
     if asset_bytes.len() != asset.byte_length || fnv1a64_hex(&asset_bytes) != asset.content_hash {
         return Err("provider code asset size/hash evidence mismatch".to_owned());
     }
-    Ok(asset_path)
+    Ok((asset_path, asset_bytes))
 }
 
 pub(crate) fn provider_output_manifest(request: &ProviderRequest) -> (Vec<String>, Vec<usize>) {

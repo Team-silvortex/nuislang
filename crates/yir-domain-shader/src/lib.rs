@@ -13,7 +13,9 @@ mod flow_state;
 mod fragment_resources;
 mod fragment_storage;
 mod fragment_uniform;
-pub use fragment_resources::{bind_fragment_resources, decode_fragment_resources};
+pub use fragment_resources::{
+    bind_fragment_resources, decode_fragment_resources, ShaderFragmentLayout,
+};
 pub use fragment_storage::{
     fragment_storage_capability, ShaderFragmentStorage, ShaderFragmentStorageCapability,
     FRAGMENT_STORAGE_CAPABILITY_MARKER, SHADER_FRAGMENT_STORAGE_CONTRACT,

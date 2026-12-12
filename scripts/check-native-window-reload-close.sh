@@ -57,12 +57,12 @@ if [[ $outcome == complete ]]; then
   mv "$stream" "$dir/control.toml"
 else
   case $outcome in
-    interrupt) grep -Fxq 'window probe: truncated verified frame sequence=1 missing_bytes=1' "$dir/log" ;;
-    malformed|stale)
+    interrupt|malformed|stale)
       tag=Malformed
+      if [[ $outcome == interrupt ]]; then tag=$'Truncated\t1'; fi
       if [[ $outcome == stale ]]; then tag=Stale; fi
-      grep '^window probe delivered ' "$dir/log" >"$dir/mutations"
-      printf 'window probe delivered %s completion sequence=1\n' "$tag" | diff -u - "$dir/mutations"
+      grep $'^fault\t' "$dir/provider-replies.tsv" >"$dir/mutations"
+      printf 'fault\t1\t%s\n' "$tag" | diff -u - "$dir/mutations"
       ;;
     refuse) grep -Fq 'Metal unbound draw count exceeds admitted vertex/instance budget' "$dir/log" ;;
   esac

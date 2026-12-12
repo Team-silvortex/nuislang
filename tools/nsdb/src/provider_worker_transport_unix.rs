@@ -4,8 +4,9 @@ use crate::provider_worker_descriptor_capability::{
     PROVIDER_WORKER_OUTPUT_DESCRIPTOR_CAPABILITY_CONTRACT,
 };
 use crate::provider_worker_request::{
-    decode_provider_worker_reply, decode_provider_worker_request, encode_provider_worker_request,
-    render_role_manifest, validate_frame_token, MAX_PROVIDER_WORKER_DESCRIPTORS,
+    decode_provider_worker_failure, decode_provider_worker_reply, decode_provider_worker_request,
+    encode_provider_worker_request, render_role_manifest, validate_frame_token,
+    MAX_PROVIDER_WORKER_DESCRIPTORS,
 };
 use std::{
     io::Read,
@@ -40,6 +41,12 @@ fn set_message_control_len(
     Ok(())
 }
 
+enum WorkerState {
+    Running,
+    Failing,
+    Reaped,
+}
+
 pub(crate) struct UnixWorkerProcessTransport {
     child: Child,
     socket: UnixDatagram,
@@ -48,7 +55,7 @@ pub(crate) struct UnixWorkerProcessTransport {
     worker_pid: u32,
     descriptor_capability: ProviderWorkerDescriptorCapability,
     output_descriptor_capability: ProviderWorkerOutputDescriptorCapability,
-    closed: bool,
+    state: WorkerState,
 }
 
 pub(crate) struct UnixWorkerProcessReply {
@@ -190,7 +197,7 @@ impl UnixWorkerProcessTransport {
             worker_pid,
             descriptor_capability,
             output_descriptor_capability,
-            closed: false,
+            state: WorkerState::Running,
         })
     }
 
@@ -200,7 +207,7 @@ impl UnixWorkerProcessTransport {
         payload: &[u8],
         descriptors: &[UnixWorkerDescriptor<'_>],
     ) -> Result<UnixWorkerProcessReply, String> {
-        if self.closed {
+        if !matches!(self.state, WorkerState::Running) {
             return Err("Unix provider worker is closed".to_owned());
         }
         let descriptor_roles = descriptors
@@ -228,8 +235,13 @@ impl UnixWorkerProcessTransport {
             return Err(format!("{error}{exited}"));
         }
         wait_for_worker_reply(&self.socket, &mut self.child, request_id)?;
-        let reply = receive_process_reply(
-            &self.socket,
+        let (packet, outputs) = receive_reply_packet(&self.socket)?;
+        if let Some((stage, status)) = decode_provider_worker_failure(&packet, outputs.len())? {
+            return Err(self.retire_failed_worker(stage, status));
+        }
+        let reply = validate_process_reply(
+            &packet,
+            outputs,
             ExpectedProcessReply {
                 lease_id: &self.lease_id,
                 sequence,
@@ -268,6 +280,44 @@ impl UnixWorkerProcessTransport {
         Ok(reply)
     }
 
+    // The error datagram precedes host_provider_worker_close in the Nuis
+    // worker. It is terminal, but is not evidence of process exit or release.
+    fn retire_failed_worker(&mut self, stage: &str, status: i32) -> String {
+        self.state = WorkerState::Failing;
+        let error = format!("provider worker reported {stage}\t{status}");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(exit)) => {
+                    self.state = WorkerState::Reaped;
+                    #[cfg(feature = "carrier-probes")]
+                    crate::provider_carrier_channel_unix::watch::record_worker_exit(
+                        stage,
+                        status,
+                        exit,
+                        &mut self.child,
+                    );
+                    return format!("{error}; worker exited with status {exit}");
+                }
+                Err(e) => return format!("{error}; failed to wait for worker exit: {e}"),
+                Ok(None) if Instant::now() >= deadline => {
+                    return format!("{error}; timed out waiting for worker exit");
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
+    pub(crate) fn finish_lease(self) -> Result<(), String> {
+        match self.state {
+            WorkerState::Running => self.close().map(|_| ()),
+            // The dispatch already returned the failure. Do not request a
+            // second receipt from a retired worker or synthesize a close ack.
+            WorkerState::Reaped => Ok(()),
+            WorkerState::Failing => Err("failed worker requires forced cleanup".to_owned()),
+        }
+    }
+
     pub(crate) fn close(mut self) -> Result<u32, String> {
         let reply = self.request("__close__", &[], &[])?;
         let status = self
@@ -277,14 +327,14 @@ impl UnixWorkerProcessTransport {
         if !status.success() {
             return Err(format!("Unix provider worker exited with status {status}"));
         }
-        self.closed = true;
+        self.state = WorkerState::Reaped;
         Ok(reply.worker_pid)
     }
 }
 
 impl Drop for UnixWorkerProcessTransport {
     fn drop(&mut self) {
-        if !self.closed {
+        if !matches!(self.state, WorkerState::Reaped) {
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
@@ -532,8 +582,9 @@ struct ExpectedProcessReply<'a> {
     descriptor_roles: &'a [&'a str],
 }
 
-fn receive_process_reply(
-    socket: &UnixDatagram,
+fn validate_process_reply(
+    packet: &[u8],
+    output_descriptors: Vec<OwnedFd>,
     expected: ExpectedProcessReply<'_>,
     output_descriptor_capability: ProviderWorkerOutputDescriptorCapability,
 ) -> Result<UnixWorkerProcessReply, String> {
@@ -545,8 +596,7 @@ fn receive_process_reply(
         payload: expected_payload,
         descriptor_roles: expected_descriptor_roles,
     } = expected;
-    let (packet, output_descriptors) = receive_reply_packet(socket)?;
-    let envelope = decode_provider_worker_reply(&packet, output_descriptors.len())?;
+    let envelope = decode_provider_worker_reply(packet, output_descriptors.len())?;
     if envelope.output_descriptor_count > output_descriptor_capability.max_output_descriptors {
         return Err("Unix provider worker output descriptor capacity exceeded".to_owned());
     }

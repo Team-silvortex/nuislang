@@ -203,6 +203,10 @@ fn write_export(out: &mut impl Write, seq: usize, bytes: &[u8]) -> std::io::Resu
 }
 
 #[cfg(test)]
+#[path = "event_stream_commit_tests.rs"]
+mod commit_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

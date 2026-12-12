@@ -228,13 +228,14 @@ pub fn fragment_uniform_capability(source: &str) -> Result<Option<usize>, String
     let mut entries = source
         .lines()
         .filter_map(|line| line.strip_prefix(FRAGMENT_UNIFORM_CAPABILITY_MARKER));
-    let slot = match entries.next() {
+    let value = match entries.next() {
         None => return Ok(None),
-        Some(value) => value
-            .parse::<usize>()
-            .map_err(|_| "invalid fragment uniform capability slot")?,
+        Some(value) => value,
     };
-    if slot > 30 || entries.next().is_some() {
+    let slot = value
+        .parse::<usize>()
+        .map_err(|_| "invalid fragment uniform capability slot")?;
+    if slot > 30 || entries.next().is_some() || value != slot.to_string() {
         return Err("invalid or duplicate fragment uniform capability".to_owned());
     }
     Ok(Some(slot))

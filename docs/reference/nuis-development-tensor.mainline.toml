@@ -35,7 +35,7 @@ depends_on = ["standard-library/ns-nova/persistent-application-session"]
 
 [[nodes]]
 coordinate = "heterogeneous-runtime/shader/shader-resource-bindings"
-# Reflection and one bounded image submission can be tested without a persistent window.
+# Reflected bindings and completion identity can be checked before general session closure.
 depends_on = ["heterogeneous-runtime/nustar/registered-domain-contracts"]
 
 [[nodes]]
@@ -54,7 +54,7 @@ depends_on = [
 
 [[nodes]]
 coordinate = "compiler-toolchain/nuisc/native-cpu-frame-dispatch"
-# Start one fixed-extent differential frame with the checked canvas receipt.
+# Fixed-extent frames run; general dispatch and publication evidence is still open.
 # General callback ownership is still a hard prerequisite of session closure.
 depends_on = [
   "compiler-toolchain/nuisc/native-scalar-record-session-profile",

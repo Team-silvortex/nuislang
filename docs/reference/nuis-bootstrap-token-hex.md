@@ -292,8 +292,14 @@ Across the session the gate checks sixteen saves and six raw source exports.
 The ordinary bootstrap comparison also builds the
 [headless edit client](../../scripts/bootstrap/fixtures/preview_edits/main.ns)
 twice in `native-cpu-llvm` mode. Each binary must complete the enabled,
-disabled, restored and no-redo cutoff checks without a window or provider;
-the emitted LLVM and stage handoffs must agree. The window imports the same
+disabled, restored and no-redo cutoff checks without a window or provider.
+It also toggles grayscale and checks undo without redo. In a second path,
+turning on horizontal flip over grayscale and undoing it must leave
+grayscale enabled. In the reverse order, undo must leave horizontal flip
+enabled in color. Neither sequence permits a second undo to reach the first edit.
+Turning the inherited flip off must create a new undo entry; consuming it
+restores flipped color without changing the threshold or cutoff.
+The emitted LLVM and stage handoffs must agree. The window imports the same
 PixelMagic module. The live gate also relaunches each strict reload bundle
 without a window and sends edits before the only redraw. Its one Metal
 dispatch must have the same arguments (including uniform and storage) as
@@ -323,6 +329,361 @@ image on exactly two dispatches and one Finish. The mixed batch must exit
 nonzero, leave both rejected output paths absent, and still publish both
 accepted P6s. Provider termination before Finish is a different outcome:
 no queued document output is published.
+
+**Undo grayscale across an in-memory crop.** Run the paired color-mode
+gate on an Apple Silicon desktop:
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-gray-live
+```
+
+After the batch controls, [the crop/filter check](../../scripts/check-native-window-crop-filter.py)
+opens the same strict `reload` bundles in fresh windows. From a generated
+63x141 P6, capture a 30x71 selection at (17,34), enable G, then pan left.
+Export must now read (16,34) and Save must still see the opening image.
+The first Space must apply the captured (17,34) source with the *live*
+grayscale setting. There is no remaining selection. U must not draw:
+Save still sees the grayscale image until Space redraws the crop in
+color. Pressing C and exporting again must yield the original 15x35 RGB
+region at (24,52), not a crop of the full portrait or the live neighbor.
+
+For both cropped draws, compare the decoded 32x24 storage payload with
+the original coordinates, not just its checksum. Verify all four
+little-endian f32 components and the hash of fragment uniform 2, then
+compare the rest of the dispatch arguments without masking any scalar
+or storage binding. Independently compare Metal readbacks, installed
+RGBA and saved P6s against source-derived pixels. This verifies identical
+upload **contents**, not reuse of a GPU allocation or elimination of a
+transfer. Completion clocks must advance within each session.
+
+**Crop/filter witness, 2026-12-12.** Apple M2, base `6263f57f` plus
+working-tree checks, same frozen stage0 and seeded candidate hashes as
+the staged refusal table below. The combined gate passed its batch controls
+but the first comparison tried to read the launcher's working directory
+as a file. After limiting comparison to the 12 named captures, two fresh
+cold builds matched on the entire handoff and LLVM. Stage0 verified both
+manifests. The paired window rerun passed via
+`bash scripts/check-native-window-presentation.sh --reload-gray-pair "$STAGE0_OUT" "$CANDIDATE_OUT"`.
+The extended CPU edit client passed separately with both compilers.
+
+| Window ack | View | Storage 3 FNV-1a | Uniform 2 (f32) | Installed RGBA FNV-1a |
+| --- | --- | --- | --- | --- |
+| 1 | Portrait | `0x16442e365f3dcc03` | (4109, 266, 134, 0) | `0xcad421c9dad50d41` |
+| 11 | Applied crop, gray | `0x91a2c6423de20e49` | (69645, 266, 134, 0) | `0xab9a5cd5ef877ae5` |
+| 14 | Same crop, color | `0x91a2c6423de20e49` | (4109, 266, 134, 0) | `0x41343781bd95dabf` |
+
+Each window made only dispatches 0/1/2 and Finish(3), closing at 17.
+The last physical ticks were `153475620269544` and `153476399988551`,
+respectively. Both builds agreed byte for byte on the three uploads,
+three installations, four saves and two raw exports, as well as all
+acknowledgements and draw arguments. Selecting again exported (24,52)
+in the original. No file was created for the empty selection after apply.
+
+**Undo only the horizontal flip.** The same paired window check reopens
+each bundle and inserts F after G, before the left pan. The first Space
+must apply the captured crop in mirrored grayscale. U changes no installed
+pixels until the next Space. That redraw must reproduce the unmirrored
+gray draw of the G-only control, including its complete dispatch arguments,
+decoded upload, installed RGBA and saved P6.
+
+The two cropped draws must differ only in storage 3. Reverse the order of
+the 32 four-byte texels in each of the 24 sampled rows, not the bytes of
+a texel or the 30 columns of the original selection. Apply the grayscale
+oracle to the displayed RGB after inversion, leaving the screen-space alpha
+stamp in place. Compare the entire uniform 2, its hash and every other
+draw argument unchanged. Both raw exports must stay in source coordinates
+and color, including the nested (24,52) export after undo.
+
+**Flip-only witness, 2026-12-12.** On the same M2, base `6263f57f` with
+working-tree checks, the frozen stage0 and seeded candidate each cold-built
+a strict `reload` bundle. Stage0 verified both manifests; the handoffs and
+LLVM matched. Both the CPU edit client and the paired `--reload-gray-pair`
+window check above passed.
+
+| Window ack | Crop orientation | Storage 3 FNV-1a | Installed RGBA FNV-1a |
+| --- | --- | --- | --- |
+| 12 | Mirrored gray | `0xa5ea123fb87dd639` | `0xcd0a386704c21a2d` |
+| 15 | Unmirrored gray | `0x91a2c6423de20e49` | `0xab9a5cd5ef877ae5` |
+
+All 3,072 upload bytes matched the required row order. Both draws used
+the same 16-byte uniform (69645, 266, 134, 0), hash `0xef2d37299df759e5`.
+U at 14 did not draw; Save before Space still returned the mirrored image.
+The restored draw matched the G-only control at 11. Each session issued
+three dispatches including open, then Finish(3) and one close ack at 18.
+The last Metal ticks were `153496631059008` and `153498690042106`,
+respectively. All 12 named outputs, acks and bindings matched across
+builds, including the original 15x35 RGB export at (24,52).
+
+**Undo only grayscale on a mirrored crop.** The paired check opens a
+third window per build. Capture the same selection, press F then G, pan
+away and apply. Before undo, this draw must match G then F byte for byte:
+dispatch arguments, decoded upload, installed RGBA and saved P6. U must
+leave that image installed until Space. The redraw must keep all 3,072
+bytes of the mirrored upload and change only the grayscale bit in uniform
+2 x and its resulting content hash. Compare the color image against the
+mirrored source samples, not a reversal of the installed frame: the alpha
+stamp stays in screen coordinates. A new selection still exports the
+unfiltered, unmirrored RGB region at (24,52).
+
+**Mirrored color witness, 2026-12-12.** On M2, base `6263f57f` plus
+working-tree checks, stage0 and the seeded candidate independently
+cold-built strict `reload` bundles. Both manifests verified; the handoffs
+and LLVM matched. The paired `--reload-gray-pair` run and the separate
+headless CPU edit check passed with both compilers.
+
+| Window ack | Mirrored crop | Storage 3 FNV-1a | Uniform 2 (f32) | Installed RGBA FNV-1a |
+| --- | --- | --- | --- | --- |
+| 12 | Gray | `0xa5ea123fb87dd639` | (69645, 266, 134, 0) | `0xcd0a386704c21a2d` |
+| 15 | Color | `0xa5ea123fb87dd639` | (4109, 266, 134, 0) | `0x5071cc0edb08283f` |
+
+U at 14 issued no draw; Save still returned the gray frame. Before the
+reload extension below, each window issued exactly three draws including
+open, then Finish(3) and one close ack at 18. The final Metal ticks
+were `153519474489716` (stage0) and
+`153521809623536` (candidate). All 12 captures, bindings and replies
+matched across builds, including the 15x35 raw source export.
+
+**Reopen the mirrored color save in place.** The F-then-G window now
+continues after ack 15. Open the just-saved 160x120 P6, without closing
+the session. Save must still see the installed color frame. C and Export
+must still read the 15x35 selection from the old document. Z returns to
+full view; only the next Space commits the staged file and draws. A new
+C and Export must yield the unfiltered 80x60 RGB rectangle at (40,30)
+in the saved file.
+
+Check the saved P6 against the original crop oracle before using its
+RGB bytes as the new source. PixelMagic samples that document to 32x24
+on the CPU with horizontal flip still active. Compare all 3,072 bytes
+uploaded to Metal, not just the storage hash. The upload and result must
+differ from every preceding draw, while the color uniform and all other
+dispatch arguments stay fixed. Check Metal completion, installed RGBA
+and the fresh Save independently. Open, crop, undo redraw and replacement
+must account for exactly four draws on one connection.
+
+**Same-window reload witness, 2026-12-12.** On M2, base `6263f57f` plus
+working-tree checks, the paired `--reload-gray-pair` run passed with
+independently cold-built strict stage0 and candidate bundles. Both
+manifests verified; handoffs and LLVM matched. At ack 19, storage 3
+changed from `0xa5ea123fb87dd639` to `0x419335546ee58f51`. All 768
+texels differed. Uniform 2 remained (4109, 266, 134, 0). The replacement
+RGBA digest was `0xf360fdff7ea6d82f`; all 19,200 readback pixels changed
+on each build. Before the edit extension below, both windows had one
+replacement dispatch, Finish(4) and one close ack at 22. Final Metal ticks: `153544449498761`
+and `153546816580959`, respectively. The four uploads, four installations,
+six saves and three raw exports matched across builds.
+
+**Flip off and undo in the reopened document.** To run just the crop
+and filter controls, use two fresh `native-session-aot-bundle:reload`
+output directories, one per compiler, without provider results:
+
+```sh
+bash scripts/check-native-window-presentation.sh --crop-filter-pair "$STAGE0_OUT" "$CANDIDATE_OUT"
+```
+
+The broader `--reload-gray-pair` also runs these controls. In the F-then-G
+window, return to full view with Z after exporting the new center. Press
+F, Save, Space, Save, then U, Save, Space, Save. F and U each leave the
+current frame installed; each Space must deliver one new frame. Repeating
+C and Export must produce the same unfiltered center as before the edits.
+
+Derive both upload orders from the saved P6. With F off, use the file's
+sampled column order, not that of the original portrait. Undo must restore
+the reload draw's complete arguments, uploaded bytes, installed pixels and
+Save. The entire color uniform and draw scalars must stay fixed throughout.
+Even identical pixels require a new dispatch, a strictly later physical
+Metal completion and a new window assignment.
+
+**Reopened flip witness, 2026-12-12.** On M2, base `6263f57f` plus
+working-tree checks, the independently cold-built stage0 and candidate
+bundles passed `--crop-filter-pair`. Both manifests verified and the
+headless edit clients passed. The first run stopped in the test's
+pixel-uniqueness check on an unhashable byte array; the rerun compared
+immutable byte strings with fresh provider streams.
+
+| Ack | Reopened view | Storage 3 FNV-1a | Installed RGBA FNV-1a | Stage0 Metal tick | Candidate Metal tick |
+| --- | --- | --- | --- | --- | --- |
+| 19 | Inherited flip | `0x419335546ee58f51` | `0xf360fdff7ea6d82f` | 153566553891169 | 153571254903244 |
+| 24 | Flip off | `0x22a6b9aa52de6521` | `0x687454efc70242b7` | 153566559976787 | 153571257923642 |
+| 26 | Undo | `0x419335546ee58f51` | `0xf360fdff7ea6d82f` | 153566566407237 | 153571261137450 |
+
+All three draws used uniform 2 (4109, 266, 134, 0). F at 23 and U at
+25 returned no frame. Each following Space added exactly one dispatch
+and one installation. Each session ended with Finish(6) and one close
+ack at 29. The builds matched on six uploads, six installations, ten
+saves and four raw exports.
+
+**Reject a truncated replacement without losing undo.** The same
+`--crop-filter-pair` check repeats the F-then-G workflow in a fresh window
+per build. After disabling flip on the reopened document and redrawing,
+select the center and pan right by one pixel. Export the 80x60 rectangle
+at (41,30). Stage a different 160x120 P6 lacking only its last byte.
+The attachment arrives in full; the P6 header and all the selected rows
+are present, but the document is invalid. This is neither a transport
+failure nor a provider refusal.
+
+Save before and after pressing Space. That Space must acknowledge no
+frame, leave the fifth installation visible and issue no draw. Export
+again without reselecting: both exports must equal the shifted RGB rows
+of the previously saved document, not its center or the incoming pixels.
+Return to full view, undo and redraw. Compare the first six dispatch argument
+lists, decoded uploads and installed images with the uninterrupted
+control. Require a fresh Metal completion for the undo redraw.
+
+**Rejected replacement witness, 2026-12-12.** On M2, base `6263f57f`
+plus working-tree checks, both cold-built strict `reload` bundles passed
+`--crop-filter-pair`. The 57,614-byte P6 produced `ack=28 no-frame
+assignments=5`. Saves on either side matched the unflipped image. Both
+shifted exports had FNV-1a `0xc192d506f7647e39` and matched every byte of
+the expected P6. U at 31 issued no draw. Space at 32 restored storage 3
+from `0x22a6b9aa52de6521` to `0x419335546ee58f51` with unchanged color
+uniform. The final Metal ticks were `153583003548128` (stage0) and
+`153587643453953` (candidate). Both sessions matched all six control
+draws and, before the recovery extension, ended with Finish(6) and a
+single close ack at 35.
+
+**Load a complete document after rejection.** Both the uninterrupted
+and rejection windows in `--crop-filter-pair` now continue after undo.
+Stage a complete 197x93 P6 in the same session. Save and Export must
+still return the sixth installed frame and the old 80x60 center. Return
+to full view with Z. One Space must replace the document and install
+exactly one new frame. Export must report no selection and write no file;
+after C it must return the new 98x46 RGB region at (49,23).
+
+Derive the 32x24 upload from the new dimensions and the restored
+horizontal flip. Keep the entire color uniform and draw scalars unchanged.
+Compare the fresh Metal readback, installed RGBA and saved P6 against
+the source-derived result, then compare the first seven draws to the run
+without a rejection. The original gate ended at Finish(7); the extended
+gate keeps the same provider connection open for the in-memory crop below.
+
+**Recovery witness, 2026-12-12.** On M2, base `6263f57f` plus working-tree
+checks, stage0 and the seeded candidate independently cold-built the
+strict `reload` registration. Both manifests verified, the handoffs and
+LLVM matched, and `--crop-filter-pair` passed. The complete replacement
+produced exactly one new draw at ack 31 in the control and ack 37 after
+rejection. With uniform 2 still (4109, 266, 134, 0), storage 3 changed
+from `0x419335546ee58f51` to `0xe8ab6c1420844229`. Both installations
+matched RGBA `0x8e860b3601850cff`; the raw center P6 matched
+`0x0856dafe7e981626`. The recovered sessions completed at Metal ticks
+`153601750134486` and `153605822509252`, respectively, with one Finish(7)
+and one close ack at 41.
+
+**Apply the recovered selection in memory.** In each F-then-G window,
+stage the 98x46 selection at (49,23). Pan right and down one pixel with
+2 and 4. Export must read the live (50,24) rectangle, but Save must still
+read the installed full-document preview. Neither action may submit work.
+Space applies the captured rows directly, without opening either export.
+
+For upload column `i` and row `j`, use the 197x93 original at
+`x = 49 + floor((31 - i) * 98 / 32)` and `y = 23 + floor(j * 46 / 24)`.
+The horizontal flip reverses sampled columns, not the original 98 columns.
+Check all 3,072 upload bytes, the unchanged color uniform, a single fresh
+Metal completion, all 76,800 installed RGBA bytes and the saved P6. The old
+selection must be empty. C must select 49x23 at (24,11) in the new document,
+so the raw export starts at (73,34) in the original and is not mirrored.
+The original gate ended with Finish(8). The extended gate keeps the
+same session open after dispatch 7 to apply the nested selection below.
+
+**Recovered crop witness, 2026-12-12.** On M2, base `6263f57f` plus
+working-tree checks, both independent cold builds of `reload` verified
+41 artifacts and seven project metadata entries each. Source, tokens,
+AST, NIR, YIR, handoff manifest and all three LLVM files matched. In
+`--crop-filter-pair`, both lanes matched on all eight draws with and
+without the earlier rejected input. The eighth upload was
+`0x32812173649ae445`, not the live rectangle's `0x98eccac61d0f65a5`.
+Uniform 2 stayed (4109, 266, 134, 0). The installed image matched
+`0x0dfd2e943ee3ce47`, Save matched `0x40a1f6c101174473` and the raw
+49x23 P6 matched `0x98e2958c1257754d` (FNV-1a over the full files).
+
+| Window | Apply ack | Close ack | Stage0 final Metal tick | Candidate final Metal tick |
+| --- | --- | --- | --- | --- |
+| Uninterrupted | 39 | 43 | 153672898305408 | 153676350322060 |
+| After rejected P6 | 45 | 49 | 153673795935849 | 153677148852357 |
+
+**Two consecutive crops without a file round trip.** In both F-then-G
+windows, capture the 49x23 selection and use Z to leave selection mode.
+Export must report no selection, while Save still sees installation 8.
+Space must apply the captured rows, not redraw the previous full view.
+No Open is allowed between crops. Save now sees installation 9. Export
+must still report no selection until C requests a 24x11 center at (12,6),
+which starts at (85,40) in the original 197x93 P6.
+
+Compute the ninth upload directly from that original:
+`x = 73 + floor((31 - i) * 49 / 32)`, `y = 34 + floor(j * 23 / 24)`.
+Source row 34 fills the first two sample rows, followed by rows 35 through
+56 once each. Require the same color uniform, one new physical completion,
+one install, and one Finish(9) after dispatches 0 through 8. The raw
+export stays unmirrored. The [portable fixture test](../../scripts/tests/test_native_crop_scenario.py)
+checks the event order and the expected bytes independently of Metal;
+only the live paired run establishes device execution and window delivery.
+
+**Consecutive crop witness, 2026-12-12.** On M2, base `6263f57f` plus
+working-tree checks, the stage0 and seeded candidate cold builds of
+`reload` each verified 41 artifacts and seven metadata entries. The
+frontend handoff, its five payloads and three LLVM files matched. Both
+`--crop-filter-pair` lanes matched every upload, installation, Save,
+raw export and acknowledgement. The extra draw retained uniform 2
+(4109, 266, 134, 0) and matched storage 3 `0x5c6775666f17fd65`.
+The installed RGBA matched `0x2ae3beff7126a183`, the saved preview P6
+`0x84bb34e8ff94f9c3` and the 805-byte raw P6 `0x564ef8d3d47afc73`.
+Both paths ended with Finish(9), without a retry on the rejected input.
+
+| Window | Second apply ack | Close ack | Stage0 final Metal tick | Candidate final Metal tick |
+| --- | --- | --- | --- | --- |
+| Uninterrupted | 46 | 50 | 153690169582588 | 153694467061865 |
+| After rejected P6 | 52 | 56 | 153691075904904 | 153695386724258 |
+
+### Window-to-batch handoff
+
+With independently cold-built `reload` and `batch` pairs, run the focused
+check on a Mac with a desktop session and Metal. The two-bundle form remains
+window-only. The full `--showcase-reload-gray-live` gate includes the handoff
+through `--batch-pair`.
+
+```bash
+bash scripts/check-native-window-presentation.sh --crop-filter-pair \
+  "$RELOAD_STAGE0" "$RELOAD_CANDIDATE" "$BATCH_STAGE0" "$BATCH_CANDIDATE"
+```
+
+After both windows finish, each compiler's strict `batch` opens its own two
+`inner-center.ppm` files in separate sessions. These are the unmodified
+raw exports, not the saved 160x120 previews. For sample (i,j) use
+`x = 85 + floor(i * 24 / 32)`, `y = 40 + floor(j * 11 / 24)` in the
+original 197x93 raster. Neither axis inherits the window's sampling grid
+or flip. Check the complete 3,072-byte upload, color uniform (4109, 266,
+134, 0), 76,800-byte Metal result and presented P6 against that oracle.
+The [shared batch check](../../scripts/native_batch_preview.py) requires
+one connect, dispatch 0, one delivery and Finish(1). Each completion must
+postdate both windows and any preceding batch in the lane. Equal hashes
+alone would also accept replay of the first batch.
+
+**M2, 2026-12-12, base `6263f57f` plus working tree.** All four manifests
+verified. For each registration the handoff manifest, five stage payloads
+and three LLVM files matched across compilers. The seeded compiler reported
+`nuis/token_record_chunk_v1` on both cold builds. The two histories in each
+lane agreed: raw P6 `0x564ef8d3d47afc73`, storage 3 `0x3a986bde48ee4175`,
+Metal RGBA `0x6417969e6a5f49eb`. No batch reused a window upload or image.
+
+| Compiler | Last window tick | Batch from control | Batch after rejected P6 |
+| --- | ---: | ---: | ---: |
+| Stage0 | 153719822412091 | 153720703523510 | 153721483878236 |
+| Seeded candidate | 153724761493955 | 153725619036809 | 153726418226870 |
+
+These are ordering checks on one device, not a timing benchmark, dynamic
+texture support or a second hardware backend.
+
+**Reflected layout rerun, 2026-12-12.** With the [shared fragment layout](nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings)
+preflight enabled, all four cold manifests verified. Each pair also matched
+the render codegen table and emitted Metal asset, in addition to the nine
+handoff and LLVM files. Per compiler, the two short windows, control and
+recovery windows and their two independent batch launches reported
+Finish counts 3, 3, 9, 9, 1 and 1. Across those 12 sessions all 52 incoming
+targets and canonical argument descriptors matched their indexed results,
+physical completion order and delivered pixels. The four batch launches
+retained the three hashes above. This successful-delivery check does not
+cover the separate in-flight drain or failure cases.
+
+### Headless batch checks
 
 For a headless mixed-size check on M2, run the same bootstrap script with
 `--showcase-batch-live`. Each compiler cold-builds the strict `batch`
@@ -485,6 +846,166 @@ the new origin. No intermediate file is supplied to the session.
 The paired no-frame control applies a staged selection to a filter edit
 rather than a redraw: both proposed state and replacement are discarded.
 
+**File over a staged selection.** The same size gate stages the 30x71
+selection, moves left, then opens a different 30x71 P6 before Space.
+The two candidate documents have the same header and length. Compare
+their pixels, not just their dimensions. Two checks are complementary:
+
+* In one window, Command-E still exports the old (16,34) rows and
+  Command-S still saves the original full preview before Space. The
+  first Space must install the file and clear the selection; the second
+  Space must redraw that file with a later physical completion. Check all
+  three decoded uploads, Metal frames, installations and saves. Pressing
+  C then exports the new file's 15x35 rows at (7,18) without another draw.
+* The window sends an ordinary event on the second Space. To test the
+  runtime slot independently, a separate strict stdin session sends
+  `replace` with the new P6 followed directly by `apply-staged 1,32`.
+  This session starts with edits only, not an opening draw. Both frame
+  replies must contain the new document, never the superseded crop.
+
+**Supersession witness, 2026-12-12.** Apple M2, macOS arm64, base
+`6263f57f` plus the working-tree tests. The two frozen compiler hashes
+match the staged refusal table below. Reproduce with:
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-size-live
+```
+
+Both builds had identical cold handoffs and LLVM; stage0 verified both
+manifests. The window traces were `connect → dispatch:0 → dispatch:1 →
+dispatch:2 → finish:3`. The pending save contained the full portrait,
+while the pending export contained its (16,34) neighbor. The replacement
+upload on each redraw was `0x90994aff023edf35` (slot-3 FNV-1a), not the
+staged `0x91a2c6423de20e49` or the neighbor `0x648282f4c6786ba5`. Both
+lanes matched all upload bytes, device and installed RGBA, three saves
+and the nested source export. Repeated pixels had advancing Metal clocks.
+The separate stdin sessions each delivered the new frame at sequences 8
+and 9, closed at 10 and reported exactly two provider invocations after
+the close acknowledgement. No fallback or retry was needed.
+
+**Short raster over a staged crop, 2026-12-12.** The same gate, M2 and
+compiler hashes also passed with the last RGB byte removed. All 6402
+declared attachment bytes arrived; this is a P6 validation failure, not
+an interrupted wire transfer. The two strict builds agreed:
+
+* The stdin replacement acknowledged sequence 8 with zero frames and the
+  same State as sequence 7. Forced `apply-staged` at 9 produced the only
+  frame, from (16,34), not the retired (17,34) snapshot. The provider
+  saw only `connect → dispatch:0 → finish:1`.
+* In the window the first Space installed nothing. Saves on either side
+  matched the original full preview, and both exports matched the live
+  30x71 rows at (16,34). Only the second Space redrew those rows
+  (slot 3 `0x648282f4c6786ba5`), with a fresh Metal completion and matching
+  readback, installation and save. One further left pan exported (15,34)
+  from the original without drawing. Including the opening draw, the
+  provider saw `connect → dispatch:0 → dispatch:1 → finish:2`.
+
+**Selection over a pending file.** Reverse the order in the same size
+gate. Open the very same valid 30x71 P6 used by the file-wins control,
+then press Command-Return before Space. Open only stages bytes in the
+window. Staging the selection instead chooses a snapshot from the still
+committed portrait. This tests input choice before submission, not
+cancellation of a running draw.
+
+Move left before the first Space. The pending source export must follow
+(16,34), while Save still returns the full portrait. Both Spaces must
+render the captured (17,34) crop, not the pending file or the live
+neighbor. The first redraw clears the selection. After the second,
+pressing C and exporting must yield 15x35 at (24,52) in the portrait,
+not (7,18) in the superseded file. Compare the two compilers' window
+transcripts, source exports, decoded uploads, installed images and saves
+byte for byte; check physical completion order separately in each lane.
+
+**Reverse-order witness, 2026-12-12.** On the same M2, base revision
+and frozen compiler pair above, `--showcase-reload-size-live` passed in
+both orders. Each reverse run issued only `connect`, dispatches 0, 1,
+2 and `finish:3`. Both redraws matched the snapshot upload
+`0x91a2c6423de20e49`, not the file or the neighbor. All three Metal
+readbacks matched the source-derived images with advancing clocks (last
+ticks: stage0 `153342215213335`, candidate `153352376716975`).
+All 12 outputs matched across lanes: the transcript, two source exports,
+three uploads, three installed RGBA images and three saved P6s. The first
+redraw left no selection and created no extra export.
+
+**Two snapshots before redraw.** In the same size gate, capture 30x71
+at (17,34), pan left, capture again at (16,34), then pan left to (15,34).
+All three regions have distinct pixels. Use two complementary checks:
+
+* In the window, both captures acknowledge without a frame. Export reads
+  (15,34) while Save still sees the full 63x141 portrait. Both Spaces
+  must present the second capture at (16,34). The first Space clears the
+  selection; after the second, C and Export must return 15x35 at (23,52)
+  in the original. Compare uploads, installed images, exports, saves and
+  acknowledgements across builds.
+* In strict stdin, neither capture (sequences 6 and 8) may change State.
+  Force `apply-staged 1,32` at 10, select inside the result with C at 11,
+  then force another apply at 12. Only the first apply should replace the
+  input. The second must draw the nested 15x35 region, distinguishing an
+  empty slot from both a queued older crop and a replay of the winner.
+  Compare the full reply streams, including State and frame bytes.
+
+The device-independent `event_stream::commit_tests` also exercises a
+zero-frame first apply. Its callback sees the second snapshot, but the
+next apply must see the original input and commit as an ordinary event.
+
+**Restaging witness, 2026-12-12.** The same M2 and frozen compiler hashes
+passed `--showcase-reload-size-live` on base `6263f57f` with the working
+tree changes. Cold handoffs and LLVM matched; stage0 verified both
+manifests. In both windows, acks 7 and 9 carried no frame. Acks 12 and
+14 installed the second capture (slot 3 `0x648282f4c6786ba5`) with
+distinct Metal completions. The last ticks were `153377902251304`
+(stage0) and `153392367178608` (candidate). Ack 17 closed the window
+once. The only requests were connect, dispatches 0/1/2 and Finish(3).
+All 12 window outputs matched across builds, including the pending
+(15,34) and nested (23,52) source exports.
+
+The strict stdin sessions had no opening draw. The entire reply streams
+matched: sequence 10 drew the second capture, 12 drew the nested region
+(`0xce428dc8147d34f7`), and 13 closed. Both reported Finish(2).
+This establishes last-write-wins before submission and one-time consumption,
+not cancellation of a draw in flight or a measurement of memory release.
+
+**Explicitly clearing a staged selection.** In the size gate, capture
+30x71 at (17,34) in the 63x141 portrait, pan left, then exit selection
+mode with Z. Compare the first forced apply in two strict stdin sessions:
+
+* Without another capture, sequence 9 must still present (17,34). The
+  zoom reset alone must not discard the snapshot.
+* Insert `stage-selection` at 9. It must return zero frames and unchanged
+  State. The apply at 10 must now present the original portrait. Press C
+  at 11 and force another apply at 12: the result must be 31x70 at (16,35)
+  in the original, not a crop of the retired snapshot.
+
+In the window, both the pending export and the export after the first
+Space must report no selection and create no file. Compare every upload,
+installed image and save with the full portrait, including both redraws.
+Repeated pixels still require fresh physical completions. A new C selection
+must export the original 31x70 rows without drawing. The device-free
+`only_explicit_empty_staging_discards_the_captured_selection` test also
+queries the empty descriptor on both paths and checks state commits on
+zero-frame applies, where comparing displayed pixels alone cannot help.
+
+**Empty capture witness, 2026-12-12.** On M2, base `6263f57f` with the
+working-tree checks and the same frozen compiler hashes above, both builds
+passed `--showcase-reload-size-live`. Stage0 verified both manifests;
+cold handoffs and LLVM matched. The two strict reply streams in each lane
+matched their counterparts byte for byte:
+
+| After Z | Slot 3 upload(s), in order | Provider end |
+| --- | --- | --- |
+| Apply without recapture | (17,34) `0x91a2c6423de20e49` | Finish(1) |
+| Empty capture, apply, C, apply | full `0x16442e365f3dcc03`, (16,35) `0x6c8ccb0a94f89535` | Finish(2) |
+
+In both windows the empty capture at 10 installed nothing. Acks 1, 12
+and 14 installed identical portrait pixels with advancing Metal clocks
+(final ticks: stage0 `153418425313070`, candidate `153432487987994`).
+Only dispatches 0/1/2 ran; close at 17 and Finish(3) occurred once.
+All 11 outputs matched: the transcript, one fresh source export, three
+decoded uploads, three installed RGBA images and three saved P6s.
+Neither empty query created a file.
+
+### Held draw binding identity
+
 Use `--showcase-reload-close-live` to isolate the close race. Each strict
 bundle first renders the original and replacement through the ordinary
 launcher as separate controls. In the race, the test launcher pauses after
@@ -507,12 +1028,13 @@ device readbacks and advancing Metal completion ticks are checked against
 the original coordinates. A second Space queued while waiting is discarded;
 two close gestures must yield just one close ack and `Finish(2)`.
 
-The same gate then reopens each unchanged bundle with the successful
-provider results moved out of its output directory. After close intent the
-replacement draw again runs on Metal. The test adapter checks both complete
-pixel buffers against the successful run and requires the second physical
-clock to advance. Three independent launches distinguish transport failure
-from completion failure:
+The same gate reopens each unchanged bundle for **both** file replacement
+and in-memory apply, with the successful provider results moved out of
+its output directory. Each compiler and input path has its own successful
+control. After close intent the held draw runs on Metal. Before touching
+the reply, the test adapter checks both full device readbacks against that
+control and requires the second physical clock to advance. Three fresh
+sessions per path distinguish transport failure from completion failure:
 
 | Replacement reply delivered after close intent | Required exit |
 | --- | --- |
@@ -522,7 +1044,25 @@ from completion failure:
 
 In all three cases the window must retain the first image and saved PPM
 with no retry, drain, Finish, successful close receipt or partial replay.
-Correct pixels alone are not proof that this dispatch completed.
+For a staged input, compare the two decoded slot-3 buffers with independent
+source samples, including the snapshot at (17,34) rather than the new
+selection at (16,34). Require the exact request list through dispatch 1
+and the window transcript through ack 8 followed by a missing-ack failure,
+not ack 9 or 10. Compare both compilers' uploads, installed bytes, pending
+save and acknowledgement transcript. Correct pixels alone are not proof
+that the consumer received a valid completion.
+
+After the stale **in-memory** reply, the gate immediately opens a new
+window on the same bundle with a 197x119 P6. Both previous rectangles
+still fit at their original coordinates. The first source export must
+report `no-selection` without creating a file; Save must capture the
+new full view. Neither command may draw. Check the decoded 32x24 upload,
+Metal readback, installed bitmap and saved P6 against the new source.
+Session numbering must restart at dispatch 0, but the physical completion
+clock must exceed the actual tick captured **before** replacing the
+previous draw's fence with its predecessor. Require a single installation,
+one close ack and `Finish(1)`. This is recovery in a new process, not
+resumption of the failed callback.
 
 `--showcase-reload-reject-live` repeats that ordering with a temporary Nuis
 source variant. The first draw still requests one instance. After that frame
@@ -534,7 +1074,230 @@ connection or successful close. The original bitmap and the pending save
 must survive unchanged; there must be no retry, drained pixels, Finish,
 close acknowledgement or published partial replay.
 
-To exercise a real provider refusal with the same close interleaving, run:
+The same rejection gate covers the **in-memory** crop without changing
+the adapter budget or inventing a failure reply. The test launcher captures
+the original dispatch 1 and slot-3 payload before signaling the close
+barrier, then forwards the unchanged request after close intent. Compare both 3072-byte
+uploads to independent samples of the 63x141 source: first the full image,
+then the 30x71 snapshot at (17,34), not the live selection at (16,34).
+The expected sequence ends at `connect → dispatch:0 → dispatch:1`.
+The two close gestures must yield a missing event ack with the child's
+`Rejected(Execution)` status (83), not a drain or successful close.
+No GPU completion is claimed for a request rejected before execution.
+
+The [apply gate](../../scripts/check-native-window-apply-close.py) compares
+both requests with the provider's Hello target and checks the full canonical
+arguments, including the slot-2 color uniform. The
+[reply tap](../../tools/nuis/tests/support/completion_tap.rs) records each
+provider reply before injection in a private, per-launch trace. A late
+frame must match its own sequence, arguments and payload hash. On normal
+close the same request ID and physical fence must appear in the persisted
+result. On execution refusal the trace ends with a dispatch-1 rejection:
+there is no frame echo, second physical fence or Closed receipt.
+
+Fault injection records are written separately from the shared diagnostic
+stream, only after the modified reply is sent or the short write is shut
+down. A best-effort exchange error while writing dispatch 1 or waiting for
+request 2 is not an execution refusal. The original frame's physical fence
+is evidence of work even when the client cannot validate the delivered
+reply. Neither this fence nor closing the window proves descriptor release.
+
+**Binding rerun, 2026-12-12.** M2, base `6263f57f` plus working-tree changes.
+Both gates used independent cold outputs. Stage0 verified both manifests per
+gate; the handoffs and LLVM matched within each pair. Frozen binary SHA-256:
+
+| Compiler | SHA-256 |
+| --- | --- |
+| Stage0 | `b7d40486028b3346dbe458c807c33221fee5d1f6709b3f438c64794b9a3f1ef0` |
+| Component-seeded candidate | `490cd3fd26756df0a133b216fbd5bf5b77583d3d936f297c54c06c604b8a9506` |
+
+| In-memory input | Slot 3 FNV-1a | Metal RGBA FNV-1a | Window effect |
+| --- | --- | --- | --- |
+| 63x141 original | `0x16442e365f3dcc03` | `0xcad421c9dad50d41` | Installed once and saved while pending |
+| 30x71 at (17,34), one instance | `0x91a2c6423de20e49` | `0x41343781bd95dabf` | Drained only, then `Finish(2)` |
+| Same selection, 258 instances | `0x91a2c6423de20e49` | No frame | Dispatch 1 rejected (Execution), exit 83 |
+
+The slot-2 uniform stayed at `0xfcef8eef66b1afa9`. The over-budget source
+variant has its own YIR target. The comparison uses each session's Hello,
+not an assumed node number shared between variants. Neither path retried
+the draw or replaced the original image.
+
+Both lanes also passed the post-device faults for replacement and in-memory
+apply: interrupted delivery exited 87, malformed and stale receipts exited
+88. The second physical frame was observed before injection, but none of
+these windows installed or drained it. After stale apply, a new session on
+the same artifact opened the 197x119 input with no selection and finished
+once at `Finish(1)`. Actual dispatch-1 to fresh dispatch-0 clocks were
+`153809434818176 → 153810208412841` (stage0) and
+`153818755236572 → 153819557913877` (candidate). Compare only within a lane.
+
+#### Unix upload carriers
+
+The Unix worker image cache uses `std.provider-worker.unix.aot-v28`. The
+worker builds the receipt using the original descriptor count, closes its
+input and control descriptors, then sends the receipt with the still-live
+outputs. An input close error suppresses the success reply. The host borrows
+the prepared upload for the send rather than duplicating it. This does not
+change the wire format or require a callback to release its input at close.
+
+The test-only [carrier observer](../../tools/nsdb/src/provider_carrier_watch.rs)
+opens an independent handle before unlinking the backing file. A nonblocking
+lock must conflict while the original open file description is held, including
+while an SCM_RIGHTS message is queued. At the provider frame boundary, before
+fault injection or forwarding, the independent handle must acquire the lock.
+The probe reads the actual carrier payload and compares its length and FNV-1a
+with the sampled upload. The observation is scoped to this synchronous probe
+thread; it does not count individual close calls, independent opens, GPU buffers
+or memory mappings.
+
+Run the [transport tests](../../tools/nsdb/src/provider_worker_upload_tests.rs)
+with `cargo test --locked -j1 -p nsdb --lib provider_worker_transport_unix::tests::upload`.
+The paired close and refusal commands below enable the additional checks
+for in-memory apply. They require one released carrier per returned frame
+and none for an over-budget second dispatch. The worker failure case in the
+transport tests is an invalid invocation after handoff, **not** a failure
+inside a running Metal adapter.
+
+**Carrier witness, 2026-12-12.** M2, base `6263f57f` with working-tree changes.
+The focused [apply check](../../scripts/check-native-window-apply-close.py)
+used four cold `reload` builds (normal and over-budget for each compiler).
+Stage0 verified all four manifests, 41 artifacts and seven metadata entries
+each. Both pairs matched on the handoff manifest, five stage files and LLVM.
+
+| Compiler | SHA-256 | Pre-replay clock → new session clock |
+| --- | --- | --- |
+| Stage0 | `c4c0ba2b336d740ffc0800e57bfea618ff66e0582f9fa20bf244eb119800642f` | `153848180034732 → 153849041598118` |
+| Component-seeded candidate | `19d8f4f7e6cc30198eca98612d8322b7fe77b937dd7e9e76b585a75082b069ea` | `153849017350682 → 153849805275955` |
+
+Across the ten held sessions, 18 carrier releases matched the 3072-byte
+original or selection samples above. Both dispatch-1 refusals had no second
+carrier. The complete, refusal, short, damaged and stale cases exited
+0, 83, 87, 88 and 88 respectively. Two additional fresh windows after
+stale replies each installed once and ended at `Finish(1)`; those launches
+checked recovery, not carrier locks. All 41 corresponding request captures,
+uploads, acknowledgements, saves and bitmaps matched between compiler lanes.
+
+#### Adapter failure after upload
+
+The `--showcase-reload-close-live` gate includes a held in-memory apply
+with a valid one-instance request. After the window requests close, the
+[test-only probe](../../tools/nuis/examples/window_wire_probe.rs) substitutes
+a missing vertex entry for **one adapter invocation**. Neither the YIR
+target, admitted arguments, MSL asset nor the descriptor is changed.
+The [real runner](../../tools/nsdb/provider-runners/metal_rgba8_render.m)
+reads and hashes storage and builds the Metal library before stage lookup.
+Its missing-entry diagnostic comes from that worker's private stderr pipe,
+not from the window log. The failure occurs **before** command submission.
+
+The worker's `process-adapter -5` receipt is not its exit status. The
+[Unix transport](../../tools/nsdb/src/provider_worker_transport_unix.rs)
+stops issuing requests and waits up to two seconds for actual exit. Forced
+cleanup is not a natural exit. The [logical lease](../../tools/nsdb/src/provider_session_registry.rs)
+retires the failed request without advancing its completed sequence and
+permits cleanup only. This fixes a spurious second error about closing an
+active request. Neither cleanup nor exit creates a frame or a close receipt.
+
+**Focused M2 run, 2026-12-12.** Base `6263f57f` plus working-tree changes,
+same compiler hashes as the carrier witness above. Stage0 verified both
+independent cold builds (41 artifacts and seven metadata entries each).
+The handoff manifest, five stage files and LLVM matched. In each lane:
+
+- Frame 0 was installed and saved once. Dispatch 1 used the selected
+  3072 bytes (`0x91a2c6423de20e49`), not the full image.
+- The probe saw the missing-entry failure, worker error `-5`, natural
+  worker exit `5` and release of the selected carrier before
+  `Rejected(Dispatch, 1, Execution)`. The window exited `83` without a retry,
+  second fence, drain, second installation, close acknowledgement, Finish
+  or persisted result stream.
+- The same bundle then loaded a fresh 197x119 image with no selection.
+  One upload (`0x5e2a9d03d73b65dd`), installation and save preceded
+  `Finish(1)`. From frame 0 to the new frame the clocks advanced
+  `153872323161748 → 153873235364351` (stage0) and
+  `153874267034323 → 153875115493763` (candidate). Seven failure-window
+  captures and five reopen captures matched byte for byte across lanes.
+
+This does not exercise a failed output write after device completion or
+prove GPU memory reclamation.
+
+#### Earlier close witnesses
+
+**Staged refusal witness, 2026-12-12.** Apple M2, macOS arm64, base
+`6263f57` (beta-0.19.9) plus the working-tree probe and test changes.
+Independent frozen debug binaries, identified by SHA-256:
+
+| Compiler | SHA-256 |
+| --- | --- |
+| Default stage0 | `0945ca2591988cbc4e90797fe2c5fb82cf0b2365a7102b82ad30c20f1040b280` |
+| Candidate seeded by that stage0 | `960e865d1b502c4c9d502c7b7bcaed27f4ebefb5422c3d322c591ab6f0672db2` |
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-reject-live
+cargo test --locked -j1 -p yir-runtime-host --lib event_stream::commit_tests
+cargo test --locked -j1 -p yir-core --lib session_input_bytes
+```
+
+Both strict builds produced identical handoffs and LLVM, with native
+frontend traces only on the candidate. Stage0 verified both manifests.
+In both staged runs, ack 1 installed the full view, acks 2–8 carried no
+frame, and the queued Space was dropped. After two close gestures the
+probe released dispatch 1 with `instance_count=258`. The provider reported
+`Metal unbound draw count exceeds admitted vertex/instance budget`.
+Both request traces stopped at dispatch 1; the window reported
+`native-window-failed missing-ack child-status=83 assignments=1`, without
+ack 9 or a close ack. The second upload matched the selected 30x71 region
+(slot 3 FNV-1a `0x91a2c6423de20e49`). All 76,800 installed RGBA bytes and
+the saved P6 matched the full-view control; no drain file or provider
+results appeared.
+
+**Staged completion witness, 2026-12-12.** Same M2, base revision and
+compiler SHA-256s as above, with the combined upload and reply probe.
+The unchanged showcase (one instance per draw) was cold-built separately:
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-close-live
+```
+
+Stage0 verified both manifests; the handoffs and LLVM matched. Each lane
+first drained the staged crop once, retaining the original view, then
+acknowledged close once and finished with `Finish(2)`. The same artifact
+was reopened separately for each fault after removing the control results
+from the bundle. Observed window and child exit codes matched:
+
+| Staged dispatch 1 after close intent | Stage0 | Candidate |
+| --- | ---: | ---: |
+| Last payload byte withheld | 87 | 87 |
+| Complete payload, damaged completion tag | 88 | 88 |
+| Complete payload, dispatch 0 completion replayed | 88 | 88 |
+
+All six fault runs matched the original and staged uploads (second slot-3
+FNV-1a `0x91a2c6423de20e49`). Both readbacks and the advancing physical
+clock were verified **before** the injected fault. Each trace was exactly
+`connect → dispatch:0 → dispatch:1`; ack 1 was the only frame, acks 2–8
+carried none, and the window reported `missing-ack` with one installation.
+The first image, its 76,800 RGBA bytes and pending P6 were retained. No
+retry, drain, close ack, Finish or provider result appeared. This tests
+reply delivery after device work, not cancellation of that work.
+
+**Fresh window after replay, 2026-12-12.** The extended
+`--showcase-reload-close-live` run used the same M2 and compiler hashes
+above. After each staged replay failed with exit 88, the unchanged bundle
+opened the 197x119 document without a rebuild or result cleanup. Observed
+physical ticks in the same clock domain (not portable timing targets):
+
+| Compiler | Actual dispatch 1 before replay | Reopened dispatch 0 |
+| --- | ---: | ---: |
+| Stage0 | 153252082309827 | 153253103257071 |
+| Seeded candidate | 153264629675514 | 153265467564545 |
+
+Both traces were exactly `connect → dispatch:0 → finish:1`. The 3072-byte
+slot-3 upload (FNV-1a `0x5e2a9d03d73b65dd`), 160x120 Metal output,
+installed pixels and saved P6 matched independent full-document samples.
+Ack 1 installed the only frame. The source query consumed sequence 2,
+reported `no-selection` and wrote nothing; Save captured that single
+installation. Ack 3 closed without a frame, and both windows exited 0.
+The two lanes' transcripts, uploads, installed RGBA and saves were identical.
+
+For the separate `window` registration (no staged document), run:
 
 ```sh
 bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-window-reject-live

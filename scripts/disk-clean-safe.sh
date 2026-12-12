@@ -17,8 +17,8 @@ Only regeneratable outputs inside this Git workspace are eligible:
   - example .nuis/cache directories (other project state is retained)
   - tools/*/target, crates/*/target, example bundles and the optional preview build
   - root debug/release incremental state and both maintenance Python caches
-  - --build-binaries: also remove hashed debug/release build/test executables;
-    keep root CLI binaries, dependency libraries and Cargo registry downloads
+  - --build-binaries: also remove hashed executables from debug/release
+    deps/ and examples/; keep CLI binaries, named examples and libraries
   - --workspace: instead remove the complete root target directory
 
 Every candidate is checked before any deletion. Tracked files and symlinked
@@ -38,6 +38,11 @@ for arg in "$@"; do
   esac
 done
 
+if [ "$CLEAN_WORKSPACE" -eq 1 ] && [ "$CLEAN_BINARIES" -eq 1 ]; then
+  echo "choose either --build-binaries or --workspace, not both" >&2
+  exit 2
+fi
+
 GIT_ROOT="$(git -C "$ROOT_DIR" rev-parse --show-toplevel)"
 if [ "$(cd -P "$GIT_ROOT" && pwd)" != "$ROOT_DIR" ] || [ ! -f "$ROOT_DIR/Cargo.toml" ]; then
   echo "refusing cleanup outside the workspace Git root" >&2
@@ -56,7 +61,7 @@ else
   for profile in debug release; do
     add_candidate "$ROOT_DIR/target/$profile/incremental"
     if [ "$CLEAN_BINARIES" -eq 1 ]; then
-      for path in "$ROOT_DIR/target/$profile/deps/"*; do
+      for path in "$ROOT_DIR/target/$profile"/{deps,examples}/*; do
         name="${path##*/}"
         if [[ "$name" =~ ^[[:alnum:]_-]+-[0-9a-f]{16}(\.exe)?$ ]] && [ -f "$path" ]; then
           if [ -x "$path" ] || [[ "$name" == *.exe ]]; then

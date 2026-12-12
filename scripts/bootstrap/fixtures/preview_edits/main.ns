@@ -1,7 +1,7 @@
 use cpu PixelMagicPreview;
 
 mod cpu Main {
-  // The same threshold edit / redraw settings as the window, without key codes or a provider.
+  // Exercise the window's filter history without key codes or a provider.
   fn main() -> i64 {
     let initial: PreviewEdits = PixelMagicPreview.initial();
     let enabled: PreviewEdits = PixelMagicPreview.apply(initial, PreviewAction.ToggleThreshold);
@@ -19,6 +19,37 @@ mod cpu Main {
     let again: PreviewEdits = PixelMagicPreview.apply(restored, PreviewAction.Undo);
     if again.undo.available || !again.current.threshold { return 6; }
     if again.current.cutoff != 129 { return 7; }
+    let gray: PreviewEdits = PixelMagicPreview.apply(initial, PreviewAction.ToggleGray);
+    if !gray.current.grayscale || !gray.undo.available { return 8; }
+    if gray.current.flip_x || gray.current.threshold || gray.current.cutoff != 128 { return 9; }
+    let color: PreviewEdits = PixelMagicPreview.apply(gray, PreviewAction.Undo);
+    if color.current.grayscale || color.undo.available { return 10; }
+    if color.current.flip_x || color.current.threshold || color.current.cutoff != 128 { return 11; }
+    let unchanged: PreviewEdits = PixelMagicPreview.apply(color, PreviewAction.Undo);
+    if unchanged.current.grayscale || unchanged.undo.available { return 12; }
+    let mirrored: PreviewEdits = PixelMagicPreview.apply(gray, PreviewAction.ToggleFlip);
+    if !mirrored.current.flip_x || !mirrored.current.grayscale || !mirrored.undo.available { return 13; }
+    let upright: PreviewEdits = PixelMagicPreview.apply(mirrored, PreviewAction.Undo);
+    if upright.current.flip_x || !upright.current.grayscale || upright.undo.available { return 14; }
+    if upright.current.threshold || upright.current.cutoff != 128 { return 15; }
+    let retained: PreviewEdits = PixelMagicPreview.apply(upright, PreviewAction.Undo);
+    if retained.current.flip_x || !retained.current.grayscale || retained.undo.available { return 16; }
+    let flipped: PreviewEdits = PixelMagicPreview.apply(initial, PreviewAction.ToggleFlip);
+    if !flipped.current.flip_x || flipped.current.grayscale || !flipped.undo.available { return 17; }
+    let flippedGray: PreviewEdits = PixelMagicPreview.apply(flipped, PreviewAction.ToggleGray);
+    if !flippedGray.current.flip_x || !flippedGray.current.grayscale || !flippedGray.undo.available { return 18; }
+    let flippedColor: PreviewEdits = PixelMagicPreview.apply(flippedGray, PreviewAction.Undo);
+    if !flippedColor.current.flip_x || flippedColor.current.grayscale || flippedColor.undo.available { return 19; }
+    if flippedColor.current.threshold || flippedColor.current.cutoff != 128 { return 20; }
+    let keptFlip: PreviewEdits = PixelMagicPreview.apply(flippedColor, PreviewAction.Undo);
+    if !keptFlip.current.flip_x || keptFlip.current.grayscale || keptFlip.undo.available { return 21; }
+    // The reopened document inherits flipped color, with no pending undo.
+    let unflipped: PreviewEdits = PixelMagicPreview.apply(flippedColor, PreviewAction.ToggleFlip);
+    if unflipped.current.flip_x || !unflipped.undo.available || !unflipped.undo.previous.flip_x { return 22; }
+    if unflipped.current.grayscale || unflipped.current.threshold || unflipped.current.cutoff != 128 { return 23; }
+    let restoredFlip: PreviewEdits = PixelMagicPreview.apply(unflipped, PreviewAction.Undo);
+    if !restoredFlip.current.flip_x || restoredFlip.undo.available { return 24; }
+    if restoredFlip.current.grayscale || restoredFlip.current.threshold || restoredFlip.current.cutoff != 128 { return 25; }
     return 0;
   }
 }

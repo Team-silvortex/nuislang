@@ -118,19 +118,33 @@ class DiskCleanup(unittest.TestCase):
         remove = [self.write(path, executable=True) for path in [
             "target/debug/deps/check-0123456789abcdef",
             "target/release/deps/check-0123456789abcdef.exe",
+            "target/debug/examples/window_wire_probe-0123456789abcdef",
+            "target/release/examples/probe-0123456789abcdef.exe",
         ]]
         keep = [self.write(path, executable=True) for path in [
             "target/debug/nuis", "target/debug/deps/libmacro-0123456789abcdef.dylib",
             "target/debug/deps/libnuis-0123456789abcdef.rlib",
             "target/debug/deps/check-0123456789abcdef.d",
             "target/debug/deps/manual-inspection-file",
+            "target/debug/examples/window_wire_probe",
+            "target/release/examples/probe.exe",
+            "target/debug/examples/window_wire_probe-0123456789abcdef.d",
+            "target/debug/examples/window_wire_probe-0123456789abcdef.rcgu.o",
         ]]
+        keep.append(self.write("target/debug/examples/not_executable-0123456789abcdef"))
+        self.assert_ok(self.run_script("--apply"))
+        self.assertTrue(all(path.exists() for path in remove))
+        self.assert_ok(self.run_script("--build-binaries"))
+        self.assertTrue(all(path.exists() for path in remove))
         self.assert_ok(self.run_script("--apply", "--build-binaries"))
         self.assertTrue(all(not path.exists() for path in remove))
         self.assertTrue(all(path.exists() for path in keep))
 
     def test_workspace_removal_is_explicit(self):
         output = self.write("target/debug/nuis")
+        result = self.run_script("--apply", "--build-binaries", "--workspace")
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue(output.exists())
         self.assert_ok(self.run_script("--workspace"))
         self.assertTrue(output.exists())
         self.assert_ok(self.run_script("--workspace", "--apply"))

@@ -65,6 +65,7 @@ pub(crate) type PrepareRuntimeArguments =
     fn(
         request: &mut ProviderRequest,
         arguments: Option<&yir_core::provider_runtime_ipc::DispatchArguments>,
+        verified_code: Option<&[u8]>,
     ) -> Result<yir_core::provider_runtime_ipc::DispatchArguments, String>;
 
 pub(crate) fn select_provider_execution_adapter(

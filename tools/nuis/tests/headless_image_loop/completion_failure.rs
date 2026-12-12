@@ -15,20 +15,9 @@ use completion_tap::{Fault, ReplyTap};
 
 #[test]
 fn invalid_second_completion_does_not_retry_redeliver_or_commit() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = Artifacts(std::env::temp_dir().join(format!("ns-fence-{}", std::process::id())));
     fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
-    let out = dir.0.join("out");
-    let (status, stdout, log) = bounded(
-        frontdoor()
-            .current_dir(&root)
-            .arg("build")
-            .arg(root.join("examples/projects/domains/ns_nova_image_showcase"))
-            .arg(&out)
-            .args(["--packaging-mode", "native-session-aot-bundle:window"]),
-        &dir.0,
-    );
-    assert!(status.success(), "{stdout}\n{log}");
+    let out = dir.build_showcase("native-session-aot-bundle:window", None);
     let manifest =
         nuisc::aot::verify_build_manifest(&out.join("nuis.build.manifest.toml")).unwrap();
     let mut script = script();

@@ -4,9 +4,8 @@ set -euo pipefail
 scratch=$1 launcher=$2 stage0=$3 candidate=$4
 window="$scratch/NativeWindow"
 close_probe=${5:-}
-outcome=complete
-if [[ ${6:-} == --reload-reject-pair ]]; then outcome=refuse; fi
-reply_faults=(interrupt malformed stale)
+outcomes=(complete adapter interrupt malformed stale)
+if [[ ${6:-} == --reload-reject-pair ]]; then outcomes=(refuse); fi
 inputs=(short header extra saved detail)
 if [[ -n $close_probe ]]; then inputs=(saved detail); fi
 "$window" "$launcher" "$scratch/seed" 160,120 --save-to "$scratch/saved.ppm" \
@@ -235,13 +234,12 @@ for lane in stage0 candidate; do
     if [[ -e $stream ]]; then mv "$stream" "$dir/stream.toml"; fi
   done
   if [[ -n $close_probe ]]; then
-    bash scripts/check-native-window-reload-close.sh "$scratch" "$lane" "$bundle" "$close_probe" "$outcome"
-    if [[ $outcome == complete ]]; then
-      for fault in "${reply_faults[@]}"; do
-        bash scripts/check-native-window-reload-close.sh "$scratch" "$lane" "$bundle" "$close_probe" "$fault"
-      done
-      python3 -B scripts/check-native-window-apply-close.py "$scratch" "$lane" "$bundle" "$close_probe"
-    fi
+    for outcome in "${outcomes[@]}"; do
+      if [[ $outcome != adapter ]]; then
+        bash scripts/check-native-window-reload-close.sh "$scratch" "$lane" "$bundle" "$close_probe" "$outcome"
+      fi
+      python3 -B scripts/check-native-window-apply-close.py "$scratch" "$lane" "$bundle" "$close_probe" "$outcome"
+    done
     continue
   fi
   # Z changes the viewport, but Save still sees the last explicit redraw.
@@ -293,17 +291,31 @@ for lane in stage0 candidate; do
 done
 for name in saved detail; do cmp "$scratch/stage0-$name/view" "$scratch/candidate-$name/view"; done
 if [[ -n $close_probe ]]; then
-  compare=(acks installed pending.ppm)
-  if [[ $outcome == complete ]]; then compare+=(drained); fi
-  for name in "${compare[@]}"; do
-    cmp "$scratch/stage0-replace-close/$name" "$scratch/candidate-replace-close/$name"
-  done
-  if [[ $outcome == complete ]]; then
-    for fault in "${reply_faults[@]}"; do
-      for name in acks installed pending.ppm; do
-        cmp "$scratch/stage0-replace-$fault/$name" "$scratch/candidate-replace-$fault/$name"
+  for outcome in "${outcomes[@]}"; do
+    case $outcome in
+      complete|refuse) suffix=close ;;
+      *) suffix=$outcome ;;
+    esac
+    replace=(acks installed pending.ppm)
+    apply=(acks installed.rgba pending.ppm slot3-0.rgba slot3-1.rgba dispatch-0.txt dispatch-1.txt)
+    if [[ $outcome == complete ]]; then replace+=(drained); apply+=(drained.rgba); fi
+    if [[ $outcome != adapter ]]; then
+      for name in "${replace[@]}"; do
+        cmp "$scratch/stage0-replace-$suffix/$name" "$scratch/candidate-replace-$suffix/$name"
       done
+    fi
+    for name in "${apply[@]}"; do
+      cmp "$scratch/stage0-apply-$suffix/$name" "$scratch/candidate-apply-$suffix/$name"
     done
+  done
+  if [[ ${outcomes[0]} == complete ]]; then
+    for name in acks installed.rgba saved.ppm slot3-0.rgba dispatch-0.txt; do
+      cmp "$scratch/stage0-apply-reopen/$name" "$scratch/candidate-apply-reopen/$name"
+      cmp "$scratch/stage0-apply-adapter-reopen/$name" "$scratch/candidate-apply-adapter-reopen/$name"
+    done
+    echo 'strict-apply-adapter-live: both workers exited after Metal stage lookup failure, released the upload and reopened cleanly'
+    echo 'strict-apply-reopen-live: both bundles reopened after stale reply with only the new document, Finish(1)'
+    echo 'strict-apply-replies-live: both staged crops matched uploads, retained pixels, saves and acks; interrupted 87, malformed and replayed 88'
     echo 'strict-replace-close-live: both windows saved and retained frame 0, drained only the replacement, and acknowledged close once'
     echo 'strict-replace-interrupt-live: both windows kept frame 0 and exited 87 on incomplete replacement delivery; no retry, drain or close receipt'
     echo 'strict-replace-fence-live: both windows kept frame 0 and exited 88 for complete malformed and replayed replacement fences; no retry, drain or close receipt'

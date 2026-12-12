@@ -1,5 +1,65 @@
 # Repository Architecture And Storage Audit
 
+## 2026-12-12 Maintenance
+
+Baseline: `beta-0.19.9` at `6263f57f` plus local changes. The offline
+[dependency check](../scripts/check-workspace-architecture.py) still finds
+29 packages, six registered domain crates and 76 normal/build edges. No
+declared boundary violations were found. This excludes dev-only dependencies
+and does not certify runtime isolation.
+
+### Responsibilities And Direction
+
+| Owner | Responsibility | Gate |
+| --- | --- | --- |
+| ns-nova and PixelMagic | Nuis edit state, selection coordinates and raw source bytes | Apply the recovered selection after panning away, not the live rectangle. |
+| Nuisc and the native host | Compile the registered callback; publish a frame and state only after acceptance | Compare stage0 and candidate builds of the same strict registration. |
+| Window adapter and provider | Deliver events, submit work and return physical completion | Check one install per accepted draw and no reuse on a no-frame reply. |
+| Test harness | Script inputs separately from the byte oracle | Portable [event tests](../scripts/tests/test_native_crop_scenario.py) supplement, not replace, the [paired Metal check](reference/nuis-bootstrap-token-hex.md#live-window-comparison). |
+
+Use the [mainline selector](current-mainline-map.md#selected-prerequisite)
+for the current task. Keep the README and map as routers; the tensor's drift
+checks now require both to link to the live window evidence and distinguish
+the strict registration. Housekeeping does not increase functional scores.
+The tensor data file is now 1,949,425 bytes in 798 lines. Treat historical
+payload extraction as a separate, versioned reader migration with hash
+equivalence checks, not an opportunity to discard earlier checkpoints.
+
+### Storage Ownership
+
+The initial workspace measured 6,981,652 KiB. Root `target/` accounted for
+5,469,444 KiB and two example caches for 1,385,012 KiB. Incremental state was
+empty. These are rebuildable outputs, not a reason to remove tests or sources.
+
+The compiler caches by **input project**, so a private output directory alone
+does not isolate a build. The [headless image suite](../tools/nuis/tests/headless_image_loop.rs)
+now stages just the showcase sources and manifests under each test's existing
+artifact guard. Control and fault variants share this build path; caches and
+outputs expire together on normal return or unwind. This trades warm reuse for
+isolation in these tests only. It does not change developer cache policy.
+
+The [workspace cleaner](repo-cleanup-candidates.md#cleanup-commands) includes
+hashed Cargo examples in `--build-binaries`, but retains named executables and
+dependency libraries. It rejects conflicting cleanup scopes.
+
+### Verification
+
+- Stage0 and the component-seeded candidate each built a cold strict
+  `reload` bundle. Across four paired Metal window scenarios, acknowledgements,
+  bindings, uploads, installed frames, saves and exports matched. The separate
+  headless suite passed eight tests serially. Its opt-in `strict_image`
+  comparison needs two different bundles and was not run. The example cache
+  path, size and modification-time inventory matched before and after the suite.
+- The 47 maintenance tests, 51 tensor tests, both line-budget checks, formatting
+  and local documentation link verification passed.
+- Immediately before and after cleanup, `du -kx -d 1 .` reported 6,985,920
+  and 4,300,244 KiB. Removing 27 ignored outputs reduced the workspace by
+  2,685,676 KiB (2.56 GiB). The remaining root Cargo tree was 4,183,632 KiB;
+  examples were 6,800 KiB. SHA-256 matched across deletion for 29 modified
+  or untracked files, 12 root debug tools and the named window probe. A second
+  dry-run selected nothing. No global store, sibling project or Git history
+  was pruned.
+
 ## 2026-12-03 Maintenance
 
 Baseline: `beta-0.19.6` at `06f729b5`, with local development in progress.

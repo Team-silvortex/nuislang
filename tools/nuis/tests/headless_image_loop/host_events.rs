@@ -24,18 +24,7 @@ impl Drop for HostChild {
 fn build(label: &str) -> (Artifacts, PathBuf) {
     let dir = Artifacts(std::env::temp_dir().join(format!("ns-{label}-{}", std::process::id())));
     fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let out = dir.0.join("out");
-    let (status, stdout, log) = bounded(
-        frontdoor()
-            .current_dir(&root)
-            .arg("build")
-            .arg(root.join("examples/projects/domains/ns_nova_image_showcase"))
-            .arg(&out)
-            .args(["--packaging-mode", "native-session-aot-bundle:window"]),
-        &dir.0,
-    );
-    assert!(status.success(), "{stdout}\n{log}");
+    let out = dir.build_showcase("native-session-aot-bundle:window", None);
     (dir, out)
 }
 

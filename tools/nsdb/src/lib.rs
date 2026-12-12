@@ -115,6 +115,12 @@ pub use model::{
     FinalImageBindingProofClaim, PayloadExecutionHandoffPersistSummary,
     PayloadExecutionHandoffRecord, PayloadExecutionProviderCompletion,
 };
+#[cfg(all(unix, feature = "carrier-probes"))]
+#[doc(hidden)]
+pub use provider_carrier_channel_unix::watch::{
+    fail_next_metal_entry, take_carrier_releases, take_worker_exit, with_carrier_probe,
+    WorkerExitProbe,
+};
 pub use provider_conformance_capsule::{
     data_reference_conformance_capsule, replay_provider_conformance_capsule,
     ProviderConformanceCapsule, ProviderConformanceLifecycleEvidence,

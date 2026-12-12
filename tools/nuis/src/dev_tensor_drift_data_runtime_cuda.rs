@@ -460,7 +460,8 @@ pub(crate) const DEV_TENSOR_RUNTIME_CUDA_DRIFT_CHECKS: &[DevTensorDriftCheckSpec
         id: "nsdb-metal-executes-verified-code-assets",
         path: "tools/nsdb/src/provider_execution_metal.rs",
         required_patterns: &[
-            "validate_provider_code_asset",
+            "read_verified_provider_code_asset(output_dir, request)",
+            "draw::verified_layout(request, &code)?",
             "metal-source",
             "metal.apple-silicon-gpu",
             "asset.entry",

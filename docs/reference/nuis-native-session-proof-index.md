@@ -3,6 +3,8 @@
 Navigational catalog only, not a cumulative acceptance receipt; the [mainline map](../current-mainline-map.md) selects current work. Each receipt owns its scope, baseline and validation. Later proofs may advance vetoes; never sum their totals.
 
 ## Current Evidence
+
+- [Strict window-to-batch handoff](nuis-bootstrap-token-hex.md#window-to-batch-handoff): independent stage0 and candidate builds, two window histories, four fresh Metal previews from raw nested crops.
 ### ns-nova Image Showcase
 - [Native ns-nova image showcase proofs](nuis-native-ns-nova-image-showcase.md): control and packet probes, hybrid headless Metal evidence, and the bounded strict packet draw.
 

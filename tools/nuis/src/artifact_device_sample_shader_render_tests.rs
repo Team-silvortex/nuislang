@@ -27,6 +27,13 @@ fn temp_output_dir() -> std::path::PathBuf {
 }
 
 fn write_fixture(output_dir: &Path) -> (String, String) {
+    write_fixture_with_source(
+        output_dir,
+        b"vertex void vs_main() {}\nfragment void fs_main() {}\n",
+    )
+}
+
+fn write_fixture_with_source(output_dir: &Path, source: &[u8]) -> (String, String) {
     fs::create_dir_all(output_dir).unwrap();
     let yir = b"yir 0.1\n";
     let source_hash = fnv1a64_hex(yir);
@@ -34,7 +41,6 @@ fn write_fixture(output_dir: &Path) -> (String, String) {
 
     let asset_id = "shader.metal.project.0123456789abcdef";
     let path = "nuis.shader.project.0123456789abcdef.metal";
-    let source = b"vertex void vs_main() {}\nfragment void fs_main() {}\n";
     let content_hash = fnv1a64_hex(source);
     fs::write(output_dir.join(path), source).unwrap();
     fs::write(
@@ -112,6 +118,31 @@ fn projects_verified_render_table_into_open_provider_requests() {
     )));
     assert!(nsdb::validate_provider_request_evidence(&evidence));
 
+    fs::remove_dir_all(output_dir).unwrap();
+}
+
+#[test]
+fn projects_reflected_fragment_layout_without_showcase_slot_defaults() {
+    let output_dir = temp_output_dir();
+    let source = b"// nuis-fragment-uniform-f32x4 5\n// nuis-fragment-storage-u32 8:2\n";
+    write_fixture_with_source(&output_dir, source);
+    let evidence = resolve_project_render_evidence(&output_dir, &registration_evidence()).unwrap();
+    for index in 0..2 {
+        let field = format!("provider_request_{index}_kernel_scalar_bindings=");
+        let bindings = evidence
+            .split(';')
+            .find_map(|s| s.strip_prefix(&field))
+            .unwrap();
+        assert_eq!(bindings, "fragment_entry:symbol:fs_main,fragment_uniform_slot:u64:5,fragment_storage_slot:u64:8,fragment_storage_count:u64:2");
+    }
+    assert!(nsdb::validate_provider_request_evidence(&evidence));
+    // Rebuild all asset identities so rejection must come from the layout itself.
+    write_fixture_with_source(
+        &output_dir,
+        b"// nuis-fragment-uniform-f32x4 5\n// nuis-fragment-storage-u32 5:2\n",
+    );
+    let error = resolve_project_render_evidence(&output_dir, &registration_evidence()).unwrap_err();
+    assert!(error.contains("slots overlap"), "{error}");
     fs::remove_dir_all(output_dir).unwrap();
 }
 

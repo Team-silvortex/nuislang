@@ -65,55 +65,51 @@ impl RegisteredMod for MetalRasterShaderMod {
         state: &mut ExecutionState,
     ) -> Result<Value, String> {
         let requires_completion = self.provider_completion_registration(node).is_some();
-        let value = yir_domain_shader::ShaderMod.execute(node, resource, state)?;
-        if requires_completion && self.emit_completion {
-            let execution = if node.op.instruction == "draw_instanced" {
-                let pass = match state.expect_value(&node.op.args[0])?.clone() {
-                    Value::RenderPass(pass) => pass,
-                    other => {
-                        return Err(format!(
-                            "Metal raster provider expected render pass, got {other}"
-                        ))
-                    }
-                };
-                let module = pass.shader_module.as_ref().ok_or_else(|| {
-                    "Metal raster provider requires a shader module bound to the render pass"
-                        .to_owned()
-                })?;
-                if module.language != "wgsl" {
+        if requires_completion && self.emit_completion && node.op.instruction == "draw_instanced" {
+            let draw =
+                yir_domain_shader::ShaderMod.validate_draw_instanced(node, resource, state)?;
+            let pass = match state.expect_value(&node.op.args[0])? {
+                Value::RenderPass(pass) => pass,
+                other => {
                     return Err(format!(
-                        "Metal raster provider cannot lower `{}` shader source",
-                        module.language
-                    ));
+                        "Metal raster provider expected render pass, got {other}"
+                    ))
                 }
-                let lowered = nuisc::shader_msl_render_emitter::lower_canonical_inline_wgsl_render_for_profile(
+            };
+            let module = pass.shader_module.as_ref().ok_or_else(|| {
+                "Metal raster provider requires a shader module bound to the render pass".to_owned()
+            })?;
+            if module.language != "wgsl" {
+                return Err(format!(
+                    "Metal raster provider cannot lower `{}` shader source",
+                    module.language
+                ));
+            }
+            let lowered =
+                nuisc::shader_msl_render_emitter::lower_canonical_inline_wgsl_render_for_profile(
                     &module.source,
                     &module.entry,
                     "metal.apple-silicon-gpu",
                 )?;
-                execute_rgba8_render(
-                    &lowered.source,
-                    &lowered.vertex_entry,
-                    &lowered.fragment_entry,
-                    pass.viewport.width.min(pass.target.width).max(1),
-                    pass.viewport.height.min(pass.target.height).max(1),
-                )?
-            } else {
-                execute_gray8_invert(&self.probe_input, 15)?
-            };
+            let execution = execute_rgba8_render(
+                &lowered.source,
+                &lowered.vertex_entry,
+                &lowered.fragment_entry,
+                &draw,
+            )?;
+            let frame = yir_core::FrameSurface::from_rgba8(
+                draw.width(),
+                draw.height(),
+                execution.output_payload.as_bytes().to_vec(),
+            )?;
             state.stage_provider_physical_completion(node, execution.physical_completion)?;
-            if node.op.instruction == "draw_instanced" {
-                let pass = match state.expect_value(&node.op.args[0])? {
-                    Value::RenderPass(pass) => pass,
-                    _ => unreachable!("validated render pass above"),
-                };
-                return yir_core::FrameSurface::from_rgba8(
-                    pass.viewport.width.min(pass.target.width).max(1),
-                    pass.viewport.height.min(pass.target.height).max(1),
-                    execution.output_payload.as_bytes().to_vec(),
-                )
-                .map(Value::Frame);
-            }
+            yir_domain_shader::ShaderMod.record_draw_instanced(node, resource, state, &frame);
+            return Ok(Value::Frame(frame));
+        }
+        let value = yir_domain_shader::ShaderMod.execute(node, resource, state)?;
+        if requires_completion && self.emit_completion {
+            let execution = execute_gray8_invert(&self.probe_input, 15)?;
+            state.stage_provider_physical_completion(node, execution.physical_completion)?;
         }
         Ok(value)
     }
@@ -270,14 +266,23 @@ fn ns_nova_presents_a_registered_frame_after_real_metal_completion() {
         3,
         "NS Nova trace did not present its completed frame; event tail: {event_tail:#?}"
     );
-    for frame in &trace.presented_frames {
+    for (index, frame) in trace.presented_frames.iter().enumerate() {
         let rgba8 = frame
             .rgba8
             .as_ref()
             .expect("Metal-backed NS Nova presentation must retain RGBA8 pixels");
         assert_eq!(rgba8.len(), 160 * 120 * 4);
         assert!(rgba8.chunks_exact(4).all(|pixel| pixel[3] == 255));
-        assert_ne!(&rgba8[..3], &rgba8[rgba8.len() - 4..rgba8.len() - 1]);
+        // The middle draw only has two vertices, so the opaque clear survives.
+        // The two full triangles use different tints from the Nuis program.
+        if index == 1 {
+            assert!(rgba8.chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
+        } else {
+            assert!(rgba8
+                .chunks_exact(4)
+                .all(|p| p[index] > 0 && p[1] == 0 && p[2 - index] == 0));
+            assert_ne!(rgba8[index], rgba8[rgba8.len() - 4 + index]);
+        }
     }
     assert!(trace
         .events

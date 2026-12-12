@@ -71,34 +71,13 @@ fn with_observed_provider<T>(
 
 #[test]
 fn second_provider_failure_does_not_retry_redeliver_or_commit() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let original = root.join("examples/projects/domains/ns_nova_image_showcase");
     let dir = Artifacts(std::env::temp_dir().join(format!("ns-fail-{}", std::process::id())));
     fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
-    let project = dir.0.join("project");
-    fs::create_dir(&project).unwrap();
-    for path in ["nuis.toml", "fabric_plane.ns"] {
-        fs::copy(original.join(path), project.join(path)).unwrap();
-    }
-    let source = fs::read_to_string(original.join("main.ns")).unwrap();
     let count = "shader_profile_instance_count(\"PixelMagicImageSurface\") + frame_index";
-    assert_eq!(source.matches(count).count(), 1);
-    fs::write(
-        project.join("main.ns"),
-        source.replace(count, &format!("{count} * 128")),
-    )
-    .unwrap();
-    let out = dir.0.join("out");
-    let (status, stdout, log) = bounded(
-        frontdoor()
-            .current_dir(&root)
-            .arg("build")
-            .arg(project)
-            .arg(&out)
-            .args(["--packaging-mode", "native-session-aot-bundle:window"]),
-        &dir.0,
+    let out = dir.build_showcase(
+        "native-session-aot-bundle:window",
+        Some((count, &format!("{count} * 128"))),
     );
-    assert!(status.success(), "{stdout}\n{log}");
     let manifest =
         nuisc::aot::verify_build_manifest(&out.join("nuis.build.manifest.toml")).unwrap();
     assert_eq!(manifest.packaging_mode, "native-session-aot-bundle:window");

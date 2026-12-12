@@ -24,8 +24,8 @@ use crate::{
     provider_execution_adapter::{select_provider_execution_adapter, ProviderRequestExecution},
     provider_graph_output::completed_additional_worker_outputs,
     provider_process_adapter::{
-        provider_output_manifest, validate_provider_code_asset, ProviderProcessAdapterCache,
-        PROVIDER_PROCESS_ADAPTER_CACHE_CONTRACT,
+        provider_output_manifest, read_verified_provider_code_asset, validate_provider_code_asset,
+        ProviderProcessAdapterCache, PROVIDER_PROCESS_ADAPTER_CACHE_CONTRACT,
     },
     provider_worker_lease::{
         ProviderWorkerAdapterLaunch, ProviderWorkerDispatchIdentity, ProviderWorkerLeaseManager,
@@ -315,6 +315,7 @@ impl ProviderRuntimeDispatchSession {
                 &collection.requests,
             )?;
         let arguments = prepare_runtime_request_arguments(
+            output_dir,
             &mut collection.requests,
             adapter,
             runtime_arguments,
@@ -326,7 +327,7 @@ impl ProviderRuntimeDispatchSession {
         let mut transport_receipts = Vec::new();
         let mut runtime_results = Vec::new();
         for request in &collection.requests {
-            if request.code_asset.is_some() {
+            if request.code_asset.is_some() && request.runtime_result_binding.is_none() {
                 validate_provider_code_asset(output_dir, request)?;
             }
             let request_adapter = request
@@ -368,7 +369,7 @@ impl ProviderRuntimeDispatchSession {
                 .collect::<Vec<_>>();
             let session_request =
                 session.begin_request_with_output_roles(&request.kernel.id, &output_roles)?;
-            let mut execution = execute_native_provider_request(
+            let execution = execute_native_provider_request(
                 NativeProviderRequestContext {
                     output_dir,
                     record,
@@ -380,8 +381,8 @@ impl ProviderRuntimeDispatchSession {
                 },
                 &mut self.worker_leases,
                 &mut self.process_adapter_cache,
-            )?;
-            session.complete_request(&request.kernel.id)?;
+            );
+            let mut execution = session.complete_request(&session_request, execution)?;
             bind_session_output(&mut execution.summary, &session_request);
             bind_output_binding_summary(&mut execution.summary, request);
             let runtime_result = ProviderRuntimeResult::from_execution(
@@ -445,6 +446,7 @@ impl ProviderRuntimeDispatchSession {
 
 #[cfg(unix)]
 fn prepare_runtime_request_arguments(
+    output_dir: &Path,
     requests: &mut [ProviderRequest],
     adapter: &ProviderRunnerAdapter,
     supplied: Option<(
@@ -481,7 +483,17 @@ fn prepare_runtime_request_arguments(
             select_provider_execution_adapter(request_adapter.as_ref().unwrap_or(adapter).kind)
                 .and_then(|adapter| adapter.prepare_runtime_arguments)
                 .ok_or("registered provider does not support runtime argument binding")?;
-        let arguments = prepare(request, arguments)?;
+        // Reflect the exact bytes just verified, before any dependency can run.
+        let code = request
+            .code_asset
+            .as_ref()
+            .map(|_| read_verified_provider_code_asset(output_dir, request))
+            .transpose()?;
+        let arguments = prepare(
+            request,
+            arguments,
+            code.as_ref().map(|(_, bytes)| bytes.as_slice()),
+        )?;
         if prepared
             .insert(request.kernel.id.clone(), arguments)
             .is_some()

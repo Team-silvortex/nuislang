@@ -3,6 +3,56 @@ use crate::dev_tensor_drift::DevTensorDriftCheckSpec;
 pub(crate) const DEV_TENSOR_RUNTIME_PROVIDER_COMPLETION_DRIFT_CHECKS: &[DevTensorDriftCheckSpec] =
     &[
         DevTensorDriftCheckSpec {
+            id: "worker-upload-carrier-lifetime",
+            path: "tools/nsdb/src/provider_worker_upload_tests.rs",
+            required_patterns: &[
+                "queued_and_received_upload_outlives_sender_until_receiver_drop",
+                "persistent_worker_releases_uploads_between_requests_and_on_failure",
+                "rejected_transfer_drops_receiver_but_not_the_prepared_owner",
+                "invalid_upload_opens_no_carrier_and_partial_preparation_unwinds",
+                "terminal_worker_receipt_has_a_stage_status_and_no_output_rights",
+                "missing_entry_is_explicit_and_consumed_once_within_the_probe",
+            ],
+        },
+        DevTensorDriftCheckSpec {
+            id: "worker-upload-live-release",
+            path: "tools/nuis/tests/support/completion_tap.rs",
+            required_patterns: &[
+                "take_carrier_releases()",
+                "released\\t",
+                "unprepared\\t",
+                "take_worker_exit()",
+                "Metal render stage entry unavailable",
+            ],
+        },
+        DevTensorDriftCheckSpec {
+            id: "provider-failed-request-retirement",
+            path: "tools/nsdb/src/provider_session_registry.rs",
+            required_patterns: &[
+                "LeaseState::Failed",
+                "failed_request_can_only_close_without_committing_or_reusing_its_sequence",
+            ],
+        },
+        DevTensorDriftCheckSpec {
+            id: "worker-adapter-rejection-recovery",
+            path: "scripts/check-native-window-apply-close.py",
+            required_patterns: &[
+                r#"["worker-exit", "1", "process-adapter", "-5", "5", "missing-entry"]"#,
+                r#"["released", "1", "3072", digest]"#,
+                r#"["rejected", "1", "Dispatch", "Execution"]"#,
+                "adapter-reopen",
+                "provider cleanup failed",
+            ],
+        },
+        DevTensorDriftCheckSpec {
+            id: "worker-upload-release-before-reply",
+            path: "tools/nuisc/src/aot_c_shim_provider_worker_output.rs",
+            required_patterns: &[
+                "int release_error = nuis_provider_worker_release_fds();",
+                "nuis_provider_worker_report_error(\"input-release\"",
+            ],
+        },
+        DevTensorDriftCheckSpec {
             id: "nuis-provider-completion-closure-mirror",
             path: "tools/nuis/src/closure_summary_provider_completion.rs",
             required_patterns: &[

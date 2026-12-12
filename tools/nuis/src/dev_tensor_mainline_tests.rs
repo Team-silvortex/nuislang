@@ -237,7 +237,7 @@ fn mainline_rejects_duplicate_or_invalid_tensor_inventory() {
 }
 
 #[test]
-fn repository_mainline_selects_one_native_frame_without_claiming_self_hosting() {
+fn repository_mainline_selects_shader_bindings_without_claiming_self_hosting() {
     let selected = mainline_selection(crate::dev_tensor_data::DEV_TENSOR_CELLS);
     assert_eq!(selected.status, "ready");
     assert_eq!(
@@ -246,7 +246,7 @@ fn repository_mainline_selects_one_native_frame_without_claiming_self_hosting() 
     );
     assert_eq!(
         selected.selected,
-        "compiler-toolchain/nuisc/native-cpu-frame-dispatch"
+        "heterogeneous-runtime/shader/shader-resource-bindings"
     );
     assert!(selected
         .pending_goals
@@ -264,8 +264,8 @@ fn mainline_recalibration_opens_frame_and_shader_without_closing_resources_or_se
     assert_eq!(
         selection.actionable_frontier,
         [
-            "compiler-toolchain/nuisc/native-cpu-frame-dispatch",
             "heterogeneous-runtime/shader/shader-resource-bindings",
+            "compiler-toolchain/nuisc/native-cpu-frame-dispatch",
             "compiler-toolchain/nuisc/native-resource-session-callbacks",
         ]
     );
@@ -273,14 +273,13 @@ fn mainline_recalibration_opens_frame_and_shader_without_closing_resources_or_se
         selection.dependency_path,
         [
             "standard-library/ns-nova/interactive-image-workflow",
-            "standard-library/ns-nova/persistent-application-session",
-            "compiler-toolchain/nuisc/native-cpu-frame-dispatch",
+            "heterogeneous-runtime/shader/shader-resource-bindings",
         ]
     );
     for (completed, next) in [
-        ("native-cpu-frame-dispatch", "shader-resource-bindings"),
+        ("shader-resource-bindings", "native-cpu-frame-dispatch"),
         (
-            "shader-resource-bindings",
+            "native-cpu-frame-dispatch",
             "native-resource-session-callbacks",
         ),
         (

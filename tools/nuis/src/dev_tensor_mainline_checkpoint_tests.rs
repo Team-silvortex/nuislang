@@ -61,7 +61,15 @@ fn headless_checkpoint_evidence_does_not_close_native_frame_dispatch() {
     assert!(session
         .evidence
         .contains("Total scalar input aliases now unlock bounded record captures"));
-    let selected = mainline_selection(crate::dev_tensor_data::DEV_TENSOR_CELLS);
+    // Check the CPU path even when a separate Shader prerequisite ranks first.
+    let mut cells = crate::dev_tensor_data::DEV_TENSOR_CELLS.to_vec();
+    let shader = cells
+        .iter_mut()
+        .find(|c| c.function == "shader-resource-bindings")
+        .unwrap();
+    shader.status = "stable";
+    shader.progress = 100;
+    let selected = mainline_selection(&cells);
     assert_eq!(selected.status, "ready");
     assert_eq!(
         selected.selected,

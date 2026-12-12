@@ -2,7 +2,7 @@ pub(crate) fn append_provider_worker_output_helpers(out: &mut String) {
     out.push_str(
         r#"
 
-static void nuis_provider_worker_release_fds(void);
+static int nuis_provider_worker_release_fds(void);
 static void nuis_provider_worker_release_output(void);
 static int64_t nuis_provider_worker_payload_scalar(
     const char* key,
@@ -162,6 +162,14 @@ int64_t nuis_host_provider_worker_reply(int64_t invocation_status) {
         }
     }
     size_t expected = parts[0].iov_len + parts[1].iov_len;
+    // The receipt already contains the original input count. Only output
+    // descriptors may remain live across the successful reply send.
+    int release_error = nuis_provider_worker_release_fds();
+    if (release_error) {
+        nuis_provider_worker_report_error("input-release", -release_error);
+        nuis_provider_worker_release_output();
+        return -3;
+    }
     ssize_t sent = sendmsg(nuis_provider_worker_socket, &message, 0);
     int send_error = errno;
     if (sent != (ssize_t)expected) {
@@ -169,7 +177,6 @@ int64_t nuis_host_provider_worker_reply(int64_t invocation_status) {
             "reply-send",
             sent < 0 ? -send_error : (int)sent);
     }
-    nuis_provider_worker_release_fds();
     nuis_provider_worker_release_output();
     return sent == (ssize_t)expected ? 0 : -3;
 }

@@ -5,6 +5,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     os::{
+        fd::{AsFd, BorrowedFd},
         raw::c_int,
         unix::{io::AsRawFd, process::CommandExt},
     },
@@ -21,6 +22,10 @@ const INHERITED_FD_MAGIC: &[u8; 8] = b"NUISPFD1";
 const INHERITED_FD_HEADER_LEN: usize = 16;
 const INHERITED_FD_FRAME_RECORD_LEN: usize = 40;
 static NEXT_CARRIER_ID: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(any(test, feature = "carrier-probes"))]
+#[path = "provider_carrier_watch.rs"]
+pub(crate) mod watch;
 
 extern "C" {
     fn fcntl(fd: c_int, command: c_int, ...) -> c_int;
@@ -78,6 +83,12 @@ struct InheritedFdFrameLayout {
     offset: usize,
     byte_len: usize,
     hash_offset: usize,
+}
+
+impl AsFd for InheritedFdCarrier {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.file.as_fd()
+    }
 }
 
 impl InheritedFdCarrier {
@@ -284,12 +295,6 @@ impl InheritedFdCarrier {
         })
     }
 
-    pub(crate) fn try_clone_descriptor(&self) -> Result<File, String> {
-        self.file
-            .try_clone()
-            .map_err(|error| format!("failed to clone inherited-fd descriptor: {error}"))
-    }
-
     pub(crate) fn configure_command(&self, command: &mut Command) {
         let fd = self.file.as_raw_fd();
         unsafe {
@@ -408,8 +413,12 @@ fn create_unlinked_carrier_file() -> Result<File, String> {
             .open(&path)
         {
             Ok(file) => {
+                #[cfg(any(test, feature = "carrier-probes"))]
+                let observed = watch::observe(&file, &path);
                 fs::remove_file(&path)
                     .map_err(|error| format!("failed to unlink inherited-fd carrier: {error}"))?;
+                #[cfg(any(test, feature = "carrier-probes"))]
+                observed.map_err(|error| format!("carrier probe setup failed: {error}"))?;
                 return Ok(file);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,

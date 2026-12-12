@@ -7,8 +7,8 @@ import struct
 import subprocess
 import sys
 
-
-from native_preview_pixels import fnv1a64, oracle, pixels, ppm, preview_result, source_crop, source_upload
+from native_batch_preview import check_preview_events, preview_documents
+from native_preview_pixels import oracle, pixels, ppm, preview_result, source_crop, source_upload
 
 
 def run_lane(launcher, bundle, directory, events):
@@ -128,63 +128,6 @@ def source_only_after_draw(launcher, bundle, directory, input_path, full):
     assert not re.search(r"^nuis: native_session_(draw_event|present_event|frame)=", run.stderr, re.M), run.stderr
     assert list(directory.iterdir()) == [output] and output.read_bytes() == source_crop(full, 67, 17)
     assert stream.read_bytes() == old_stream and payload.read_bytes() == old_frame
-
-
-def preview_documents(probe, batch, directory, documents, env, *, after_tick=0):
-    count = len(documents)
-    args = []
-    previews = [directory / f"presented-{i}.ppm" for i in range(count)]
-    if count == 1:
-        args += ["--input-file", documents[0][0], "--event-command", "render",
-                 "--presented-frame-output", previews[0]]
-    else:
-        for (document, _), output in zip(documents, previews):
-            args += ["--event-file", document, "--event-frame-output", output, "--event-command", "render"]
-    return check_preview_events(probe, batch, directory, args, [u for _, u in documents], env, after_tick)
-
-
-def check_preview_events(probe, batch, directory, args, event_uploads, env, after_tick):
-    """One entry per callback: None means no draw or delivery; source queries are not callbacks."""
-    directory.mkdir()
-    command = [probe, "run-artifact", batch, "--native-session", "batch", "--open-args", "1,0,0",
-               *args, "--close-args", "0,0"]
-    count = sum(upload is not None for upload in event_uploads)
-    run = subprocess.run(command, cwd=directory, capture_output=True, text=True,
-                         timeout=240, env=dict(env, NUIS_TEST_WINDOW_WIRE="capture-upload", NUIS_TEST_BATCH_UPLOAD_DIR=str(directory)))
-    assert run.returncode == 0, run.stderr
-    assert re.findall(r"^nuis: provider_request=(.*)$", run.stderr, re.M) == [
-        "connect", *(f"dispatch:{i}" for i in range(count)), f"finish:{count}"], run.stderr
-    assert re.findall(r"^\s*native_draw_provider_invocations: (\d+)$", run.stdout, re.M) == [str(count)], run.stdout
-    assert run.stderr.splitlines().count("nuis: native_session_completed=1") == 1, run.stderr
-
-    # Bind each upload, device result and delivered image to its own event.
-    stream = (batch / "nuis.runtime.provider-result-stream.toml").read_text()
-    header, *records = stream.split("[[frame]]\n")
-    assert f"frame_count = {count}" in header.splitlines() and len(records) == count, stream
-    digests, timeline = [], ["state=open"]
-    for upload in event_uploads:
-        if upload is None:
-            timeline.append("state=event")
-            continue
-        i = len(digests)
-        record = records[i]
-        rgba, p6, digest = preview_result(upload, threshold=False)
-        assert (directory / f"slot3-{i}.rgba").read_bytes() == upload, (i, "slot 3")
-        calls = re.findall(r'^dispatch_arguments = "([^"]+)"$', record, re.M)
-        assert len(calls) == 1 and f"fragment.storage.3:immutable-upload-le:u32:768:3072:{digest}" in calls[0].split("|"), record
-        assert f"index = {i}" in record.splitlines(), record
-        ticks = re.findall(r'^completion_wire = "nuis-yir-provider-physical-completion-v1\|shader\.clock\.frame\.v1\|'
-                           r'apple\.mach-continuous\.v1\|metal\.command-buffer\.completed\|([1-9]\d*)"$', record, re.M)
-        assert len(ticks) == 1 and int(ticks[0]) > after_tick, (i, ticks, after_tick)
-        after_tick = int(ticks[0])
-        assert (batch / f"nuis.runtime.provider-result.{i:04}.bin").read_bytes() == rgba, (i, "Metal RGBA")
-        assert (directory / f"presented-{i}.ppm").read_bytes() == p6, (i, "presented P6")
-        digests.append(digest)
-        timeline.extend(["draw_event", "present_event",
-                         f"frame=160x120;rgba8_fnv1a64={fnv1a64(rgba)};bytes={len(rgba)}", "state=event"])
-    assert re.findall(r"^nuis: native_session_(draw_event|present_event|frame=.*|state=\w+)",
-                      run.stderr, re.M) == timeline + ["state=close"], run.stderr
-    return digests, after_tick
 
 
 def portrait_selection(probe, batch, directory, landscape_view, portrait_view, raster, env, after_tick):

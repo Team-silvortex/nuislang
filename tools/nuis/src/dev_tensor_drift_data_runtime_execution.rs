@@ -540,7 +540,7 @@ pub(crate) const DEV_TENSOR_RUNTIME_EXECUTION_DRIFT_CHECKS: &[DevTensorDriftChec
                 "select_provider_session_adapter",
                 "ProviderSessionLease::open",
                 "begin_request_with_output_roles",
-                "complete_request",
+                "session.complete_request(&session_request, execution)",
                 "bind_session_output",
                 "graph_output_close",
                 "bind_provider_completion_evidence",

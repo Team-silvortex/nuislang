@@ -23,37 +23,41 @@ pub(crate) fn prepare_rgba8_render_worker_invocation(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) fn execute_rgba8_render(
     msl_source: &str,
     vertex_entry: &str,
     fragment_entry: &str,
-    width: usize,
-    height: usize,
+    draw: &yir_domain_shader::ShaderDrawDescriptor,
 ) -> Result<MetalProviderExecution, String> {
-    execute_rgba8_render_platform(msl_source, vertex_entry, fragment_entry, width, height)
-}
-
-#[cfg(all(test, target_os = "macos"))]
-fn execute_rgba8_render_platform(
-    msl_source: &str,
-    vertex_entry: &str,
-    fragment_entry: &str,
-    width: usize,
-    height: usize,
-) -> Result<MetalProviderExecution, String> {
-    if width == 0 || height == 0 {
-        return Err("Metal RGBA8 render dimensions must be positive".to_owned());
+    let args = draw.provider_arguments()?;
+    let layout = yir_domain_shader::ShaderFragmentLayout::from_reflection(msl_source)?;
+    let (uniform, storage) = layout.admit_live(&args)?;
+    if storage.is_some() {
+        return Err("Metal fragment storage requires the worker descriptor path".into());
     }
+    let upload = uniform.map_or_else(
+        || "none".to_owned(),
+        |u| {
+            let hex: String = u.bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+            format!("{}:{hex}", u.slot)
+        },
+    );
+    let count = |key: &str| {
+        args.scalars
+            .get(key)
+            .and_then(|&n| usize::try_from(n).ok())
+            .ok_or_else(|| format!("missing or invalid draw count: {key}"))
+    };
     let source = TempMslSource::materialize(msl_source)?;
     execute_rgba8_render_asset_platform(
         &source.path,
         vertex_entry,
         fragment_entry,
-        width,
-        height,
-        (4, 1),
-        "none",
+        draw.width(),
+        draw.height(),
+        (count("vertex_count")?, count("instance_count")?),
+        &upload,
     )
 }
 
@@ -127,17 +131,6 @@ fn execute_rgba8_render_asset_platform(
     _height: usize,
     _counts: (usize, usize),
     _uniform_upload: &str,
-) -> Result<MetalProviderExecution, String> {
-    Err("Metal provider runner is unavailable on this host".to_owned())
-}
-
-#[cfg(all(test, not(target_os = "macos")))]
-fn execute_rgba8_render_platform(
-    _msl_source: &str,
-    _vertex_entry: &str,
-    _fragment_entry: &str,
-    _width: usize,
-    _height: usize,
 ) -> Result<MetalProviderExecution, String> {
     Err("Metal provider runner is unavailable on this host".to_owned())
 }

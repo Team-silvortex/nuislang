@@ -11,8 +11,6 @@ fn showcase_window_rejects_a_bad_checksum_then_draws_again() {
 }
 
 fn run(bad_checksum: bool) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let project = root.join("examples/projects/domains/ns_nova_image_showcase");
     let dir = Artifacts(std::env::temp_dir().join(format!(
         "nuis-strict-window-{}-{bad_checksum}",
         std::process::id()
@@ -20,35 +18,11 @@ fn run(bad_checksum: bool) {
     fs::create_dir(&dir.0).unwrap();
     // The normal window never asks for a bad marker. Change only the replacement
     // word in a temporary copy: frame 2 still writes four pixels ending at 4.
-    let project = if bad_checksum {
-        let copy = dir.0.join("project");
-        fs::create_dir(&copy).unwrap();
-        for path in ["nuis.toml", "fabric_plane.ns"] {
-            fs::copy(project.join(path), copy.join(path)).unwrap();
-        }
-        let source = fs::read_to_string(project.join("main.ns")).unwrap();
-        let needle = "pixels[0], marker_word)";
-        assert_eq!(source.matches(needle).count(), 1);
-        fs::write(
-            copy.join("main.ns"),
-            source.replace(needle, "pixels[0], marker_word + frame_index)"),
-        )
-        .unwrap();
-        copy
-    } else {
-        project
-    };
-    let out = dir.0.join("out");
-    let (status, stdout, log) = bounded(
-        frontdoor()
-            .current_dir(&root)
-            .arg("build")
-            .arg(project)
-            .arg(&out)
-            .args(["--packaging-mode", "native-session-aot-bundle:window"]),
-        &dir.0,
-    );
-    assert!(status.success(), "{stdout}\n{log}");
+    let edit = bad_checksum.then_some((
+        "pixels[0], marker_word)",
+        "pixels[0], marker_word + frame_index)",
+    ));
+    let out = dir.build_showcase("native-session-aot-bundle:window", edit);
     let manifest =
         nuisc::aot::verify_build_manifest(&out.join("nuis.build.manifest.toml")).unwrap();
     assert_eq!(manifest.packaging_mode, "native-session-aot-bundle:window");

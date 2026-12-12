@@ -1,10 +1,30 @@
 use crate::provider_request::{ProviderRequest, ProviderScalarBinding};
 use yir_core::provider_runtime_ipc::DispatchArguments;
-use yir_domain_shader::{ShaderDrawArguments, ShaderFragmentUniform, SHADER_UNBOUND_DRAW_CONTRACT};
+use yir_domain_shader::{
+    ShaderDrawArguments, ShaderFragmentLayout, ShaderFragmentUniform, SHADER_UNBOUND_DRAW_CONTRACT,
+};
+
+pub(super) fn verified_layout(
+    request: &ProviderRequest,
+    code: &[u8],
+) -> Result<ShaderFragmentLayout, String> {
+    let source = std::str::from_utf8(code).map_err(|_| "Metal resource reflection is not UTF-8")?;
+    let layout = ShaderFragmentLayout::from_reflection(source)?;
+    let declared =
+        ShaderFragmentLayout::new(uniform_slot(request)?, super::storage::capability(request)?)?;
+    if declared != layout {
+        return Err(
+            "Metal fragment layout differs from admitted code capability (verified code asset)"
+                .into(),
+        );
+    }
+    Ok(layout)
+}
 
 pub(super) fn prepare_runtime_arguments(
     request: &mut ProviderRequest,
     arguments: Option<&DispatchArguments>,
+    verified_code: Option<&[u8]>,
 ) -> Result<DispatchArguments, String> {
     if !super::is_rgba8_render(request) {
         return Err("Metal adapter has no runtime argument binding for this operation".to_owned());
@@ -13,28 +33,22 @@ pub(super) fn prepare_runtime_arguments(
         return Err("Metal draw output must be two-dimensional".to_owned());
     };
     let (vertex_count, instance_count) = render_draw_counts(request)?;
-    let admitted_slot = uniform_slot(request)?;
-    let admitted_storage = super::storage::capability(request)?;
-    if arguments.is_none() && admitted_storage.is_some() {
-        return Err("Metal fragment storage requires runtime upload data".into());
-    }
-    let (uniform, storage) = arguments
-        .map(yir_domain_shader::decode_fragment_resources)
-        .transpose()?
-        .unwrap_or_default();
-    if storage.as_ref().map(|s| s.capability) != admitted_storage {
-        return Err(
-            "Metal fragment storage slot or length differs from admitted code capability".into(),
-        );
-    }
-    if let Some(s) = &storage {
-        s.upload.payload()?;
-    }
-    if uniform.map(|uniform| uniform.slot) != admitted_slot {
-        return Err(
-            "Metal fragment uniform is missing or differs from admitted code capability".to_owned(),
-        );
-    }
+    let layout = verified_layout(
+        request,
+        verified_code.ok_or("Metal runtime draw requires a verified code asset")?,
+    )?;
+    let (uniform, storage) = match arguments {
+        Some(args) => layout.admit_live(args)?,
+        None if layout.storage().is_some() => {
+            return Err("Metal fragment storage requires runtime upload data".into())
+        }
+        None if layout.uniform_slot().is_some() => {
+            return Err(
+                "Metal fragment uniform is missing or differs from admitted code capability".into(),
+            )
+        }
+        None => (None, None),
+    };
     let draw = match arguments {
         Some(arguments) => {
             let mut scalars = arguments.clone();

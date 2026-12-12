@@ -27,45 +27,70 @@ fn serve_window_probe(
         }
         None => (mode.as_str(), None),
     };
+    // Capture the decoded request independently of how its reply is delivered.
+    let (delivery, uploads) = match delivery.strip_prefix("capture-") {
+        Some(delivery) => {
+            let dir = barrier
+                .clone()
+                .or_else(|| std::env::var_os("NUIS_TEST_BATCH_UPLOAD_DIR").map(Into::into))
+                .ok_or("missing upload capture directory")?;
+            (delivery, Some(dir))
+        }
+        None => (delivery, None),
+    };
+    let mut next = 0;
     let mut read = |stream: &mut std::os::unix::net::UnixStream| {
         let request = read(stream)?;
+        if let (
+            Some(dir),
+            Message::Dispatch {
+                sequence,
+                arguments,
+                target,
+            },
+        ) = (&uploads, &request)
+        {
+            use std::io::Write;
+            if *sequence != next {
+                return Err("unexpected upload sequence".into());
+            }
+            let (_, storage) = yir_domain_shader::decode_fragment_resources(arguments)?;
+            let storage = storage.ok_or("missing fragment storage")?;
+            let slot = storage.capability.slot;
+            let bytes = storage.upload.payload()?;
+            std::fs::File::create_new(dir.join(format!("slot{slot}-{sequence}.rgba")))
+                .and_then(|mut file| file.write_all(bytes))
+                .map_err(|e| e.to_string())?;
+            // Record the incoming descriptor, not a copy of the eventual provider result.
+            let wire = arguments.to_wire()?;
+            std::fs::File::create_new(dir.join(format!("dispatch-{sequence}.txt")))
+                .and_then(|mut file| {
+                    writeln!(
+                        file,
+                        "{}\n{}\n{}\n{}\n{}\n{wire}",
+                        target.source_yir_fnv1a64,
+                        target.module,
+                        target.instruction,
+                        target.node,
+                        target.resource
+                    )
+                })
+                .map_err(|e| e.to_string())?;
+            next += 1;
+        }
+        // Publish the barrier only after the original dispatch and upload are on disk.
         if let Some(dir) = &barrier {
             hold_replacement(&request, dir)?;
+            if delivery == "adapter" && matches!(request, Message::Dispatch { sequence: 1, .. }) {
+                nsdb::fail_next_metal_entry()?;
+            }
         }
         Ok(request)
     };
     let fault = match delivery {
         "dispatch" if barrier.is_some() => return serve(output, socket, read),
-        "capture-upload" if barrier.is_none() => {
-            use std::io::Write;
-            let directory = std::env::var_os("NUIS_TEST_BATCH_UPLOAD_DIR")
-                .map(std::path::PathBuf::from)
-                .ok_or("missing upload capture directory")?;
-            let mut next = 0;
-            return serve(output, socket, |stream| {
-                let request = read(stream)?;
-                if let Message::Dispatch {
-                    sequence,
-                    arguments,
-                    ..
-                } = &request
-                {
-                    let upload = arguments
-                        .uploads
-                        .get("fragment.storage.3")
-                        .ok_or("missing slot 3")?;
-                    if *sequence != next || upload.element_type != "u32" || upload.shape != [768] {
-                        return Err("unexpected batch dispatch or upload layout".into());
-                    }
-                    let bytes = upload.payload()?;
-                    std::fs::File::create_new(directory.join(format!("slot3-{sequence}.rgba")))
-                        .and_then(|mut file| file.write_all(bytes))
-                        .map_err(|e| e.to_string())?;
-                    next += 1;
-                }
-                Ok(request)
-            });
-        }
+        "upload" | "adapter" if uploads.is_some() && barrier.is_some() => Fault::Observe,
+        "upload" if uploads.is_some() => return serve(output, socket, read),
         "truncated" if barrier.is_some() => Fault::Truncated,
         "disconnect" if barrier.is_none() => {
             return serve(output, socket, |stream| {
@@ -91,6 +116,9 @@ fn serve_window_probe(
         socket.try_clone().map_err(|e| e.to_string())?,
         fault,
         |sequence, pixels| {
+            if matches!(fault, Fault::Observe) {
+                return Ok(());
+            }
             let name = ["installed.rgba", "drained.rgba"][sequence];
             if std::fs::read(controls.join(name))? != pixels {
                 return Err(std::io::Error::other(
@@ -100,21 +128,34 @@ fn serve_window_probe(
             Ok(())
         },
     );
-    serve(output, &mut tap, |stream| {
-        let request = read(&mut stream.socket)?;
-        if matches!(fault, Fault::LostFinish) && matches!(request, Message::Finish(1)) {
-            for name in ["source.ppm", "preview.ppm"] {
-                if controls
-                    .join(name)
-                    .try_exists()
-                    .map_err(|e| e.to_string())?
-                {
-                    return Err(format!("{name} was already published before Finish"));
+    if let Some(dir) = &barrier {
+        tap.replies = Some(
+            std::fs::File::create_new(dir.join("provider-replies.tsv"))
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    let mut run = || {
+        serve(output, &mut tap, |stream| {
+            let request = read(&mut stream.socket)?;
+            if matches!(fault, Fault::LostFinish) && matches!(request, Message::Finish(1)) {
+                for name in ["source.ppm", "preview.ppm"] {
+                    if controls
+                        .join(name)
+                        .try_exists()
+                        .map_err(|e| e.to_string())?
+                    {
+                        return Err(format!("{name} was already published before Finish"));
+                    }
                 }
             }
-        }
-        Ok(request)
-    })
+            Ok(request)
+        })
+    };
+    if uploads.is_some() && barrier.is_some() {
+        nsdb::with_carrier_probe(run)
+    } else {
+        run()
+    }
 }
 
 #[cfg(nuis_window_wire_probe)]

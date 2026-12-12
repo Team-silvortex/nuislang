@@ -437,12 +437,15 @@ bash scripts/disk-clean-safe.sh --build-binaries --verbose
 bash scripts/disk-clean-safe.sh --build-binaries --apply
 ```
 
-`--build-binaries` also removes hashed debug/release build/test executables.
-Root CLI binaries and dependency libraries remain; Cargo regenerates removed
-executables when needed. Reported candidate sizes may share hardlinked storage.
+`--build-binaries` also removes hashed executables under the root debug/release
+`deps/` and `examples/` directories. Named tools such as `window_wire_probe`,
+root CLI binaries, object files, metadata and libraries remain. Cargo regenerates
+removed executables when needed. Hardlinks may share storage: measure the whole
+tree with `du -sk .` before and after rather than adding individual file sizes.
 
 For a deliberately cold rebuild, inspect `--workspace --verbose`, then apply
 `--workspace --apply`. That also removes the complete root `target/`.
+Combining `--workspace` with `--build-binaries` is rejected before cleanup.
 No option cleans other projects, shared Cargo downloads or Docker.
 
 The cleaner defaults to dry-run and preflights every candidate before deletion.

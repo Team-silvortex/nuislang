@@ -2,6 +2,31 @@ use crate::dev_tensor_drift::DevTensorDriftCheckSpec;
 
 pub(crate) const DEV_TENSOR_RUNTIME_SHADER_GRAPH_DRIFT_CHECKS: &[DevTensorDriftCheckSpec] = &[
     DevTensorDriftCheckSpec {
+        id: "shader-reflected-live-layout",
+        path: "crates/yir-domain-shader/src/fragment_resources.rs",
+        required_patterns: &["pub struct ShaderFragmentLayout", "pub fn from_reflection", "pub fn admit_live", "reflection_admits_exact_mixed_live_bindings_not_just_their_descriptors"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "shader-runtime-preflight-code-identity",
+        path: "tools/nsdb/src/provider_runtime_dispatch_session.rs",
+        required_patterns: &["read_verified_provider_code_asset(output_dir, request)", "prepare_runtime_request_arguments", "bytes.as_slice()"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "shader-paired-request-receipt",
+        path: "scripts/native_preview_pixels.py",
+        required_patterns: &["def check_dispatch_receipt(", "source_yir_fnv1a64", "dispatch_arguments", "payload_hash", "check_provider_frames"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "shader-held-reply-capture",
+        path: "tools/nuis/tests/support/completion_tap.rs",
+        required_patterns: &["record_reply(out, &message)", "frame.arguments.to_wire()", "Message::Rejected(error)", "Message::Closed(count)"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "shader-held-binding-identity",
+        path: "scripts/check-native-window-apply-close.py",
+        required_patterns: &["check_held_bindings(work, outcome, [full, selected])", "provider-replies.tsv", "echoed == wire", "Dispatch\", \"Execution", "capture_dir=work"],
+    },
+    DevTensorDriftCheckSpec {
         id: "runtime-small-immutable-resource-contract",
         path: "crates/yir-core/src/provider_runtime_resource.rs",
         required_patterns: &["pub struct DispatchResource", "immutable-le", "self.bytes.len() > 64", "runtime resource content identity mismatch"],
@@ -117,6 +142,7 @@ pub(crate) const DEV_TENSOR_RUNTIME_SHADER_GRAPH_DRIFT_CHECKS: &[DevTensorDriftC
         required_patterns: &[
             "runtime_draw_binding_changes_only_admitted_scalars",
             "invalid_runtime_draw_binding_does_not_mutate_admitted_request",
+            "preflight_rejects_agreeing_request_and_upload_when_the_asset_disagrees",
             "offline_defaults_and_runtime_counts_share_validation",
         ],
     },

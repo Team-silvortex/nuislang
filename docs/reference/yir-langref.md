@@ -407,16 +407,34 @@ before opening the session. The snapshot is immutable within a callback.
 An attached session using streamed events may receive a candidate for one
 callback; ordinary events and close read the last committed snapshot. This
 is not an owned Nuis `Bytes` return. Ordinary AOT entries have no attachment.
+The current synchronous host scopes the binding to the calling thread.
+Nested scopes restore the previous binding; new threads do not inherit it.
+Read-only access does not make reads invariant across input replacements.
 
 On the native stdin wire, `replace N SCALARS\n` is followed immediately by
 exactly N raw octets (no terminator, canonical decimal N from 0 to 1048576).
 It consumes one event and uses the registered event argument types. No path
-crosses the wire. A zero-frame callback discards the candidate. A one-frame
-reply retains it after the host writes and flushes the acknowledgement; this
-does not assert that an OS compositor displayed it. More than one frame is an
-error, and truncated payloads interrupt the session without calling the event.
-Only the attachment is transactional; callback state follows the usual
-success/failure rules.
+crosses the wire. EOF before all N octets arrive interrupts the session
+before callback entry. This differs from a complete attachment whose
+contents the callback cannot use. The callback reads the candidate
+attachment. These rules also apply to `apply-staged` with a populated slot:
+
+| Callback outcome | Internal State | Input and stream outcome |
+| --- | --- | --- |
+| Zero frames | Keep previous State | Restore previous input; acknowledge without a frame |
+| One frame | Accept proposed State **before** output | Retain candidate only after writing the frame and ack and successfully flushing |
+| More than one frame or callback error | Keep previous State | Restore previous input; stop without a frame or event ack |
+
+If writing the single frame, writing its ack, or flushing fails, the driver
+stops without retrying or processing a queued close. It restores the previous
+input but does **not** roll back the accepted State. Already executed effects,
+including device work, and bytes already written cannot be undone. Ordinary
+successful events, unlike replacements, can update State without a frame.
+
+A successful flush is not proof of receipt, pixel installation, or provider
+Finish. A closing window discards queued input and may drain a valid in-flight
+frame without installing it. A rejected draw instead terminates with a failure;
+a missing acknowledgement is not a successful drain or close.
 
 In an attached native stdin session, `export\n` is a read-only query, not
 an event callback. It consumes one sequence slot in the same 64-command
@@ -438,14 +456,20 @@ arbitrary memory, generated files or presented RGBA frames.
 
 `stage-selection\n` projects the same checked descriptor, but keeps the
 result in one session-owned slot without invoking a callback or transferring
-any bytes to the window. The reply is an ordinary zero-frame event ack. No
-selection clears the slot; later edits and queries do not mutate its bytes.
-`apply-staged SCALARS\n` consumes the slot **once**, using the same replacement
-transaction as `replace`. Without a snapshot it is an ordinary typed event.
-A replacement producing no frame drops the proposed input and state; it
-does not queue a retry. Explicit `replace` supersedes the slot, and close
-discards it. Both commands require an attached input and count against the
-same event budget. The runtime does not interpret pixel formats or key codes.
+any bytes to the window. The reply is an ordinary zero-frame event ack.
+Staging again replaces the snapshot, even for a selection of identical
+dimensions. It never queues the previous snapshot for another redraw.
+Leaving selection mode or querying an empty selection does not change the
+slot. Issuing `stage-selection` **while no selection exists** clears it,
+with the same zero-frame acknowledgement and unchanged callback State.
+`apply-staged SCALARS\n` consumes the slot **once**, before callback entry,
+using the replacement rules above. Without a snapshot it is an ordinary
+typed event. A fully received `replace` clears the slot before callback
+entry. A zero-frame replacement restores the committed input and keeps
+the old State, but does not restore the superseded slot. Close also
+discards the slot. Both staging commands require an attached input and
+count against the same event budget. The runtime does not interpret pixel
+formats or key codes.
 
 In a scripted native session, `--export-source NEW` evaluates the same
 descriptor at its position among the events. It consumes one script slot

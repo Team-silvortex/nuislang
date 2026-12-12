@@ -26,6 +26,48 @@ use yir_runtime_host::{
 };
 
 struct Artifacts(PathBuf);
+
+impl Artifacts {
+    fn build_showcase(&self, mode: &str, edit: Option<(&str, &str)>) -> PathBuf {
+        // The compiler puts its cache under the input project, not the output.
+        // Keep both under this test's guard, including the unmodified controls.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = root.join("examples/projects/domains/ns_nova_image_showcase");
+        let project = self.0.join("project");
+        fs::create_dir(&project).unwrap();
+        for entry in fs::read_dir(source).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if entry.file_type().unwrap().is_file()
+                && matches!(
+                    path.extension().and_then(|ext| ext.to_str()),
+                    Some("ns" | "toml")
+                )
+            {
+                fs::copy(path, project.join(entry.file_name())).unwrap();
+            }
+        }
+        if let Some((needle, replacement)) = edit {
+            let main = project.join("main.ns");
+            let text = fs::read_to_string(&main).unwrap();
+            assert_eq!(text.matches(needle).count(), 1, "{needle}");
+            fs::write(main, text.replace(needle, replacement)).unwrap();
+        }
+        let out = self.0.join("out");
+        let (status, stdout, stderr) = bounded(
+            frontdoor()
+                .current_dir(root)
+                .arg("build")
+                .arg(project)
+                .arg(&out)
+                .args(["--packaging-mode", mode]),
+            &self.0,
+        );
+        assert!(status.success(), "{stdout}\n{stderr}");
+        out
+    }
+}
+
 impl Drop for Artifacts {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -130,19 +172,7 @@ fn headless_buffer_loop_image_build_run_artifact_matches_direct_session_and_reje
         std::env::temp_dir().join(format!("nuis-image-loop-{}-{nonce}", std::process::id())),
     );
     fs::create_dir(&directory.0).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let project = root.join("examples/projects/domains/ns_nova_image_showcase");
-    let output = directory.0.join("out");
-    let (status, stdout, stderr) = bounded(
-        frontdoor()
-            .current_dir(&root)
-            .arg("build")
-            .arg(project)
-            .arg(&output)
-            .args(["--packaging-mode", "headless-aot-bundle"]),
-        &directory.0,
-    );
-    assert!(status.success(), "{stdout}\n{stderr}");
+    let output = directory.build_showcase("headless-aot-bundle", None);
     let report =
         nuisc::aot::verify_build_manifest(&output.join("nuis.build.manifest.toml")).unwrap();
     assert_eq!(report.packaging_mode, "headless-aot-bundle");

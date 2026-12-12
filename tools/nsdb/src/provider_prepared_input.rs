@@ -18,7 +18,27 @@ use crate::{
     provider_sample_execute::resolve_provider_payload_path,
     provider_sample_payload::fnv1a64_hex,
 };
+#[cfg(unix)]
+use std::os::fd::{AsFd, BorrowedFd};
 use std::{fs, path::Path};
+
+// SCM_RIGHTS gives the receiver its own reference. Only path inputs need
+// a new file on the sender; a prepared channel already owns its descriptor.
+#[cfg(unix)]
+pub(crate) enum WorkerInputDescriptor<'a> {
+    Channel(BorrowedFd<'a>),
+    Path(fs::File),
+}
+
+#[cfg(unix)]
+impl AsFd for WorkerInputDescriptor<'_> {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::Channel(fd) => *fd,
+            Self::Path(file) => file.as_fd(),
+        }
+    }
+}
 
 pub(crate) struct PreparedProviderInput {
     artifact_input: Option<ProviderCarrierInput>,
@@ -228,19 +248,23 @@ impl PreparedProviderInput {
     }
 
     #[cfg(unix)]
-    pub(crate) fn try_clone_worker_descriptor(&self) -> Result<Option<fs::File>, String> {
+    pub(crate) fn worker_descriptor(&self) -> Result<Option<WorkerInputDescriptor<'_>>, String> {
         if let Some(channel) = &self.direct_channel {
-            return channel.try_clone_worker_descriptor();
+            return Ok(channel
+                .worker_descriptor()
+                .map(WorkerInputDescriptor::Channel));
         }
         self.input()
             .path()
             .map(|path| {
-                fs::File::open(path).map_err(|error| {
-                    format!(
-                        "failed to open provider input descriptor `{}`: {error}",
-                        path.display()
-                    )
-                })
+                fs::File::open(path)
+                    .map(WorkerInputDescriptor::Path)
+                    .map_err(|error| {
+                        format!(
+                            "failed to open provider input descriptor `{}`: {error}",
+                            path.display()
+                        )
+                    })
             })
             .transpose()
     }

@@ -199,22 +199,14 @@ impl ProviderWorkerLeaseManager {
                 lease.provider_family
             ));
         }
-        let files = inputs
-            .iter()
-            .enumerate()
-            .map(|(index, input)| {
-                input
-                    .try_clone_worker_descriptor()
-                    .map(|file| file.map(|file| (index, file)))
-            })
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
-        let roles = files
-            .iter()
-            .map(|(index, _)| format!("input.{index}"))
-            .collect::<Vec<_>>();
+        let mut files = Vec::with_capacity(inputs.len());
+        let mut roles = Vec::with_capacity(inputs.len());
+        for (index, input) in inputs.iter().enumerate() {
+            if let Some(file) = input.worker_descriptor()? {
+                files.push(file);
+                roles.push(format!("input.{index}"));
+            }
+        }
         let operation = select_provider_worker_operation_registration(
             provider_family,
             adapter_id,
@@ -286,7 +278,7 @@ impl ProviderWorkerLeaseManager {
         let mut descriptors = files
             .iter()
             .zip(&roles)
-            .map(|((_, file), role)| UnixWorkerDescriptor {
+            .map(|(file, role)| UnixWorkerDescriptor {
                 role,
                 descriptor: file.as_fd(),
             })
@@ -427,7 +419,7 @@ impl ProviderWorkerLeaseManager {
     pub(crate) fn close(mut self) -> Result<(), String> {
         let leases = std::mem::take(&mut self.leases);
         for (_, lease) in leases {
-            lease.transport.close()?;
+            lease.transport.finish_lease()?;
         }
         remove_image_dir(&self.image_dir)
     }

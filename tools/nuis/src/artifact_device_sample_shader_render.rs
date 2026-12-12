@@ -257,21 +257,18 @@ fn compiled_fragment_resource_capabilities(
     }
     let source =
         std::str::from_utf8(&bytes).map_err(|_| "render resource reflection is not UTF-8")?;
-    let uniform = yir_domain_shader::fragment_uniform_capability(source)?;
-    let storage = yir_domain_shader::fragment_storage_capability(source)?;
-    match (uniform, storage) {
-        (None, None) => Ok(String::new()),
-        (Some(slot), None) => Ok(format!(",fragment_uniform_slot:u64:{slot}")),
-        (None, Some(storage)) => Ok(format!(
+    let layout = yir_domain_shader::ShaderFragmentLayout::from_reflection(source)?;
+    let mut capabilities = String::new();
+    if let Some(slot) = layout.uniform_slot() {
+        capabilities.push_str(&format!(",fragment_uniform_slot:u64:{slot}"));
+    }
+    if let Some(storage) = layout.storage() {
+        capabilities.push_str(&format!(
             ",fragment_storage_slot:u64:{},fragment_storage_count:u64:{}",
             storage.slot, storage.element_count
-        )),
-        (Some(slot), Some(storage)) if storage.slot != slot => Ok(format!(
-            ",fragment_uniform_slot:u64:{slot},fragment_storage_slot:u64:{},fragment_storage_count:u64:{}",
-            storage.slot, storage.element_count
-        )),
-        _ => Err("overlapping fragment resource slots".to_owned()),
+        ));
     }
+    Ok(capabilities)
 }
 
 fn render_identity_evidence(selections: &[&SelectedCodeAssetContribution]) -> String {
