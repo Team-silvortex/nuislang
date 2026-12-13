@@ -88,22 +88,60 @@ pub enum RegisteredExecutionStep {
     Complete(Value),
 }
 
+/// An uncommitted submission either caused the abort or was discarded while
+/// draining the failed invocation. Neither outcome is a successful completion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScalarRetirement {
+    Failed,
+    Drained,
+}
+
+/// Provider-owned scalar projection of a borrowed, read-only word interval.
+pub type ScalarWindowReader = fn(&[i64]) -> Result<i64, String>;
+/// Apply a successful instruction result to its private output interval.
+pub type ScalarWindowWriter = fn(&mut [i64], i64) -> Result<(), String>;
+
 /// An opt-in device operation with only i64 inputs, an i64 result and trace
 /// events. Submission and receipt belong to the calling lane; execute runs on
 /// an isolated worker and never borrows the caller's execution state.
 pub trait ScalarWorker: Send + Sync {
     fn submit(&self) -> Result<(), String>;
+    fn read_window(&self, _start: usize, _words: &[i64]) -> Result<i64, String> {
+        Err("worker does not support read-only windows".into())
+    }
+    /// Called on the worker after a checked immutable Data read. The device
+    /// gets the scalar only; it cannot retain a lease in its own state.
+    fn shared_read(
+        &self,
+        _kind: crate::SharedKind,
+        _index: usize,
+        _value: i64,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     fn execute_scalar(
         &self,
         node: &Node,
         resource: &Resource,
         state: &mut ExecutionState,
+        output: Option<&mut [i64]>,
     ) -> Result<i64, String>;
+    /// Only the coordinator may publish the written slice, after its Data export.
+    fn publish_window(&self, start: usize, words: &[i64]) -> Result<(), String>;
     fn complete(&self) -> Result<(), String>;
+    fn retire(&self, reason: ScalarRetirement) -> Result<(), String>;
 }
 
 pub trait RegisteredMod: Send + Sync {
     fn module_name(&self) -> &'static str;
+
+    fn scalar_window_reader(&self) -> Option<ScalarWindowReader> {
+        None
+    }
+
+    fn scalar_window_writer(&self) -> Option<ScalarWindowWriter> {
+        None
+    }
 
     fn scalar_worker(&self) -> Option<&dyn ScalarWorker> {
         None

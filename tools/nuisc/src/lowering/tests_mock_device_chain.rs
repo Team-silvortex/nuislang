@@ -1,6 +1,12 @@
 //! Verify the normal source pipeline and byte-only host dispatch.
 use super::*;
 use nuis_device_lab::delta;
+use nuis_runtime::device_image::{DeviceCall, DeviceImage, DeviceInput, HeapBuffer, SharedKind};
+
+#[path = "tests_mock_device_handoff.rs"]
+mod handoff;
+#[path = "tests_mock_device_windows.rs"]
+mod windows;
 
 pub(super) const CHAIN: &str = include_str!("../../../../examples/device_chain.ns");
 pub(super) const FORK: &str = include_str!("../../../../examples/device_fork_join.ns");
@@ -14,6 +20,19 @@ fn fork_requires_both_exports_and_explicit_data_inputs() {
     let schedule = flow(graph).unwrap();
     assert!(schedule.parents.values().all(BTreeSet::is_empty));
     assert_eq!(schedule.returns.len(), 2);
+    assert_eq!(schedule.input_readers, schedule.returns);
+    let parameters = &graph.functions[0].parameters;
+    let view = yir_core::SharedWord::bytes(vec![6], 0).unwrap();
+    assert!(yir_exec::FunctionSession::validate_arguments(
+        parameters,
+        &[yir_core::Value::SharedWord(view)]
+    )
+    .is_err());
+    let unshared = compile(&FORK.replace("reflect(shared)", "reflect(factor)")).unwrap();
+    assert_eq!(
+        flow(&unshared.graph).unwrap().input_readers,
+        BTreeSet::from(["mock".into()])
+    );
     for (from, to) in [
         ("left + right", "left + left"),
         ("left + right", "right + 3"),
@@ -126,31 +145,75 @@ fn independent_devices_cannot_substitute_for_each_other() {
 // Park both workers *after* bytecode execution and release their receipts one
 // at a time. A serialized implementation times out at the second Computed.
 fn gated_fork(
-    image: nuis_runtime::device_image::DeviceImage,
+    image: DeviceImage,
     inputs: &[i64],
     first: &[&str],
-) -> Vec<nuis_runtime::device_image::DeviceCall> {
+) -> Result<Vec<DeviceCall>, String> {
+    gated_inputs(image, inputs, first, None)
+}
+
+fn gated_inputs(
+    image: DeviceImage,
+    inputs: &[i64],
+    first: &[&str],
+    kind: Option<SharedKind>,
+) -> Result<Vec<DeviceCall>, String> {
     use nuis_runtime::device_image::DeviceEvent;
     use std::{sync::mpsc, thread, time::Duration};
     const TIMEOUT: Duration = Duration::from_secs(10);
     #[derive(Debug)]
     enum Progress {
-        Held(String, thread::ThreadId, mpsc::Sender<()>),
+        Read(String, thread::ThreadId, SharedKind, usize, i64),
+        Held(String, thread::ThreadId, mpsc::Sender<()>, bool),
         Committed(String),
+        Failed(String),
+        Drained(String),
         Joined,
+        Freed(SharedKind),
+        Released,
     }
 
     let (tx, rx) = mpsc::channel();
     let next = || rx.recv_timeout(TIMEOUT).expect("stalled fork");
     thread::scope(|scope| {
         let coordinator = scope.spawn(move || {
-            image.run_observed(inputs, move |event| match event {
-                DeviceEvent::Computed(family) => {
+            let arguments = inputs.iter().map(|&value| match kind {
+                Some(SharedKind::Buffer) => DeviceInput::buffer(
+                    HeapBuffer {
+                        elements: vec![31, value, -17],
+                    },
+                    1,
+                )
+                .unwrap(),
+                Some(SharedKind::Bytes) => DeviceInput::bytes(vec![42, value, 83], 1).unwrap(),
+                None => DeviceInput::scalar(value),
+            });
+            image.run_inputs_observed(arguments, move |event| match event {
+                DeviceEvent::WindowBorrowed { .. } | DeviceEvent::WindowPublished { .. } => {
+                    panic!("unexpected window on word input")
+                }
+                DeviceEvent::SharedRead {
+                    family,
+                    kind,
+                    index,
+                    value,
+                } => {
+                    tx.send(Progress::Read(
+                        family.into(),
+                        thread::current().id(),
+                        kind,
+                        index,
+                        value,
+                    ))
+                    .unwrap();
+                }
+                DeviceEvent::Computed(family) | DeviceEvent::ComputeFailed(family) => {
                     let (release, gate) = mpsc::channel();
                     tx.send(Progress::Held(
                         family.into(),
                         thread::current().id(),
                         release,
+                        matches!(event, DeviceEvent::ComputeFailed(_)),
                     ))
                     .unwrap();
                     gate.recv_timeout(TIMEOUT)
@@ -160,31 +223,67 @@ fn gated_fork(
                     tx.send(Progress::Committed(family.into())).unwrap()
                 }
                 DeviceEvent::CpuJoin => tx.send(Progress::Joined).unwrap(),
+                DeviceEvent::Failed(family) => tx.send(Progress::Failed(family.into())).unwrap(),
+                DeviceEvent::Drained(family) => tx.send(Progress::Drained(family.into())).unwrap(),
+                DeviceEvent::ResourceReleased(kind) => tx.send(Progress::Freed(kind)).unwrap(),
+                DeviceEvent::FrameReleased => tx.send(Progress::Released).unwrap(),
             })
         });
-        for &fast in first {
+        for (&fast, &input) in first.iter().zip(inputs) {
             let mut workers = std::collections::BTreeMap::new();
-            for _ in 0..2 {
-                let Progress::Held(family, id, release) = next() else {
-                    panic!("progress before both workers were in flight");
+            let mut readers = std::collections::BTreeMap::new();
+            while workers.len() < 2 {
+                let event = next();
+                if let Progress::Read(family, id, actual, index, value) = event {
+                    assert_eq!((Some(actual), index, value), (kind, 1, input));
+                    assert!(readers.insert(family, id).is_none());
+                    continue;
+                }
+                let Progress::Held(family, id, release, failed) = event else {
+                    panic!("progress before both workers were in flight: {event:?}");
                 };
+                assert_eq!(readers.get(&family).copied(), kind.map(|_| id));
+                assert_eq!(failed, input == i64::MAX && family == "mock");
                 assert_ne!(coordinator.thread().id(), id);
                 assert!(workers.insert(family, (id, release)).is_none());
             }
             assert_ne!(workers["mock"].0, workers["delta"].0);
             let slow = if fast == "mock" { "delta" } else { "mock" };
+            let mut aborted = false;
             for family in [fast, slow] {
                 assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
                 workers.remove(family).unwrap().1.send(()).unwrap();
                 let event = next();
-                assert!(
-                    matches!(&event, Progress::Committed(name) if name == family),
-                    "{event:?}"
-                );
+                if aborted {
+                    assert!(
+                        matches!(&event, Progress::Drained(name) if name == family),
+                        "{event:?}"
+                    );
+                } else if input == i64::MAX && family == "mock" {
+                    assert!(
+                        matches!(&event, Progress::Failed(name) if name == family),
+                        "{event:?}"
+                    );
+                    aborted = true;
+                } else {
+                    assert!(
+                        matches!(&event, Progress::Committed(name) if name == family),
+                        "{event:?}"
+                    );
+                }
             }
-            assert!(matches!(next(), Progress::Joined));
+            if !aborted {
+                assert!(matches!(next(), Progress::Joined));
+            }
+            if let Some(expected) = kind {
+                assert!(matches!(next(), Progress::Freed(actual) if actual == expected));
+            }
+            assert!(matches!(next(), Progress::Released));
+            if aborted {
+                break;
+            }
         }
-        let calls = coordinator.join().unwrap().unwrap();
+        let calls = coordinator.join().unwrap();
         assert!(matches!(
             rx.try_recv(),
             Err(mpsc::TryRecvError::Disconnected)
@@ -193,18 +292,84 @@ fn gated_fork(
     })
 }
 
+fn replay_cpu_snapshot(image: DeviceImage) {
+    use yir_core::{ExecutionState, Node, Operation, Resource, ResourceKind};
+
+    let registry = host_registry().unwrap();
+    let mut state = ExecutionState::default();
+    let address = state.alloc_heap_buffer(3, 99);
+    state.write_heap_buffer_at(Some(address), 1, 6).unwrap();
+    state.bind_value("source", Value::Pointer(Some(address)));
+    let cpu = Resource {
+        name: "cpu0".into(),
+        kind: ResourceKind::parse("cpu.host"),
+    };
+    let copy = Node {
+        name: "snapshot".into(),
+        resource: cpu.name.clone(),
+        op: Operation::parse("cpu.copy_buffer_owned", vec!["source".into()]).unwrap(),
+    };
+    let Value::OwnedBytes(snapshot) = registry
+        .lookup("cpu")
+        .unwrap()
+        .execute(&copy, &cpu, &mut state)
+        .unwrap()
+    else {
+        panic!("expected an owned Bytes snapshot");
+    };
+    // Retire the modified Buffer first. Its original snapshot must still
+    // deliver the old word, even with the CPU heap gone.
+    state.write_heap_buffer_at(Some(address), 1, -2).unwrap();
+    let buffer = state.buffers.remove(&address).unwrap();
+    drop(state);
+    let calls = image
+        .run_inputs([
+            DeviceInput::buffer(buffer, 1).unwrap(),
+            DeviceInput::bytes(snapshot, 1).unwrap(),
+        ])
+        .unwrap();
+    assert_eq!(calls.iter().map(|c| c.value).collect::<Vec<_>>(), [-1, 47]);
+}
+
+#[test]
+#[ignore = "cross-process fixture: bash scripts/check-mock-device.sh"]
+fn replay_shared_device_fork() {
+    let dir = PathBuf::from(std::env::var_os("NUIS_DEVICE_PROBE").unwrap());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    let bytes = fs::read(dir.join("app.nsb")).unwrap();
+    let load = || DeviceImage::load(&bytes, nuis_device_lab::REGISTRATIONS).unwrap();
+    replay_cpu_snapshot(load());
+    for kind in [SharedKind::Buffer, SharedKind::Bytes] {
+        let calls = gated_inputs(load(), &[6, -2], &["mock", "delta"], Some(kind)).unwrap();
+        assert_eq!(calls.iter().map(|c| c.value).collect::<Vec<_>>(), [47, -1]);
+        for call in calls {
+            let view = format!("shared[{kind:?}:1]");
+            // Data carries the immutable projection, not a precomputed scalar.
+            assert_eq!(call.effects.iter().filter(|e| e.contains(&view)).count(), 2);
+            assert_eq!(call.effects.len(), 10);
+            assert_eq!(call.clock_events.len(), 7);
+        }
+        for fast in ["mock", "delta"] {
+            let error =
+                gated_inputs(load(), &[6, i64::MAX, 9], &["delta", fast], Some(kind)).unwrap_err();
+            assert!(error.contains("scalar program overflow"), "{error}");
+            let reopened = gated_inputs(load(), &[9], &["mock"], Some(kind)).unwrap();
+            assert_eq!(reopened[0].value, 65);
+        }
+    }
+}
+
 #[test]
 #[ignore = "cross-process fixture: bash scripts/check-mock-device.sh"]
 fn replay_device_fork() {
     use nuis_device_lab::REGISTRATIONS;
-    use nuis_runtime::device_image::DeviceImage;
     let dir = PathBuf::from(std::env::var_os("NUIS_DEVICE_PROBE").unwrap());
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     let bytes = fs::read(dir.join("app.nsb")).unwrap();
     let load = || DeviceImage::load(&bytes, REGISTRATIONS).unwrap();
     let inputs = [6, 6, -2, 0];
     let first = ["mock", "delta", "delta", "mock"];
-    let calls = gated_fork(load(), &inputs, &first);
+    let calls = gated_fork(load(), &inputs, &first).unwrap();
     assert_eq!(calls.len(), inputs.len());
     for (i, (call, x)) in calls.iter().zip(inputs).enumerate() {
         let (product, difference) = (x * 7, 11 - x);
@@ -257,27 +422,35 @@ fn replay_device_fork() {
         error.contains("delta overflow") || error.contains("scalar program overflow"),
         "{error}"
     );
-    let joined = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let flag = joined.clone();
-    let error = load()
-        .run_observed(&[i64::MAX, 6], move |event| {
-            if event == nuis_runtime::device_image::DeviceEvent::CpuJoin {
-                flag.store(true, std::sync::atomic::Ordering::SeqCst);
-            }
-        })
-        .unwrap_err();
-    assert!(error.contains("scalar program overflow"));
-    assert!(!joined.load(std::sync::atomic::Ordering::SeqCst));
+    // A failed second invocation must stop the batch. In the first case
+    // delta has already committed; in the second its receipt is drain-only.
+    for fast in ["delta", "mock"] {
+        let error = gated_fork(load(), &[6, i64::MAX, 9], &["mock", fast]).unwrap_err();
+        assert!(error.contains("scalar program overflow"), "{error}");
+        let reopened = gated_fork(load(), &[9], &["delta"]).unwrap();
+        assert_eq!(reopened.len(), 1);
+        assert_eq!(reopened[0].value, 65);
+        assert_eq!(reopened[0].clock_events.len(), 7);
+        assert_eq!(reopened[0].effects.len(), 10);
+    }
 }
 
 #[test]
 #[ignore = "cross-process fixture: bash scripts/check-mock-device.sh"]
 fn replay_device_chain() {
     use nuis_device_lab::{delta as consumer, scalar, REGISTRATIONS};
-    use nuis_runtime::device_image::{DeviceImage, DeviceRegistration};
+    use nuis_runtime::device_image::DeviceRegistration;
     let dir = PathBuf::from(std::env::var_os("NUIS_DEVICE_PROBE").unwrap());
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     let bytes = fs::read(dir.join("app.nsb")).unwrap();
+
+    let chain = DeviceImage::load(&bytes, REGISTRATIONS).unwrap();
+    let error = chain
+        .run_inputs_observed([DeviceInput::bytes(vec![42], 0).unwrap()], |_| {
+            panic!("a chain must refuse shared inputs before submission")
+        })
+        .unwrap_err();
+    assert!(error.contains("independent Data readers"), "{error}");
 
     for incomplete in [&[scalar::REGISTRATION], &[consumer::REGISTRATION]] {
         assert!(DeviceImage::load(&bytes, incomplete)

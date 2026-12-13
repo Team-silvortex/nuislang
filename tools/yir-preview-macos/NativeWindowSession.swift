@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 enum CloseProbeStart {
-    case emptyView, visibleFirstFrame, replacement(inputs: [ResponderInput], barrier: URL)
+    case emptyView, visibleFirstFrame, wrappedSlot, replacement(inputs: [ResponderInput], barrier: URL)
 
     var needsFirstFrame: Bool {
         if case .emptyView = self { return false }
@@ -33,6 +33,7 @@ enum InputMode {
     var responderInputs: [ResponderInput]? {
         switch self {
         case .responderKeys(let inputs), .pendingCloseProbe(.replacement(let inputs, _)): return inputs
+        case .pendingCloseProbe(.wrappedSlot): return [.key(" ", 49), .key("M", 46), .key(" ", 49)]
         default: return nil
         }
     }
@@ -58,8 +59,8 @@ final class NativeWindowSession {
     private var sendingProbeKey = false
     private var probeExportTarget: URL?
     private var nextResponderInput = 0
-    private weak var firstPresented: NSImage?
-    private var firstPixels: Data?
+    private weak var retainedImage: NSImage?
+    private var retainedPixels: Data?
     private var deadline: DispatchWorkItem?
 
     init(_ child: Process, _ input: FileHandle, _ reader: OpaquePointer, _ limit: Int, _ mode: InputMode,
@@ -174,6 +175,7 @@ final class NativeWindowSession {
             let closeOnIssue: Bool
             switch mode {
             case .pendingCloseProbe(.replacement): closeOnIssue = event.source != nil
+            case .pendingCloseProbe(.wrappedSlot): closeOnIssue = sent == 4
             case .pendingCloseProbe: closeOnIssue = sent == 2
             default: closeOnIssue = false
             }
@@ -199,6 +201,9 @@ final class NativeWindowSession {
         worker.async {
             do {
                 if let command = command {
+                    if phase == NUIS_WINDOW_EVENT && nuis_native_window_prepare_event(self.reader) != 0 {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
                     try self.input.write(contentsOf: Data(command.utf8))
                     if let bytes = attachment { try self.input.write(contentsOf: bytes) }
                     if phase == NUIS_WINDOW_CLOSE { try self.input.close() }
@@ -240,7 +245,9 @@ final class NativeWindowSession {
                         Unmanaged.passUnretained(self).toOpaque()) { context, seq, w, h, rgba, n in
                         let host = Unmanaged<NativeWindowSession>.fromOpaque(context!).takeUnretainedValue()
                         return DispatchQueue.main.sync {
-                            host.sink.acknowledge(seq, w, h, rgba, n, closing: host.closing) ? 0 : 1
+                            let closing = host.closing
+                            guard host.sink.acknowledge(seq, w, h, rgba, n, closing: closing) else { return 1 }
+                            return closing && rgba != nil ? Int32(NUIS_WINDOW_SINK_DRAINED) : 0
                         }
                     }
                 }
@@ -267,7 +274,7 @@ final class NativeWindowSession {
         guard success else { finish(false); return }
         if phase == NUIS_WINDOW_CLOSE {
             if case .pendingCloseProbe(let probe) = mode, probe.needsFirstFrame {
-                guard retainedFirstImage() else { finish(false); return }
+                guard retainedPresentedImage() else { finish(false); return }
             }
             // The callback can acknowledge close before the provider replies to Finish.
             let code = child.terminationReason == .exit ? child.terminationStatus : 1
@@ -295,10 +302,13 @@ final class NativeWindowSession {
             guard sink.window.isVisible, sink.view.image != nil else {
                 probeFailure(); return
             }
-            if case .pendingCloseProbe(.replacement) = mode, sent == 1 {
-                guard sink.assignments == 1, let pixels = installedPixels() else { probeFailure(); return }
-                firstPresented = sink.view.image
-                firstPixels = pixels
+            switch mode {
+            case .pendingCloseProbe(.replacement) where sent == 1,
+                 .pendingCloseProbe(.wrappedSlot) where sent == 2:
+                guard sink.assignments == sent, let pixels = installedPixels() else { probeFailure(); return }
+                retainedImage = sink.view.image
+                retainedPixels = pixels
+            default: break
             }
             while nextResponderInput < keys.count {
                 let action = keys[nextResponderInput]
@@ -332,23 +342,25 @@ final class NativeWindowSession {
                 guard sink.window.isVisible, sink.assignments == 1, let image = sink.view.image else {
                     probeFailure(); return
                 }
-                firstPresented = image
+                retainedImage = image
             }
             probeKey(" ", 49)
         }
         pump()
     }
 
-    private func retainedFirstImage() -> Bool {
-        guard let first = firstPresented, sink.view.image === first, sink.assignments == 1 else {
-            fputs("first image was removed or reassigned during close\n", stderr)
+    private func retainedPresentedImage() -> Bool {
+        let count: Int
+        if case .pendingCloseProbe(.wrappedSlot) = mode { count = 2 } else { count = 1 }
+        guard let retainedImage, sink.view.image === retainedImage, sink.assignments == count else {
+            fputs("presented image was removed or reassigned during close\n", stderr)
             return false
         }
-        if let expected = firstPixels {
+        if let expected = retainedPixels {
             guard installedPixels() == expected else { return false }
-            print("retained-first-pixels bytes=\(expected.count)")
+            print("retained-\(count == 1 ? "first" : "second")-pixels bytes=\(expected.count)")
         }
-        print("retained-first-image assignments=1")
+        print("retained-\(count == 1 ? "first" : "second")-image assignments=\(count)")
         return true
     }
 
@@ -361,7 +373,7 @@ final class NativeWindowSession {
     private func endedWithoutAck(_ phase: Int32) {
         deadline?.cancel()
         if case .pendingCloseProbe(let probe) = mode, probe.needsFirstFrame, closing, phase == NUIS_WINDOW_EVENT {
-            guard retainedFirstImage() else { finish(false); return }
+            guard retainedPresentedImage() else { finish(false); return }
         }
         let code = child.terminationReason == .exit ? child.terminationStatus : 1
         print("native-window-failed missing-ack child-status=\(code) assignments=\(sink.assignments)")

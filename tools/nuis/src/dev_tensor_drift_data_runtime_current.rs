@@ -541,6 +541,13 @@ pub(crate) const DEV_TENSOR_RUNTIME_CURRENT_DRIFT_CHECKS: &[DevTensorDriftCheckS
         id: "nsdb-metal-rgba8-render-fence-source",
         path: "tools/nsdb/provider-runners/metal_rgba8_render.m",
         required_patterns: &[
+            "FrameSlot slots[2]",
+            "prepareFrame(pool, next, layout)",
+            "reserveFrame(pool, slot)",
+            "returnFrame(pool, slot, ticket)",
+            "slot->phase = Copied",
+            "drainPool(&pool)",
+            "runSession(&pool)",
             "MTLPixelFormatRGBA8Unorm",
             "drawPrimitives:MTLPrimitiveTypeTriangleStrip",
             "waitUntilCompleted",

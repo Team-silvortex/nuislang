@@ -1,0 +1,28 @@
+// The factor is a real Data dependency, not an instruction to serialize the host.
+mod delta DeltaDevice {
+    pub fn reflect(value: i64) -> i64 {
+        return 11 - value;
+    }
+}
+
+mod mock ScalarDevice {
+    pub fn scale(value: i64, factor: i64) -> i64 {
+        return value * factor;
+    }
+}
+
+use mock ScalarDevice;
+use delta DeltaDevice;
+mod cpu Pipeline {
+    fn apply(sample: i64) -> i64 {
+        let source = data_output_pipe(sample);
+        let shared = data_input_pipe(source);
+        let reflected = reflect(shared);
+        let downlink = data_output_pipe(reflected);
+        let factor = data_input_pipe(downlink);
+        let product = scale(shared, factor);
+        let final_pipe = data_output_pipe(product);
+        let received = data_input_pipe(final_pipe);
+        return received + 3;
+    }
+}

@@ -5,6 +5,7 @@ mod application_outcome;
 mod application_session;
 mod branch_call_args;
 mod branch_effect;
+pub mod buffer_pool;
 mod data_mod;
 mod data_mod_describe;
 mod dynamic_pattern_carry;
@@ -24,6 +25,8 @@ mod owned_struct_layout;
 pub mod provider_runtime_ipc;
 mod registry;
 mod result_receipt;
+mod shared_windows;
+mod shared_word;
 mod unit_enum_declarations;
 mod value_display;
 mod value_types;
@@ -44,6 +47,10 @@ pub use owned_select_tree::*;
 pub use owned_struct_layout::*;
 pub use registry::*;
 pub use result_receipt::*;
+pub use shared_windows::{
+    OrderedWindows, ReadWindow, SharedWindows, WindowAccess, WindowLease, WriteWindows,
+};
+pub use shared_word::{SharedKind, SharedWord};
 pub use unit_enum_declarations::UnitEnumDeclarations;
 pub use value_types::*;
 
@@ -268,6 +275,9 @@ impl ExecutionState {
             Some(Value::Tensor(_)) => Err(format!("`{name}` is tensor, expected int")),
             Some(Value::Pointer(_)) => Err(format!("`{name}` is pointer, expected int")),
             Some(Value::OwnedBytes(_)) => Err(format!("`{name}` is bytes, expected int")),
+            Some(Value::SharedWord(_)) => Err(format!("`{name}` requires a shared worker read")),
+            Some(Value::SharedWindows(_)) => Err(format!("`{name}` requires a worker window")),
+            Some(Value::WriteWindowInput) => Err(format!("`{name}` requires an exclusive window")),
             Some(Value::Tuple(_)) => Err(format!("`{name}` is tuple, expected int")),
             Some(Value::Struct(_)) => Err(format!("`{name}` is struct, expected int")),
             Some(Value::VariantUnion(_)) => Err(format!("`{name}` is variant-union, expected int")),

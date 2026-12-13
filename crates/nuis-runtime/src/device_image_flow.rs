@@ -9,6 +9,8 @@ pub struct DeviceFlow {
     pub outputs: BTreeMap<String, String>,
     pub returns: BTreeSet<String>,
     pub result: String,
+    /// Consumers of the CPU parameter, proven through Data edges.
+    pub input_readers: BTreeSet<String>,
 }
 
 impl DeviceFlow {
@@ -96,6 +98,7 @@ impl DeviceFlow {
             outputs.insert(family.to_owned(), pipe.name.clone());
         }
 
+        let mut input_readers = BTreeSet::new();
         for (&family, op) in &operations {
             let mut waits = BTreeSet::new();
             for arg in &op.op.args {
@@ -107,6 +110,9 @@ impl DeviceFlow {
                     continue;
                 }
                 let from = producer(input, op)?;
+                if from.name == param.node && from.op.full_name() == "cpu.param_i64" {
+                    input_readers.insert(family.to_owned());
+                }
                 if from.op.module == "cpu"
                     && matches!(from.op.instruction.as_str(), "const_i64" | "param_i64")
                 {
@@ -170,6 +176,7 @@ impl DeviceFlow {
             outputs,
             returns,
             result: result.clone(),
+            input_readers,
         })
     }
 }

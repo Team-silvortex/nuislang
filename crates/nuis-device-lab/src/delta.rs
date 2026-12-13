@@ -48,6 +48,14 @@ impl DeltaDevice {
 }
 
 impl RegisteredMod for DeltaDevice {
+    fn scalar_window_writer(&self) -> Option<yir_core::ScalarWindowWriter> {
+        Some(super::fill_window)
+    }
+
+    fn scalar_window_reader(&self) -> Option<yir_core::ScalarWindowReader> {
+        Some(super::sum_window)
+    }
+
     fn module_name(&self) -> &'static str {
         "delta"
     }

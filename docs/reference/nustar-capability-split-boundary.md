@@ -176,8 +176,8 @@ t0002.mock.data_commit   ->  cpu.join.answer
 The same image and input produce `5 + 42 = 47` in both calls. The
 [scalar worker scheduler](../../crates/yir-exec/src/execution_engine/scalar_workers.rs)
 submits both ready operations before receiving either result. Each scoped
-worker runs its registered bytecode against private copies of the declared
-scalar inputs. Only the coordinator accepts receipts, updates the call frame
+worker runs its registered bytecode against private scalar inputs, resolving
+any shared views on that worker. Only the coordinator accepts receipts, updates the call frame
 and runs Data and CPU nodes. The first receipt can release its Data output
 while the other operation is still in flight. Consecutive invocations may
 have the same completion order. There is no tie-break rotation.
@@ -208,6 +208,292 @@ bindings, one operation and one exported result per device, and one final
 CPU addition. The default compiler registry is unchanged. This demonstrates
 concurrent simulated devices on host threads, not physical device fences,
 parallel hardware throughput or a speedup. The host call waits for the result.
+
+### Failed fork and late receipts
+
+Before submission the [worker scheduler](../../crates/yir-exec/src/execution_engine/scalar_workers.rs)
+checks the GLM profile. Only declared scalar value reads may be dispatched.
+Their backing can be a checked, immutable word view. A worker cannot receive
+a raw pointer, an owned byte vector, a move or a lifetime-ending operation.
+
+The [controlled replay](../../tools/nuisc/src/lowering/tests_mock_device_chain.rs)
+starts with a successful call on input `6`. On the next call, `i64::MAX`
+overflows the multiply but not the reverse subtraction. The test holds both
+receipts before delivery and releases them in either order:
+
+| First receipt | Coordinator observations for the failed call |
+| --- | --- |
+| Successful subtraction | `DataCommitted(delta)`, `Failed(mock)`, `FrameReleased` |
+| Failed multiplication | `Failed(mock)`, `Drained(delta)`, `FrameReleased` |
+
+`ComputeFailed` is a worker observation before the error reaches the coordinator.
+`Failed` closes the invocation to new commits. A late receipt cannot bind a
+value, publish a Data output or trigger a CPU join. `Drained` is reported only
+after the outstanding worker exits. Previously committed effects remain
+committed. The invocation restores the caller's frame before `FrameReleased`.
+This is a cooperative drain, not cancellation of a permanently blocked worker.
+
+The failed batch stops without executing its third input or emitting partial
+success JSON. A fresh host session with the same NSB and input `9` returns
+`65` with one CPU join. Run `bash scripts/check-mock-device.sh` for both
+the controlled receipts and the ordinary command-line restart.
+
+### Shared Buffer and Bytes inputs
+
+Use the same fork NSB without the source or a launcher sidecar:
+
+```sh
+target/debug/nuis-host-runner --invoke-yir --nsb fork.nsb \
+  --input-buffer 1:77,6,99 --input-bytes 2:33,55,-2 --input 0 --json
+```
+
+Each argument starts one call. The syntax is `index:word,word,...`, with
+zero-based **i64 word** offsets for both kinds, not byte offsets. The results
+are `47`, `-1` and `11`. The numeric input echo is for reporting only. The
+first two Data traces carry `shared[Buffer:1]` and `shared[Bytes:2]`.
+The loader requires at least two readers of the CPU parameter through verified
+Data edges. A chain with only one such reader or an out-of-bounds index is rejected.
+
+The [host call](../../crates/nuis-runtime/src/device_image.rs) takes ownership
+of the Buffer allocation or read-only Bytes storage. Data and worker snapshots
+clone only a [checked view](../../crates/yir-core/src/shared_word.rs), not the
+payload. Each worker reads its own operand before running the bytecode. Its
+provider receives only the selected scalar. The general function-session
+interface still refuses resource arguments and results.
+
+The controlled replay checks two distinct worker-thread `SharedRead` events
+and both completion orders for each kind. After a join or failed-call drain,
+the coordinator must recover exclusive ownership before dropping the allocation.
+Exactly one `ResourceReleased` precedes `FrameReleased`. A late result cannot
+publish or join. Reopening the same NSB after overflow produces `65` for `9`.
+
+### Per-reader Buffer windows
+
+The same NSB also accepts one [read-only interval](../../crates/yir-core/src/shared_windows.rs)
+per consuming domain. Each call owns one Buffer, not one copy per reader:
+
+```sh
+target/debug/nuis-host-runner --invoke-yir --nsb fork.nsb \
+  --input-buffer-windows mock=1..3,delta=3..6:71,2,5,-1,8,4,99 \
+  --input-buffer-windows delta=2..6,mock=1..4:71,2,5,-1,8,4,99 --json
+```
+
+Ranges are half-open i64 word offsets. Binding order is irrelevant. Empty,
+reversed, out-of-bounds or duplicate windows are rejected. Before dispatch,
+the loader requires an exact match to the Data readers derived from the graph
+and a registered window reader for each. A worker receives only its slice.
+The [two simulated providers](../../crates/nuis-device-lab/src/lib.rs) use
+checked addition in index order to obtain their scalar operands. Neither Data
+nor the host scheduler selects the reduction.
+
+| Call | Multiply window | Subtract window | CPU join |
+| --- | --- | --- | --- |
+| Disjoint | `[2, 5]` | `[-1, 8, 4]` | `7 * 7 + (11 - 11) = 49` |
+| Overlapping | `[2, 5, -1]` | `[5, -1, 8, 4]` | `6 * 7 + (11 - 16) = 37` |
+
+Batches with windows use `nuis-host-device-image-v2` JSON: a window call
+echoes `input.windows` as an array of binding strings, not the Buffer contents.
+Scalar and single-word calls retain numeric inputs; without windows the report
+remains v1.
+
+The [controlled replay](../../tools/nuisc/src/lowering/tests_mock_device_windows.rs)
+pins both windows before either provider reads, checks the original allocation
+and offsets, then resumes either reader first. A sum or bytecode overflow
+prevents the CPU join. A peer still holding a window may finish reading, but
+its late receipt is drained rather than published. The one Buffer is released
+once after both workers exit. These are host bindings to the scalar entry,
+not arbitrary resource parameters in `.ns` or physical DMA.
+
+### Exclusive Buffer writes
+
+```sh
+target/debug/nuis-host-runner --invoke-yir --nsb fork.nsb \
+  --input-buffer-writes mock=1..3,delta=3..6:71,2,5,-1,8,4,99 \
+  --input-buffer-writes delta=1..3,mock=4..6:71,2,5,-1,8,4,99 --json
+```
+
+Each call moves in one Buffer. The same reader checks apply, and every
+participant must also register a writer. Unlike read-only windows, two
+write ranges can touch but cannot overlap. The [partitioner](../../crates/yir-core/src/shared_windows.rs)
+checks all ranges before submission and splits the original storage by
+offset. Only a marker travels in cloneable Data values; the worker receives
+its exclusive slice separately. GLM still rejects arbitrary mutable operands.
+
+Both lab providers read the sum of their own interval and fill that interval
+with the bytecode result. The two calls above return:
+
+| CPU result | Returned Buffer |
+| --- | --- |
+| `49` | `[71,49,49,0,0,0,99]` |
+| `88` | `[71,4,4,-1,84,84,99]` |
+
+The v2 report records `input.writes` and `buffer`. Unassigned words are
+untouched. Completion alone does not publish writes. Each `DataCommitted`
+allows one `WindowPublished` callback borrowing that interval. The caller
+receives the original Buffer only after a successful join. If a peer fails,
+an earlier publication is not undone, but unaccepted writes are never
+published, even when already computed. The scheduler drains outstanding
+workers and drops the failed Buffer without returning a partial result.
+`ResourceReleased` marks the end of all worker leases once per call, before
+`FrameReleased`; on success ownership transfers instead of being destroyed.
+
+### Mixed Buffer handoff
+
+Use `family/read` and `family/write` to give different access rights to the
+same allocation. Every consumer needs a reader; only writers need a writer.
+The disjoint fork below returns `49` and `[71,49,49,-1,8,4,99]`. Both devices
+can be in flight, and only the first interval publishes a write.
+
+```sh
+target/debug/nuis-host-runner --invoke-yir --nsb fork.nsb \
+  --input-buffer-mixed mock/write=1..3,delta/read=3..6:71,2,5,-1,8,4,99 --json
+```
+
+Overlapping read/write windows require a verified path from one device's
+`data_commit` to the other's `submit`. Neither timestamp numbering nor the
+order in which a host happens to run the workers proves that dependency.
+The independent fork rejects both overlaps below **before submission**.
+The [handoff program](../../examples/device_window_handoff.ns) instead passes
+the result of `reflect` through Data as the coefficient of `scale`. The scalar
+provider encodes a device-supplied operand separately from an immediate
+coefficient and checks the bytecode against the graph when loading the NSB.
+
+```sh
+target/debug/nuisc build-device examples/device_window_handoff.ns handoff.nsb
+target/debug/nuis-host-runner --invoke-yir --nsb handoff.nsb \
+  --input-buffer-mixed delta/write=1..4,mock/read=2..6:71,2,5,-1,8,4,99 \
+  --input-buffer-mixed mock/write=2..6,delta/read=1..4:71,2,5,-1,8,4,99 --json
+```
+
+Both calls compute `11 - (2 + 5 - 1) = 5` first. The second device sees:
+
+| Access order | Multiply input | CPU result | Returned Buffer |
+| --- | --- | --- | --- |
+| Write then read | `[5,5,8,4]` | `22 * 5 + 3 = 113` | `[71,5,5,5,8,4,99]` |
+| Read then write | `[5,-1,8,4]` | `16 * 5 + 3 = 83` | `[71,2,80,80,80,80,99]` |
+
+The [lease pool](../../crates/yir-core/src/shared_windows/leases.rs) holds a
+region through Data commit, not just computation. Connected windows may wait
+for that region while a writer remains. After its last writer commits, the
+region can serve overlapping readers concurrently. Two writers may never
+overlap. The [NSB replay](../../tools/nuisc/src/lowering/tests_mock_device_handoff.rs)
+checks actual addresses, event order and failures on both sides of the handoff.
+An upstream failure prevents the downstream borrow. A downstream failure
+does not republish a committed write or return a partial Buffer. Both paths
+release the resource once before the frame.
+
+### One writer and two readers
+
+The [pipeline](../../examples/device_window_pipeline.ns) adds a third
+[registered device](../../crates/nuis-device-lab/registrations/bias.toml).
+Its [checked adder](../../crates/nuis-device-lab/src/bias.rs) binds two Data
+input registers from the embedded program. It does not register a window
+writer. The host derives the fork and join from the graph, not the names of
+the three devices.
+
+```sh
+target/debug/nuisc build-device examples/device_window_pipeline.ns pipeline.nsb
+target/debug/nuis-host-runner --invoke-yir --nsb pipeline.nsb \
+  --input-buffer-mixed delta/write=1..4,mock/read=2..6,bias/read=0..3:71,2,5,-1,8,4,99 --json
+```
+
+1. The producer computes `11 - (2 + 5 - 1) = 5`. Its Data commit publishes
+   `[5,5,5]` at `1..4` and allows both consumers to use the coefficient `5`.
+2. The multiply worker reads `[5,5,8,4]` and returns `22 * 5 = 110`. The
+   adder reads `[71,5,5]` and returns `81 + 5 = 86`. Both borrow word 2
+   from the original allocation. Neither depends on the other's completion.
+3. Both terminal Data commits must precede `cpu.join.answer`. The call returns
+   `196` and the original Buffer `[71,5,5,5,8,4,99]`.
+
+The [cross-process replay](../../tools/nuisc/src/lowering/tests_mock_device_pipeline.rs)
+uses only the NSB. It pauses both readers on distinct worker threads while
+their windows are live, checks addresses and contents, and releases them in
+both orders. A failed producer prevents both reads. A failed reader suppresses
+the join; any outstanding peer drains without publishing a late result.
+There is exactly one `ResourceReleased(Buffer)` before `FrameReleased`:
+on success all worker leases end and ownership returns to the caller; on
+failure the frame discards the Buffer. These checks cover simulated devices
+sharing host memory, not accelerator DMA.
+
+### Continuous frames
+
+Build `pipeline.nsb` as above. Each input starts a new frame; the optional
+`--frames-in-flight` flag sets a rolling limit from 1 to 32. It does not
+change the Data dependencies within a frame.
+
+```sh
+routes=delta/write=1..4,mock/read=2..6,bias/read=0..3
+target/debug/nuis-host-runner --invoke-yir --nsb pipeline.nsb --frames-in-flight 2 \
+  --input-buffer-mixed "$routes:71,2,5,-1,8,4,99" \
+  --input-buffer-mixed "$routes:71,2,5,0,8,4,99" \
+  --input-buffer-mixed "$routes:71,2,5,1,8,4,99" --json
+```
+
+The `nuis-host-device-image-v3` report keeps calls in input order: frames
+`0,1,2` return `196,163,134`. Their written intervals contain three copies
+of `5,4,3` respectively. Without the flag the runner keeps the serial entry
+and its v1/v2 reports.
+
+The [frame coordinator](../../crates/nuis-runtime/src/device_image_frames.rs)
+shares one verified graph and the admitted provider programs. Each frame
+gets its own invocation clock, execution state, Data pipes and Buffer owner.
+An index is local to one run. A `FrameEvent::Ready` means that execution has
+finished, not that the result has been delivered. Completed frames waiting
+behind a gap still occupy slots. A successful delivery transfers its Buffer
+to the caller and opens one slot without waiting for the rest of the window.
+
+The [controlled NSB replay](../../tools/nuisc/src/lowering/tests_mock_device_frames.rs)
+holds a reader of frame 0 while frame 1 holds its producer window. It checks
+distinct live allocations, the original addresses and contents after each
+pause, and exactly one resource release and frame release per invocation.
+The forced readiness order is `1,0,2,4,3`; delivery must be `0,1,2,3,4`.
+
+On observing a failed frame, admission stops. The runtime drains admitted
+work and delivers only the successful prefix before the first error in input
+order. A delivery callback error also stops delivery without retrying the
+callback. Neither case rolls back prior Data commits. The CLI buffers its
+report and prints no partial batch on failure.
+
+### Explicit Buffer return
+
+The [stream pool](../../crates/nuis-runtime/src/device_image_pool.rs) separates
+worker release from consumer return. `ResourceReleased(Buffer)` ends device
+borrows. It does **not** authorize the next frame to overwrite a delivered
+image. The consumer owns a non-cloneable `PooledFrame` with read-only access
+to the result. Only `frame.return_buffer()` moves that allocation back to its
+originating stream. It consumes the handle, takes no slot ID and cannot be
+used to supply a different allocation.
+
+`FrameBufferPool::new(slots, words, windows)` allocates fixed-size buffers for
+one run of `DeviceImage::run_pooled_frames`. Use mixed or write-only windows.
+The producer receives a cleared slice to fill for each frame. Holding a
+delivery keeps its slot occupied. Dropping it without returning the buffer
+discards that allocation; the pool never allocates a replacement. When all
+slots are held, the coordinator first processes outstanding receipts. With
+no more receipts to drain, exhaustion is an error by default. An asynchronous
+consumer can opt into a bounded wait with `with_return_timeout`. A timeout
+never invalidates a held view. Returns after the stream closes are rejected.
+
+The [return ticket](../../crates/yir-core/src/buffer_pool.rs) is shared with
+the [native window receiver](nuis-development-tensor-mainline.md#desktop-reproduction).
+The window runs a separate one-slot pool of RGBA8 bytes. Its consumer completes
+on accepted presentation or close-time drain, not on the Shader fence.
+
+To exercise the same path with a single input template, run:
+
+```sh
+target/debug/nuis-host-runner --invoke-yir --nsb pipeline.nsb \
+  --frames-in-flight 4 --repeat-pooled 50000 \
+  --input-buffer-mixed delta/write=1..4,mock/read=2..6,bias/read=0..3:71,2,5,-1,8,4,99 --json
+```
+
+The runner explicitly returns each delivery. The `nuis-host-buffer-pool-v1`
+summary reports 50,000 frames, 4 distinct buffers, 49,996 reuses and last
+value 196. Unlike the ordinary batch report it retains no per-frame rows.
+These counters track Buffer storage, not total process memory.
+The [controlled replay](../../tools/nuisc/src/lowering/tests_mock_device_pool.rs)
+also changes inputs, holds one delivery across another, checks the allocation
+sequence `A,B,B,A`, and tests dropped, asynchronous and stale returns.
 
 ## Current Contract Shape
 

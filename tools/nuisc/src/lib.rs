@@ -25,6 +25,7 @@ mod aot_c_shim_provider_worker_output;
 mod aot_c_shim_provider_worker_process_adapter;
 mod aot_c_shim_provider_worker_result;
 mod aot_c_shim_provider_worker_runtime;
+mod aot_c_shim_provider_worker_session;
 mod aot_c_shim_runtime;
 mod aot_c_shim_serialization_runtime;
 mod aot_c_shim_source;

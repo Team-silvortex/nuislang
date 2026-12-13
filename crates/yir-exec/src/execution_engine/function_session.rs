@@ -16,11 +16,18 @@ pub struct FunctionInvocation {
 /// Ordinary construction runs all global nodes once, but never invokes entry
 /// functions. Root-scoped construction explicitly selects a dependency closure.
 /// Heap and provider clock state persist; function locals and delivered traces do
-/// not. Ingress currently admits value-owned scalars only, not raw capabilities.
+/// not. Ordinary calls admit scalars only. Worker graphs can also receive a
+/// checked immutable word or a routed window, never a raw capability.
 /// Errors do not roll back effects. The caller is responsible for fault policy.
 pub struct FunctionSession<'a> {
     engine: ExecutionEngine<'a>,
     admitted_functions: Option<BTreeSet<String>>,
+}
+
+enum Arguments<'a> {
+    Scalars(Vec<Value>),
+    WorkerInput(Value),
+    Writes(&'a mut yir_core::OrderedWindows),
 }
 
 impl<'a> FunctionSession<'a> {
@@ -89,7 +96,38 @@ impl<'a> FunctionSession<'a> {
         name: &str,
         arguments: Vec<Value>,
     ) -> Result<FunctionInvocation, String> {
-        self.invoke_with_limit(name, arguments, None)
+        self.invoke_with_limit(name, Arguments::Scalars(arguments), None)
+    }
+
+    pub fn invoke_worker_word(
+        &mut self,
+        name: &str,
+        view: yir_core::SharedWord,
+    ) -> Result<FunctionInvocation, String> {
+        self.invoke_with_limit(name, Arguments::WorkerInput(Value::SharedWord(view)), None)
+    }
+
+    pub fn invoke_worker_windows(
+        &mut self,
+        name: &str,
+        windows: yir_core::SharedWindows,
+    ) -> Result<FunctionInvocation, String> {
+        self.invoke_with_limit(
+            name,
+            Arguments::WorkerInput(Value::SharedWindows(windows)),
+            None,
+        )
+    }
+
+    /// Failure consumes the owner rather than exposing uncommitted writes.
+    /// Scoped worker borrows have all ended before ownership is returned.
+    pub fn invoke_worker_writes(
+        &mut self,
+        name: &str,
+        mut windows: yir_core::OrderedWindows,
+    ) -> Result<(FunctionInvocation, yir_core::HeapBuffer), String> {
+        let call = self.invoke_with_limit(name, Arguments::Writes(&mut windows), None)?;
+        Ok((call, windows.into_buffer()))
     }
 
     /// Charge one step before each scoped function entry and graph node,
@@ -103,13 +141,13 @@ impl<'a> FunctionSession<'a> {
         arguments: Vec<Value>,
         max_steps: usize,
     ) -> Result<FunctionInvocation, String> {
-        self.invoke_with_limit(name, arguments, Some(max_steps))
+        self.invoke_with_limit(name, Arguments::Scalars(arguments), Some(max_steps))
     }
 
     fn invoke_with_limit(
         &mut self,
         name: &str,
-        arguments: Vec<Value>,
+        arguments: Arguments<'_>,
         max_steps: Option<usize>,
     ) -> Result<FunctionInvocation, String> {
         if self
@@ -129,10 +167,26 @@ impl<'a> FunctionSession<'a> {
             .find(|function| function.name == name)
             .ok_or_else(|| format!("unknown session function `{name}`"))?;
         Self::validate_function(function)?;
-        Self::validate_arguments(&function.parameters, &arguments)?;
+        if !matches!(arguments, Arguments::Scalars(_))
+            && (!self.engine.worker_functions.contains(name)
+                || !matches!(function.parameters.as_slice(), [p]
+                    if p.ty == "i64" && p.ownership == YirValueOwnership::Value))
+        {
+            return Err("shared input requires a single-input i64 worker graph".into());
+        }
+        let (arguments, writes) = match arguments {
+            Arguments::Scalars(values) => {
+                Self::validate_arguments(&function.parameters, &values)?;
+                (values, None)
+            }
+            Arguments::WorkerInput(input) => (vec![input], None),
+            Arguments::Writes(owner) => (vec![Value::WriteWindowInput], Some(owner)),
+        };
         let result_type = function.result.as_ref().unwrap().ty.clone();
         self.engine.remaining_steps = max_steps;
-        let result = self.engine.execute_function(name, arguments);
+        let result = self
+            .engine
+            .execute_function_with_windows(name, arguments, writes);
         self.engine.remaining_steps = None;
         // Drain even on failure: a failed callback must not retain frame history.
         let trace = self.take_trace();

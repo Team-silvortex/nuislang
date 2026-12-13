@@ -13,6 +13,10 @@ pub enum Value {
     Tensor(TensorValue),
     Pointer(Option<usize>),
     OwnedBytes(Vec<i64>),
+    SharedWord(crate::SharedWord),
+    SharedWindows(crate::SharedWindows),
+    /// Routing marker only. Cloning a Data pipe never clones write access.
+    WriteWindowInput,
     Tuple(Vec<Value>),
     Struct(StructValue),
     VariantUnion(VariantUnionValue),

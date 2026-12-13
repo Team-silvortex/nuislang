@@ -118,6 +118,16 @@ impl<R: BufRead> NativeEventReplyReader<R> {
     /// staged buffers are dropped and the stream cannot deliver another reply.
     /// The caller owns transport deadlines and the child's exit status.
     pub fn read_reply(&mut self, expected: Op) -> io::Result<NativeEventReply> {
+        self.read_reply_with(expected, |len| Ok(vec![0; len]))
+    }
+
+    // Check the wire envelope and pixel budget before allocating or resizing
+    // any storage. A caller-supplied slot is consumed on an incomplete reply.
+    fn read_reply_with(
+        &mut self,
+        expected: Op,
+        mut storage: impl FnMut(usize) -> io::Result<Vec<u8>>,
+    ) -> io::Result<NativeEventReply> {
         if self.failed {
             return Err(invalid("native reply reader is terminal"));
         }
@@ -163,7 +173,10 @@ impl<R: BufRead> NativeEventReplyReader<R> {
                     return Err(invalid("extra native frame header fields"));
                 }
                 pending = admit_frame(width, height, len, frames.len(), pending)?;
-                let mut rgba = vec![0; len];
+                let mut rgba = storage(len)?;
+                if rgba.len() != len {
+                    return Err(invalid("incorrect RGBA8 slot length"));
+                }
                 self.input.read_exact(&mut rgba)?;
                 frames.push(
                     FrameSurface::from_rgba8(width, height, rgba)

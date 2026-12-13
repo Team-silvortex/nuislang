@@ -115,6 +115,49 @@ No reference renderer or timer supplies the pixels. The check counts image
 assignments, not macOS compositor refreshes. This is separate from the paired
 offscreen `image` registration used for bootstrap comparison.
 
+The window check also compares the ordered pool trace with each acknowledgement.
+The [window reader](../../crates/yir-runtime-host/src/native_event_reply/window_sink.rs)
+reserves one host RGBA8 slot before launch and again before sending each event.
+A validated GPU completion allows delivery, **not** reuse. The slot returns once
+the main thread has copied and accepted the displayed bitmap or finished draining
+a late frame without installing it. A no-frame acknowledgement returns only its
+own reservation. Close itself neither reserves nor returns a slot. Truncated or
+invalid replies and rejected deliveries retire the reservation and end the reader.
+Subsequent frames reuse the allocation when they fit its capacity.
+
+The [Metal render adapter](../../tools/nsdb/provider-runners/metal_rgba8_render.m)
+alternates **two device slots**, each with its own uniform buffer, storage
+upload and RGBA8 target. The [worker](../../tools/nuisc/src/aot_c_shim_provider_worker_session.rs)
+keeps the opted-in adapter alive for the lease, passing fresh descriptors per
+request. It checks the executable identity and the sealed output on every draw.
+An unconfirmed request is never retried. The slot is reusable only after
+`MTLCommandBufferStatusCompleted` **and** synchronous texture readback into
+independent output bytes. Window presentation, late-frame drain and Close
+cannot return that device slot again. Matching lengths and extents reuse the
+allocations, not their contents: uploads are rewritten and the target is cleared.
+
+Once Metal schedules A, the CPU can allocate B's resources and encode its
+render pass and fragment buffer bindings before waiting for A's completion.
+Only the next verified request can claim B, write its pixels and uniform,
+select the pipeline and issue a draw. A layout mismatch discards the unused
+encoder. Close does the same without inventing a ticket or refund. The
+strict callback still depends on the previous receipt: this overlaps GPU work
+with CPU preparation, not two application callbacks or two submitted draws.
+
+The desktop check poisons the spare uploads, rejects premature, wrong-slot,
+stale and duplicate returns, then compares the pixels, order, slot generations
+and return counters with the persisted Metal completions. Four redraws must
+use A/B/A/B and return 2/2. Closing on draw one, two or three must return
+1/0, 1/1 or 2/1. The third draw changes the marker before reusing A: its
+late pixels must match the independent visible run while B stays installed.
+
+Run `NUIS_REQUIRE_METAL_OVERLAP=1 bash scripts/check-native-window-presentation.sh`
+to require a measured overlap. The probe intersects the CPU preparation
+interval (uptime nanoseconds) with Metal's GPU start/end times on the same
+host timebase. Only preparations consumed by the next draw count. This is
+separate from the monotonic completion wire. Short draws can miss the CPU
+interval; the ordinary lifecycle check reports that without claiming overlap.
+
 With `bash scripts/check-native-window-presentation.sh --interactive`, the same
 bundle opens a keyboard-driven window. Click the window to focus it; M or m
 edits the marker without drawing, and Space renders the next checkerboard phase

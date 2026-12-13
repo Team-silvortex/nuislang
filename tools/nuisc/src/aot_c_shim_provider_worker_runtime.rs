@@ -48,6 +48,7 @@ static unsigned int nuis_provider_worker_input_byte_sum = 0;
     crate::aot_c_shim_provider_worker_process_adapter::append_provider_worker_process_adapter_helpers(
         out,
     );
+    crate::aot_c_shim_provider_worker_session::append_session_helpers(out);
     crate::aot_c_shim_provider_worker_launch::append_provider_worker_launch_helpers(out);
     crate::aot_c_shim_provider_worker_output::append_provider_worker_output_helpers(out);
     out.push_str(
@@ -400,8 +401,9 @@ static int nuis_provider_worker_invoke_process_adapter(void) {
         nuis_provider_worker_release_output();
         return -3;
     }
-    pid_t child = fork();
-    if (child < 0) {
+    int resident = strncmp(fields[4], "fd-session-v1:", 14) == 0;
+    pid_t child = resident ? -1 : fork();
+    if (!resident && child < 0) {
         fclose(protocol_file);
         nuis_provider_worker_release_output();
         return -4;
@@ -505,10 +507,13 @@ static int nuis_provider_worker_invoke_process_adapter(void) {
         _exit(127);
     }
     int status = 0;
-    if (waitpid(child, &status, 0) != child
-        || !WIFEXITED(status)
-        || WEXITSTATUS(status) != 0) {
-        if (fflush(protocol_file) == 0
+    int outcome = resident
+        ? nuis_adapter_session_dispatch(executable, executable_hash, protocol_file,
+              output_byte_lengths[0], (size_t)argument_count, fields + 9)
+        : waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (outcome != 1) {
+        if (resident) nuis_adapter_session_close();
+        if ((!resident || outcome == -1) && fflush(protocol_file) == 0
             && fseek(protocol_file, 0, SEEK_SET) == 0) {
             unsigned char diagnostic[4096];
             size_t count = 0;
@@ -615,9 +620,10 @@ int64_t nuis_host_provider_worker_invoke_capsule(int64_t ingress_status) {
 int64_t nuis_host_provider_worker_close(void) {
     nuis_provider_worker_release_fds();
     nuis_provider_worker_release_output();
+    int retired = nuis_adapter_session_close();
     if (nuis_provider_worker_socket >= 0) close(nuis_provider_worker_socket);
     nuis_provider_worker_socket = -1;
-    return 0;
+    return retired ? 0 : -1;
 }
 "#,
     );

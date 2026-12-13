@@ -1540,7 +1540,7 @@ once at `Finish(1)`. Actual dispatch-1 to fresh dispatch-0 clocks were
 
 #### Unix upload carriers
 
-The Unix worker image cache uses `std.provider-worker.unix.aot-v30`. The
+The Unix worker image cache uses `std.provider-worker.unix.aot-v31`. The
 worker builds the receipt using the original descriptor count, closes its
 input and control descriptors, then sends the receipt with the still-live
 outputs. An input close error suppresses the success reply. The host borrows

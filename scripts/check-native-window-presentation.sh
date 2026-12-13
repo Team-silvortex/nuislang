@@ -193,6 +193,23 @@ ack=2 frame=160x120 rgba8=6596dae1f893a161 assignments=2
 ack=3 no-frame assignments=2
 native-window-finished assignments=2
 EXPECTED
+  elif [[ $1 == wrapped-close ]]; then
+    diff -u - "$2" <<'EXPECTED'
+ack=0 no-frame assignments=0
+ack=1 frame=160x120 rgba8=93b89f8a81019ec7 assignments=1
+responder-key=32
+ack=2 frame=160x120 rgba8=6596dae1f893a161 assignments=2
+responder-key=77
+ack=3 no-frame assignments=2
+responder-key=32
+responder-key=32
+close-requested outstanding=event
+ack=4 drained=160x120 assignments=2
+ack=5 no-frame assignments=2
+retained-second-pixels bytes=76800
+retained-second-image assignments=2
+native-window-finished assignments=2
+EXPECTED
   elif [[ $1 == marker ]]; then
     diff -u - "$2" <<'EXPECTED'
 ack=0 no-frame assignments=0
@@ -255,6 +272,65 @@ check_draws() {
   [[ $fences -eq $# ]]
 }
 
+check_window_pool() {
+  # The final close has no reservation. Every earlier command borrows once,
+  # including no-frame events. Only accepted physical fences can supply pixels.
+  awk 'BEGIN { n=0 }
+       /^ack=/ { seq[n]=$1; kind[n++]=$2 }
+       END {
+         for (i=0; i<n; ++i) {
+           sub(/^ack=/, "seq=", seq[i])
+           if (i+1<n) print "reserve", seq[i]
+           if (kind[i] == "no-frame") print "empty", seq[i]
+           else {
+             print "fence"
+             print (seen++ ? "reuse" : "allocate"), seq[i]
+             print (kind[i] ~ /^drained=/ ? "drained" : "presented"), seq[i]
+           }
+           if (i+1<n) print "return", seq[i]
+         }
+       }' "$1/acks" >"$1/expected-pool"
+  sed -n 's/^nuis: window_pool=//p' "$1/launcher.log" |
+    sed -E 's/^fence clock=[1-9][0-9]*$/fence/' >"$1/observed-pool"
+  diff -u "$1/expected-pool" "$1/observed-pool"
+}
+
+check_metal_pool() {
+  # One completion per ticket. Only count CPU work as overlap if it was
+  # consumed by the following draw, not discarded at the session boundary.
+  sed -nE 's/^completion_wire = ".*\|([0-9]+)"$/\1/p' "$2" >"$1/fences"
+  sed -n 's/^nuis: metal_pool=//p' "$1/launcher.log" >"$1/metal-pool"
+  awk -F: -v sample="$1/overlap" '
+    NR == FNR { clock[NR] = $1; total++; next }
+    {
+      if (++draw == 1) pid = $1
+      reuse = draw > 2 ? 1 : 0
+      if (NF != 15 || pid !~ /^[1-9][0-9]*$/ || $1 != pid || $2 != draw ||
+          $3 != (draw-1)%2 || $4 != reuse || $5 != reuse || $6 != reuse ||
+          "t" $7 != "t" clock[draw] || $8 != int((draw+1)/2) || $9 != int(draw/2) ||
+          $10 != (draw>1) || $11 != 1 || $12 <= 0 || $13 < $12 ||
+          $14 <= 0 || $15 < $14) bad = 1
+      if ($10 == 1 && previous > 0) { overlap++; ns += previous }
+      start = $12 > $14 ? $12 : $14
+      stop = $13 < $15 ? $13 : $15
+      previous = stop - start
+      if (draw < total)
+        printf "metal-pool: draw %d GPU %.0f ns, next CPU prep [%+.0f,%+.0f] ns from GPU start\n",
+               draw, $15-$14, $12-$14, $13-$14
+    }
+    END {
+      if (!total || bad || draw != total) exit 1
+      print overlap + 0 > sample
+      printf "metal-pool: %d draws, A/B returns %d/%d, consumed overlaps %d (%.0f ns)\n",
+             draw, int((draw+1)/2), int(draw/2), overlap, ns
+    }
+  ' "$1/fences" "$1/metal-pool" || {
+    echo "unexpected Metal slot, generation, preparation, clock or return count" >&2
+    cat "$1/metal-pool" >&2
+    return 1
+  }
+}
+
 check_black_marker() {
   local rc=0
   LC_ALL=C cmp -l "$1" "$2" >"$3" || rc=$?
@@ -292,6 +368,11 @@ run_lane() {
       present) events=(0,0 1,65) ;;
       close) events=(--check-pending-close) ;;
       second-close) events=(--check-second-draw-close); hashes+=(6596dae1f893a161) ;;
+      wrapped-close)
+        events=(--check-wrapped-slot-close)
+        hashes+=(6596dae1f893a161 c5b5c3dd31949d17)
+        captures+=(--capture-installed "$dir/second.rgba")
+        ;;
       reopen)
         events=(--check-visible-redraw)
         hashes+=(6596dae1f893a161)
@@ -305,12 +386,14 @@ run_lane() {
         ;;
     esac
     echo "native-window: $lane/$scenario"
-    NUIS_TRACE_PROVIDER_REQUESTS=1 "$scratch/NativeWindow" "$target/debug/nuis" "$bundle" 160,120 \
+    NUIS_TRACE_WINDOW_POOL=1 NUIS_TRACE_PROVIDER_REQUESTS=1 "$scratch/NativeWindow" "$target/debug/nuis" "$bundle" 160,120 \
       "${captures[@]}" "${events[@]}" 2>"$dir/launcher.log" | tee "$dir/acks" || {
         cat "$dir/launcher.log" >&2; return 1
       }
     check_acks "$scenario" "$dir/acks"
     check_draws "$stream" "${hashes[@]}"
+    check_window_pool "$dir"
+    check_metal_pool "$dir" "$stream"
     # Keep the exact same executable for the next launch, but no prior draw evidence.
     mv "$stream" "$dir/result.toml"
     for index in "${!hashes[@]}"; do
@@ -329,6 +412,14 @@ run_lane() {
         cmp "$dir/drained.rgba" "$dir/provider-1.rgba"
         if cmp -s "$dir/installed.rgba" "$dir/drained.rgba"; then
           echo "second draw replayed the installed frame" >&2; return 1
+        fi
+      elif [[ $scenario == wrapped-close ]]; then
+        cmp "$dir/second.rgba" "$dir/provider-1.rgba"
+        cmp "$dir/second.rgba" "$scratch/$lane/second-close/drained.rgba"
+        cmp "$dir/drained.rgba" "$dir/provider-2.rgba"
+        cmp "$dir/drained.rgba" "$scratch/$lane/marker/key-2.rgba"
+        if cmp -s "$dir/installed.rgba" "$dir/drained.rgba"; then
+          echo "wrapped slot replayed its first upload" >&2; return 1
         fi
       elif [[ $scenario == marker ]]; then
         [[ ! -e "$dir/drained.rgba" ]]
@@ -439,14 +530,27 @@ if [[ ${1:-} == --rejection-pair || ${1:-} == --disconnect-pair || ${1:-} == --c
   fi
   exit 0
 fi
-run_lane stage0 "$stage0" present close second-close marker
+check_double_buffer() {
+  run_lane "$1" "$2" present close second-close marker wrapped-close
+  # Tiny frames may finish outside the measured CPU interval. Never relabel
+  # them as overlapping or submit extra draws just to obtain a sample.
+  if [[ $NUIS_REQUIRE_METAL_OVERLAP == 1 ]] &&
+      ! awk '{ n += $1 } END { exit !(n > 0) }' "$scratch/$1"/*/overlap; then
+    echo "no consumed Metal preparation overlapped GPU execution in $1" >&2
+    return 1
+  fi
+}
+NUIS_REQUIRE_METAL_OVERLAP=${NUIS_REQUIRE_METAL_OVERLAP:-0}
+check_double_buffer stage0 "$stage0"
 if [[ ${1:-} == --bundle-pair ]]; then
-  run_lane candidate "$candidate" present close second-close marker
+  check_double_buffer candidate "$candidate"
   cmp "$scratch/stage0/present/installed.rgba" "$scratch/candidate/present/installed.rgba"
-  for scenario in present close second-close; do
+  for scenario in present close second-close wrapped-close; do
     cmp "$scratch/stage0/$scenario/acks" "$scratch/candidate/$scenario/acks"
   done
   cmp "$scratch/stage0/second-close/drained.rgba" "$scratch/candidate/second-close/drained.rgba"
+  cmp "$scratch/stage0/wrapped-close/second.rgba" "$scratch/candidate/wrapped-close/second.rgba"
+  cmp "$scratch/stage0/wrapped-close/drained.rgba" "$scratch/candidate/wrapped-close/drained.rgba"
   for file in acks installed.rgba key-{1,2,3}.rgba before-{redraw,restore}.ppm; do
     cmp "$scratch/stage0/marker/$file" "$scratch/candidate/marker/$file"
   done

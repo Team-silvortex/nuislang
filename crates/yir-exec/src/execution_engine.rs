@@ -274,6 +274,15 @@ impl<'a> ExecutionEngine<'a> {
     }
 
     fn execute_function(&mut self, name: &str, arguments: Vec<Value>) -> Result<Value, String> {
+        self.execute_function_with_windows(name, arguments, None)
+    }
+
+    fn execute_function_with_windows(
+        &mut self,
+        name: &str,
+        arguments: Vec<Value>,
+        writes: Option<&mut yir_core::OrderedWindows>,
+    ) -> Result<Value, String> {
         self.charge_step()?;
         let function = self
             .module
@@ -318,7 +327,11 @@ impl<'a> ExecutionEngine<'a> {
         }
         let previous_lane = self.state.current_lane.clone();
         self.call_stack.push(name.to_owned());
-        let result = self.execute_function_body(&function, &body_order);
+        let result = if self.worker_functions.contains(&function.name) {
+            self.execute_worker_graph(&function, &body_order, writes)
+        } else {
+            self.execute_function_body(&function, &body_order)
+        };
         self.call_stack.pop();
         self.state.current_lane = previous_lane;
         for node in &function.body_nodes {
@@ -337,9 +350,6 @@ impl<'a> ExecutionEngine<'a> {
         function: &YirFunction,
         body_order: &[String],
     ) -> Result<Value, String> {
-        if self.worker_functions.contains(&function.name) {
-            return self.execute_worker_graph(function, body_order);
-        }
         let parameters = function
             .parameters
             .iter()

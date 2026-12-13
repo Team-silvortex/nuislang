@@ -199,6 +199,11 @@ unsafe fn submit(
                     .take(&live.target, &args)?
                     .strict_draw_receipt(w as usize, h as usize)?;
                 let receipt = live.completion.complete(&live.target, fence)?;
+                if std::env::var_os("NUIS_TRACE_WINDOW_POOL").as_deref()
+                    == Some(std::ffi::OsStr::new("1"))
+                {
+                    eprintln!("nuis: window_pool=fence clock={}", receipt.completion_clock);
+                }
                 if let Some(route) = &live.downlink {
                     super::pipe_events::hold_frame(route.clone(), receipt.token, frame)?;
                 }

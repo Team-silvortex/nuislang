@@ -235,6 +235,7 @@ enum NativeWindow {
         case ["--interactive"]: mode = .interactive
         case ["--check-pending-close"]: mode = .pendingCloseProbe(.emptyView)
         case ["--check-second-draw-close"]: mode = .pendingCloseProbe(.visibleFirstFrame)
+        case ["--check-wrapped-slot-close"]: mode = .pendingCloseProbe(.wrappedSlot)
         case ["--check-visible-redraw"]: mode = .responderKeys([.key(" ", 49)])
         default:
             if tail.first == "--check-replacement-close" {

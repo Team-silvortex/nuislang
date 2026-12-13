@@ -33,12 +33,12 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 The repository is on `beta-0.20.*`. Git history is authoritative; Cargo and protocol versions are independent.
 See the [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
 [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md) and [versioning index](docs/versioning/README.md).
-[beta-0.20.3](site/beta-0.20.3.html) builds a [device chain](examples/device_chain.ns) or [fork and join](examples/device_fork_join.ns) into one runnable NSB.
-Run `bash scripts/check-mock-device.sh` to verify [both completion orders](docs/reference/nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join)
-with two simulated devices concurrently in flight.
+Run `bash scripts/check-mock-device.sh` for the [three-device NSB pipeline](examples/device_window_pipeline.ns),
+[ordered delivery](docs/reference/nustar-capability-split-boundary.md#continuous-frames) and [explicit Buffer return](docs/reference/nustar-capability-split-boundary.md#explicit-buffer-return).
+The [Metal window check](docs/reference/nuis-development-tensor-mainline.md#desktop-reproduction) covers double buffering on Apple Silicon.
 
-The mainline is **ns-nova application-led development**. The image application
-drives fixes, performance work and migration of individual compiler modules to Nuis.
+The mainline is **ns-nova application-led development**. The formal staged self-hosting migration line
+moves compiler modules to Nuis as they become independently testable.
 This is not yet a self-hosted compiler, stable public API or production-ready engine.
 
 Start with the [mainline map](docs/current-mainline-map.md), [development tensor](docs/reference/nuis-development-tensor.md),

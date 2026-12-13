@@ -175,11 +175,22 @@ fn execute(
     let execution = if is_rgba8_render(request) {
         let render = validated_metal_render_request(output_dir, request)?;
         if uses_process_adapter(worker_receipt) {
-            crate::provider_runner_metal::parse_metal_worker_output(
+            let draw = crate::provider_runner_metal::parse_metal_worker_output(
                 &worker_receipt.worker_output_payload,
                 crate::provider_runner_metal_render::METAL_RGBA8_RENDER_CONTRACT,
                 worker_receipt.worker_output_result.take(),
-            )?
+            )?;
+            if std::env::var_os("NUIS_TRACE_WINDOW_POOL").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+            {
+                for line in String::from_utf8_lossy(&worker_receipt.worker_output_payload)
+                    .lines()
+                    .filter(|line| line.starts_with("metal_pool="))
+                {
+                    eprintln!("nuis: {line}");
+                }
+            }
+            draw
         } else {
             if !request.runtime_uploads.is_empty() {
                 return Err(

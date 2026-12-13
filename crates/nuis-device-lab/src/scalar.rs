@@ -24,13 +24,14 @@ pub const FORMAT: &str = "lab.scalar-device.program.v1";
 pub const MAGIC: &[u8] = b"SCLR\x01";
 pub const LOAD_ARG: u8 = 0x10;
 pub const RECEIVE_MATCH_I64: u8 = 0x21;
+pub const RECEIVE_DEVICE_I64: u8 = 0x22;
 pub const MUL_CHECKED_I64: u8 = 0x30;
 pub const SEND_I64: u8 = 0x40;
 
 #[derive(Debug, PartialEq)]
 pub struct Program {
     entry: String,
-    coefficient: i64,
+    coefficient: Option<i64>,
 }
 
 impl Program {
@@ -84,10 +85,22 @@ impl Program {
         if parameter[0] != "0" {
             return Err("expected argument zero".into());
         }
-        let immediate = &args(transferred(&mul[1])?, "cpu.const_i64", 1)?[0];
+        let factor = transferred(&mul[1])?;
+        let coefficient = if graph.nodes.iter().any(|n| {
+            n.name == factor
+                && function.body_nodes.contains(&n.name)
+                && n.name != param.node
+                && !matches!(n.op.module.as_str(), "cpu" | "data" | "mock")
+        }) {
+            // The flow contract separately verifies the producer's Data commit.
+            None
+        } else {
+            let immediate = &args(factor, "cpu.const_i64", 1)?[0];
+            Some(immediate.parse().map_err(|_| "bad scalar coefficient")?)
+        };
         Ok(Self {
             entry: function.name.clone(),
-            coefficient: immediate.parse().map_err(|_| "bad scalar coefficient")?,
+            coefficient,
         })
     }
 
@@ -96,8 +109,13 @@ impl Program {
         let mut bytes = MAGIC.to_vec();
         bytes.extend(len.to_le_bytes());
         bytes.extend(self.entry.as_bytes());
-        bytes.extend([LOAD_ARG, 0, RECEIVE_MATCH_I64]);
-        bytes.extend(self.coefficient.to_le_bytes());
+        bytes.extend([LOAD_ARG, 0]);
+        if let Some(value) = self.coefficient {
+            bytes.push(RECEIVE_MATCH_I64);
+            bytes.extend(value.to_le_bytes());
+        } else {
+            bytes.push(RECEIVE_DEVICE_I64);
+        }
         bytes.extend([MUL_CHECKED_I64, SEND_I64]);
         Ok(bytes)
     }
@@ -111,32 +129,43 @@ impl Program {
             .get(..len)
             .filter(|s| !s.is_empty())
             .ok_or("invalid scalar entry")?;
-        let [LOAD_ARG, 0, RECEIVE_MATCH_I64, immediate @ .., MUL_CHECKED_I64, SEND_I64] =
-            &rest[len..]
-        else {
-            return Err("invalid scalar instruction sequence".into());
+        let coefficient = match &rest[len..] {
+            [LOAD_ARG, 0, RECEIVE_DEVICE_I64, MUL_CHECKED_I64, SEND_I64] => None,
+            [LOAD_ARG, 0, RECEIVE_MATCH_I64, immediate @ .., MUL_CHECKED_I64, SEND_I64] => Some(
+                i64::from_le_bytes(immediate.try_into().map_err(|_| "bad immediate width")?),
+            ),
+            _ => return Err("invalid scalar instruction sequence".into()),
         };
         Ok(Self {
             entry: std::str::from_utf8(entry)
                 .map_err(|_| "non-UTF8 scalar entry")?
                 .into(),
-            coefficient: i64::from_le_bytes(
-                immediate.try_into().map_err(|_| "bad immediate width")?,
-            ),
+            coefficient,
         })
     }
 
     pub fn execute(&self, sample: i64, received: i64) -> Result<i64, String> {
-        if received != self.coefficient {
+        if self
+            .coefficient
+            .is_some_and(|expected| received != expected)
+        {
             return Err("scalar upload disagrees with program".into());
         }
         sample
-            .checked_mul(self.coefficient)
+            .checked_mul(received)
             .ok_or_else(|| "scalar program overflow".into())
     }
 }
 
 impl RegisteredMod for ScalarDevice {
+    fn scalar_window_writer(&self) -> Option<yir_core::ScalarWindowWriter> {
+        Some(super::fill_window)
+    }
+
+    fn scalar_window_reader(&self) -> Option<yir_core::ScalarWindowReader> {
+        Some(super::sum_window)
+    }
+
     fn module_name(&self) -> &'static str {
         "mock"
     }

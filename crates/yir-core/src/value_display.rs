@@ -17,6 +17,9 @@ impl fmt::Display for Value {
                 None => write!(f, "null"),
             },
             Self::OwnedBytes(bytes) => write!(f, "bytes[len={}]", bytes.len()),
+            Self::SharedWord(view) => write!(f, "shared[{:?}:{}]", view.kind(), view.index()),
+            Self::SharedWindows(_) => write!(f, "shared[Buffer:windows]"),
+            Self::WriteWindowInput => write!(f, "exclusive[Buffer:windows]"),
             Self::Tuple(values) => {
                 write!(f, "(")?;
                 for (index, value) in values.iter().enumerate() {

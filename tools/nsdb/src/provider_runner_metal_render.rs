@@ -36,7 +36,7 @@ pub(crate) fn prepare_rgba8_render_worker_invocation(
     crate::provider_runner_metal::prepare_metal_worker_invocation(
         cache,
         source,
-        METAL_RGBA8_RENDER_CONTRACT,
+        "fd-session-v1:nuis-metal-rgba8-render-provider-runner-v4",
     )
 }
 

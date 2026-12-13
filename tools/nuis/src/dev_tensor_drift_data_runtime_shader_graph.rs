@@ -49,7 +49,7 @@ pub(crate) const DEV_TENSOR_RUNTIME_SHADER_GRAPH_DRIFT_CHECKS: &[DevTensorDriftC
     DevTensorDriftCheckSpec {
         id: "metal-immutable-uniform-upload",
         path: "tools/nsdb/provider-runners/metal_rgba8_render.m",
-        required_patterns: &["nuis-metal-rgba8-render-provider-runner-v4", "MTLArgumentAccessReadOnly", "MTLDataTypeFloat4", "newBufferWithBytes:uniformValues", "setFragmentBuffer:uniformBuffer"],
+        required_patterns: &["nuis-metal-rgba8-render-provider-runner-v4", "MTLArgumentAccessReadOnly", "MTLDataTypeFloat4", "memcpy(slot->uniform.contents, uniformValues", "setFragmentBuffer:slot->uniform"],
     },
     DevTensorDriftCheckSpec {
         id: "runtime-uniform-replay-identity-regression",
@@ -79,7 +79,7 @@ pub(crate) const DEV_TENSOR_RUNTIME_SHADER_GRAPH_DRIFT_CHECKS: &[DevTensorDriftC
     DevTensorDriftCheckSpec {
         id: "metal-owned-storage-carrier-upload",
         path: "tools/nsdb/provider-runners/metal_rgba8_render.m",
-        required_patterns: &["readStorage", "NUISPFD1", "MTLArgumentAccessReadOnly", "MTLDataTypeUInt", "newBufferWithBytes:storage.bytes", "setFragmentBuffer:storageBuffer"],
+        required_patterns: &["readStorage", "NUISPFD1", "MTLArgumentAccessReadOnly", "MTLDataTypeUInt", "memcpy(slot->storage.contents, storage.bytes", "setFragmentBuffer:slot->storage"],
     },
     DevTensorDriftCheckSpec {
         id: "pixelmagic-nuis-owned-image-generation",
