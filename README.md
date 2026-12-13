@@ -30,11 +30,10 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 
 ## Current Line
 
-The repository is on `beta-0.20.*`. [beta-0.20.1](docs/versioning/nuis-beta-0.20.0-snapshot.md#beta-0201)
-adds [standalone image replacement](docs/reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement)
-for the ns-nova Metal preview. Git history is authoritative.
-Cargo and protocol versions are independent. Use the [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md)
-for operating gates and the [versioning index](docs/versioning/README.md) for history.
+The repository is on `beta-0.20.*`. Git history is authoritative; Cargo and protocol versions are independent.
+See the [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
+[validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md) and [versioning index](docs/versioning/README.md).
+The ns-nova Metal preview supports [standalone image replacement](docs/reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement).
 
 The mainline is **ns-nova application-led development**: grow one Nuis-owned
 interactive image application, fix the foundation gaps it exposes, measure
@@ -42,11 +41,9 @@ performance, and progressively replace independently testable compiler modules
 with Nuis implementations. This is a formal staged self-hosting migration line,
 not a self-hosted compiler, stable public API or production-ready engine.
 
-Start with the [current mainline map](docs/current-mainline-map.md),
-[development tensor](docs/reference/nuis-development-tensor.md) and
-[documentation index](docs/README.md). Detailed source/native/source-free proofs
-live in the [native session proof index](docs/reference/nuis-native-session-proof-index.md),
-not in duplicated entrypoint changelogs.
+Start with the [mainline map](docs/current-mainline-map.md), [development tensor](docs/reference/nuis-development-tensor.md),
+[native session proof index](docs/reference/nuis-native-session-proof-index.md)
+and [documentation index](docs/README.md).
 
 ## Quick Start
 

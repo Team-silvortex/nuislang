@@ -6,7 +6,7 @@ Audit date: 2026-12-13. The filename tracks the minor entry.
 | --- | --- | --- |
 | Previous minor tip, beta-0.19.9 | `6263f57f` | 2026-12-07 |
 | Minor entry, beta-0.20.0 | `0364202d` | 2026-12-12 |
-| Latest committed patch at this audit, beta-0.20.1 | [`3008bbde`](https://github.com/Team-silvortex/nuislang/commit/3008bbde250e551f41e06499e0421dcbc8490e5a) | 2026-12-13 |
+| Latest committed patch at this audit, beta-0.20.1 | `3008bbde` | 2026-12-13 |
 
 Resolve release commits from Git, not the branch tip or Cargo package versions:
 
@@ -16,8 +16,9 @@ git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]
 
 ## beta-0.20.1
 
-The [release notes](../../site/beta-0.20.1.html) cover shared shader
-constants, [detached cache restoration](../reference/nuis-bootstrap-token-hex.md#detached-cache-restoration)
+The [release notes](../../site/beta-0.20.1.html) for
+[`3008bbde`](https://github.com/Team-silvortex/nuislang/commit/3008bbde250e551f41e06499e0421dcbc8490e5a)
+cover shared shader constants, [detached cache restoration](../reference/nuis-bootstrap-token-hex.md#detached-cache-restoration)
 and [standalone image replacement](../reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement).
 The strict launcher rejects changed project Metal or a changed render table
 before contacting the provider. Restoring from the original artifact repairs
