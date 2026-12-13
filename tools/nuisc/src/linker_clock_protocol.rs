@@ -11,11 +11,27 @@ pub(crate) fn derive_clock_protocol(
     domain_units: &[LinkPlanDomainUnit],
     hetero_calculate: &LinkPlanHeteroCalculate,
 ) -> LinkPlanClockProtocol {
-    let mut domains = domain_units
+    let domains = domain_units
         .iter()
         .enumerate()
-        .map(|(index, unit)| clock_domain_for_unit(index, unit))
+        .map(|(index, unit)| {
+            let manifest = crate::registry::load_manifest_for_domain(
+                Path::new("nustar-packages"),
+                &unit.domain_family,
+            )
+            .ok();
+            clock_domain_for_unit(index, unit, manifest.as_ref())
+        })
         .collect::<Vec<_>>();
+    clock_for_domains(lifecycle, default_time_mode, domains, hetero_calculate)
+}
+
+pub(super) fn clock_for_domains(
+    lifecycle: &LinkPlanLifecycle,
+    default_time_mode: &str,
+    mut domains: Vec<LinkPlanClockDomain>,
+    hetero_calculate: &LinkPlanHeteroCalculate,
+) -> LinkPlanClockProtocol {
     domains.sort_by(|left, right| {
         (
             left.domain_family.as_str(),
@@ -46,13 +62,15 @@ pub(crate) fn derive_clock_protocol(
         });
     }
     for node in &hetero_calculate.nodes {
-        edges.push(LinkPlanClockEdge {
-            index: edges.len(),
-            from: node.wait_on.join("|"),
-            to: node.timestamp.clone(),
-            relation: "happens-before".to_owned(),
-            source: format!("hetero.node.{}", node.index),
-        });
+        for wait in &node.wait_on {
+            edges.push(LinkPlanClockEdge {
+                index: edges.len(),
+                from: wait.clone(),
+                to: node.timestamp.clone(),
+                relation: "happens-before".to_owned(),
+                source: format!("hetero.node.{}", node.index),
+            });
+        }
     }
     for segment in &hetero_calculate.data_segments {
         edges.push(LinkPlanClockEdge {
@@ -175,13 +193,12 @@ pub(crate) fn validate_clock_protocol(
     }
 }
 
-fn clock_domain_for_unit(index: usize, unit: &LinkPlanDomainUnit) -> LinkPlanClockDomain {
-    let manifest = crate::registry::load_manifest_for_domain(
-        Path::new("nustar-packages"),
-        &unit.domain_family,
-    )
-    .ok();
-    let capability = manifest.as_ref().map(crate::registry::capability_summary);
+pub(super) fn clock_domain_for_unit(
+    index: usize,
+    unit: &LinkPlanDomainUnit,
+    manifest: Option<&crate::registry::NustarPackageManifest>,
+) -> LinkPlanClockDomain {
+    let capability = manifest.map(crate::registry::capability_summary);
     LinkPlanClockDomain {
         index,
         domain_family: unit.domain_family.clone(),

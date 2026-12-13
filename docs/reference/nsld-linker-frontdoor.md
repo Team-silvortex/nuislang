@@ -319,7 +319,30 @@ The compatibility route remains useful while CPU lowering and C-world wrapping
 are maturing, but the self-contained route is the protocol-first Nsld-owned
 binary path.
 
-The initial `nuis-host-runner` implementation deliberately remains thin: it
+For the [multi-domain example](../../examples/device_chain.ns), use
+`nuisc build-device <source.ns> <output.nsb>`. The compiler prepares a private
+staging directory and calls the sibling `nsld link-device` on that directory.
+The [device planner](../../tools/nuisc/src/linker_device.rs) checks each
+registered manifest, ABI and program against the compiled lowering index and
+host YIR. The normal Nsld layout, GLM checks and image writer apply. The
+compiler validates the sealed image before publishing it. Neither the staging
+directory nor the compiler's source registry is a runtime dependency.
+For [fork/join images](nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join),
+device slot numbers determine layout, not execution precedence. Each root
+waits on bootstrap; the CPU join has one incoming `yir.cpu-join` edge per
+terminal device's `data_commit`. The loader checks these waits against host
+YIR before dispatch.
+
+The explicit `nuis-host-runner --invoke-yir --nsb <image> --input <i64>`
+entry runs a [sealed synchronous device image](nustar-capability-split-boundary.md#two-independent-instruction-sets-in-one-nsb).
+No external launcher manifest is read on this path. The runner checks the
+container handoff and passes the same bytes to the runtime. The runtime
+checks the embedded clock, host YIR and device images against a static
+catalog. An image is not a source of new execution authority. Repeated
+`--input` arguments use one session; `--json` returns per-call values, clock
+events and effects. Failure terminates the batch without a successful report.
+
+The separate `nuis-host-runner --manifest` entry deliberately remains thin: it
 consumes the manifest and `.nsb`, verifies the header/hash/scheduler/lifecycle
 handoff, parses the `.nsb` payload offset/span and layout/byte-map hashes, maps
 the payload region enough to report its byte count/hash, performs a bounded
@@ -603,7 +626,8 @@ nuis.nsld.container
 nuis.nsld.container.payload
 ```
 
-The emitted container currently uses TOML-compatible metadata:
+The emitted container currently uses TOML-compatible metadata. This excerpt
+shows one heterogeneous binding and omits several table rows:
 
 ```toml
 schema = "nuis-nsld-container-v1"
@@ -615,7 +639,7 @@ ready = true
 container_magic = "NUISNSLD"
 container_version = 1
 metadata_table_hash = "0x..."
-section_count = 6
+section_count = 7
 container_section_table_hash = "0x..."
 container_layout_hash = "0x..."
 container_hash = "0x..."
@@ -623,7 +647,7 @@ loader_readiness = "host-assisted"
 loader_blockers = ["external-import:final-stage-driver:cc", "external-import:clang-target:arm64-apple-darwin", "external-import:c-world-policy:wrapped"]
 loader_entry_kind = "lifecycle-bootstrap"
 loader_entry_symbol = "nustar.bootstrap.v1"
-loader_entry_section_id = "sec0000.compiled-artifact"
+loader_entry_section_id = "sec0005.nuis-native-entry-code"
 loader_symbol_count = 2
 loader_symbol_table_hash = "0x..."
 relocation_count = 2
@@ -632,7 +656,7 @@ compatibility_domain_count = 1
 compatibility_domain_table_hash = "0x..."
 external_import_count = 3
 external_import_table_hash = "0x..."
-payload_size_bytes = 1234
+payload_size_bytes = 2100
 payload_hash = "0x..."
 payload_path = "ARTIFACT_ROOT/nuis.nsld.container.payload"
 blockers = []
@@ -642,24 +666,24 @@ symbol_id = "sym0000.loader-entry"
 symbol_kind = "lifecycle-bootstrap"
 symbol_name = "nustar.bootstrap.v1"
 lifecycle_hook = "on_lifecycle_bootstrap"
-section_id = "sec0000.compiled-artifact"
-offset = 0
-size_bytes = 1234
+section_id = "sec0005.nuis-native-entry-code"
+offset = 2056
+size_bytes = 36
 payload_hash = "0x..."
 
 [[relocation]]
 relocation_id = "rel0000.lifecycle-entry"
 relocation_kind = "lifecycle-entry-binding"
-source_section_id = "sec0000.compiled-artifact"
-source_offset = 0
+source_section_id = "sec0005.nuis-native-entry-code"
+source_offset = 2048
 target_symbol_id = "sym0000.loader-entry"
 addend = 0
 
 [[relocation]]
 relocation_id = "rel0001.hetero-node"
 relocation_kind = "hetero-node-binding"
-source_section_id = "sec0004.lowering-sidecar-input"
-source_offset = 1234
+source_section_id = "sec0006.nsld-binding-slots"
+source_offset = 2092
 target_symbol_id = "sym0001.hetero-node.shader.official.shader"
 addend = 0
 
@@ -750,8 +774,8 @@ execution paradigm admitted into the Nuis container and schedule.
 
 The loader entry fields and `[[loader_symbol]]` table are the first
 loader-facing bootstrap records in the Nsld container. They currently bind the
-lifecycle bootstrap symbol from the link plan to the compiled artifact section
-and its payload range with `on_lifecycle_bootstrap`; heterogeneous nodes use
+lifecycle bootstrap symbol from the link plan to the code range in
+`nuis-native-entry-code` with `on_lifecycle_bootstrap`; heterogeneous nodes use
 their declared lifecycle hook; native-object compatibility payloads use
 `on_cffi_native_object`. The thin host runner currently verifies the first
 loader-symbol row against the summary entry kind, symbol, and section before it
@@ -761,10 +785,15 @@ entry contract.
 
 `relocation_count` and `relocation_table_hash` describe the loader-facing
 relocation table. The current metadata container emits a deterministic
-`lifecycle-entry-binding` record that binds the compiled artifact bootstrap
-section to the loader entry symbol. When heterogeneous link-plan nodes are
-present, it also emits `hetero-node-binding` records that bind each node's
-`link_input` section to a loader-visible dispatch symbol. These are not final
+`lifecycle-entry-binding` record whose source is the 8-byte slot immediately
+before the entry code. Heterogeneous and native-object bindings use separate
+8-byte slots in a trailing `nsld-binding-slots` section, initialized to zero in
+`nuis.nsld.binding-slots.bin`. The final image writer stores the resolved
+little-endian image offsets in these slots, never in the target sidecar,
+backend blob or native object. Two dispatches can point at the same immutable
+payload without sharing a writable slot. Section hashes describe the original
+unpatched input; verify the pointers before normalizing just the slots for a
+whole-container comparison. These are not final
 native object relocations yet; they are Nsld-owned loader relocation seeds that
 future Mach-O, ELF, PE, shader, and kernel relocation phases can extend without
 inventing a new top-level container concept.
@@ -1339,8 +1368,34 @@ the current Nsld-owned internal image bytes without pretending to be a platform
 executable. Required payloads must be present; optional payloads may stay absent.
 The emitted `.bin` starts with a fixed 64-byte `NUIFIMG` dry-run header carrying
 version, header size, payload count, byte alignment, payload span, payload
-offset, `layout_hash`, and `byte_map_hash`. Payload bytes then begin at
+offset, `layout_hash`, `byte_map_hash` and an image checksum. Payload bytes then begin at
 `payload_byte_offset` and keep the offsets described by the layout byte map.
+
+After relocation, Nsld writes the first eight bytes of SHA-256 over
+`image[0..56] || image[64..]` into the previously reserved header bytes
+`56..64`. This detects accidental corruption; it is not a signature or a
+provider admission policy. Zero denotes a legacy image without a checksum.
+The strict [byte-only reader](../../crates/nuis-artifact/src/nsb.rs) rejects
+unsealed images. Existing manifest-based consumers retain their own checks.
+
+`nuis_artifact::nsb::decode_image` reads the embedded capsule through its end
+marker, applies the header alignment and validates the contiguous section
+directory and patched symbol addresses. It borrows the compiled artifact and
+ready backend bytes directly from that payload. Each backend row carries its
+`data_section_id` when the linker resolved a heterogeneous segment. The reader
+requires an unambiguous backend identity and a bound segment; it never follows
+`payload_path` or `source_path`. This API returns data, not execution authority.
+New capsules include `clock_protocol_inline`. The reader checks its canonical
+hash and count against the verified `runtime.clock-root` metadata binding.
+Older capsules may decode without a clock; clocked execution must require one.
+The registered-device plan takes explicit device manifests and verified host
+YIR, assigns one timestamp per device and adds `yir.data-pipe` happens-before
+edges from producer data commit to consumer submission. Cyclic domain graphs
+require finer-grained scheduling and are rejected rather than linearized.
+Run `bash scripts/check-mock-device.sh` for the scalar controls and
+[single-image two-device replay](nustar-capability-split-boundary.md#two-independent-instruction-sets-in-one-nsb)
+without build inputs, and `cargo test -p nuis-artifact --lib nsb::` for malformed inputs.
+
 The report records `image_format`, `image_magic`, `image_header_size`,
 `payload_byte_offset`, `payload_byte_span`, `layout_hash`, `byte_map_hash`,
 `payload_count`, `byte_span`, `relocation_application_strategy`,

@@ -33,15 +33,13 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 The repository is on `beta-0.20.*`. Git history is authoritative; Cargo and protocol versions are independent.
 See the [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
 [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md) and [versioning index](docs/versioning/README.md).
-[beta-0.20.2](site/beta-0.20.2.html) covers [image upgrade rollback](docs/reference/nuis-artifact-file-publication-v1.md#rollback-after-shader-retirement),
-[frame publication recovery](docs/reference/nuis-artifact-file-publication-v1.md#provider-stream-install-rollback)
-and a [test-only scalar device](docs/reference/nustar-capability-split-boundary.md#test-only-scalar-device).
+Beta-0.20.3 builds a [device chain](examples/device_chain.ns) or [fork and join](examples/device_fork_join.ns) into one runnable NSB.
+Run `bash scripts/check-mock-device.sh` to verify [both completion orders](docs/reference/nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join)
+with two simulated devices concurrently in flight.
 
-The mainline is **ns-nova application-led development**: grow one Nuis-owned
-interactive image application, fix the foundation gaps it exposes, measure
-performance, and progressively replace independently testable compiler modules
-with Nuis implementations. This is a formal staged self-hosting migration line,
-not a self-hosted compiler, stable public API or production-ready engine.
+The mainline is **ns-nova application-led development**. The image application
+drives fixes, performance work and migration of individual compiler modules to Nuis.
+This is not yet a self-hosted compiler, stable public API or production-ready engine.
 
 Start with the [mainline map](docs/current-mainline-map.md), [development tensor](docs/reference/nuis-development-tensor.md),
 [native session proof index](docs/reference/nuis-native-session-proof-index.md)

@@ -9,4 +9,5 @@ readme.workspace = true
 description = "Host runner front-door for Nsld self-contained Nuis executable handoff."
 
 [dependencies]
+nuis-device-profile = { package = "nuis-device-lab", path = "../../crates/nuis-device-lab" }
 nuis-runtime = { path = "../../crates/nuis-runtime" }

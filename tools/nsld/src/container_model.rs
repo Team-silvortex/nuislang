@@ -37,6 +37,7 @@ pub(crate) struct NsldContainerPlanVerifyReport {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NsldContainerReport {
+    pub(crate) clock_protocol_inline: String,
     pub(crate) manifest: String,
     pub(crate) ready: bool,
     pub(crate) container_magic: String,
@@ -106,6 +107,7 @@ pub(crate) struct NsldContainerBackendArtifactPayload {
     pub(crate) target_device: String,
     pub(crate) payload_format: String,
     pub(crate) payload_path: String,
+    pub(crate) data_section_id: Option<String>,
     pub(crate) role_status: String,
 }
 

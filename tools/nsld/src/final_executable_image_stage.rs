@@ -15,7 +15,7 @@ use super::{
     fnv1a64_hex,
     reports::{
         NsldFinalExecutableImageDryRunEmitReport, NsldFinalExecutableImageDryRunReport,
-        NsldFinalExecutablePayloadDiagnostic,
+        NsldFinalExecutablePayloadDiagnostic, NsldFinalExecutableRelocationPatchPreviewRecord,
     },
 };
 use std::{fs, path::Path};
@@ -71,6 +71,20 @@ fn backend_artifact_payload_role_evidence(
     }
 }
 
+fn patch_and_seal(
+    image: &mut [u8],
+    records: &[NsldFinalExecutableRelocationPatchPreviewRecord],
+) -> RelocationPatchApplication {
+    let mut applied = apply_relocation_patches(image, records);
+    if applied.blockers.is_empty() {
+        if let Err(error) = nuis_artifact::nsb::seal_image(image) {
+            applied.status = "blocked".into();
+            applied.blockers.push(error.to_string());
+        }
+    }
+    applied
+}
+
 pub(crate) fn nsld_final_executable_image_dry_run_report(
     manifest: &Path,
     plan: &nuisc::linker::LinkPlan,
@@ -113,7 +127,7 @@ pub(crate) fn nsld_final_executable_image_dry_run_report(
     );
     let patch_application = image
         .as_mut()
-        .map(|bytes| apply_relocation_patches(bytes, &patch_preview.records))
+        .map(|bytes| patch_and_seal(bytes, &patch_preview.records))
         .unwrap_or_else(|| RelocationPatchApplication {
             status: "blocked".to_owned(),
             count: 0,
@@ -254,6 +268,6 @@ pub(crate) fn patched_final_executable_image_bytes(
         &layout.byte_map_entries,
     );
     let mut image = encode_final_executable_image(&layout)?;
-    let patch_application = apply_relocation_patches(&mut image, &patch_preview.records);
+    let patch_application = patch_and_seal(&mut image, &patch_preview.records);
     patch_application.blockers.is_empty().then_some(image)
 }

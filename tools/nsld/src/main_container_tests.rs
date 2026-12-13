@@ -102,7 +102,7 @@ validation_contracts = ["glm.resource-lifetime"]
 
     assert!(report.valid);
     assert!(report.issues.is_empty());
-    assert_eq!(report.actual_section_count, Some(7));
+    assert_eq!(report.actual_section_count, Some(8));
     assert_eq!(
         report.actual_container_layout_hash,
         Some(prepare.container_layout_hash)
@@ -213,6 +213,86 @@ validation_contracts = ["glm.resource-lifetime"]
         "\"container_kernel_loader_symbol_id\":\"sym0001.hetero-node.kernel.official.kernel\""
     ));
     assert!(check_json.contains("\"container_kernel_relocation_id\":\"rel0001.hetero-node\""));
+}
+
+#[test]
+fn non_entry_relocations_have_disjoint_slots_even_for_shared_short_payloads() {
+    use super::container::{self, BINDING_SLOTS, BINDING_WIDTH};
+    let dir = env::temp_dir().join(format!("nsld-container-slots-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let blob = dir.join("one-byte.bin");
+    fs::write(&blob, [0x7e]).unwrap();
+    let mut plan = empty_link_plan();
+    plan.output_dir = dir.display().to_string();
+    plan.compiled_artifact.path = dir.join("nuis.compiled.artifact").display().to_string();
+    fs::write(&plan.compiled_artifact.path, b"compiled-artifact").unwrap();
+    for index in 0..2 {
+        plan.hetero_calculate.nodes.push(LinkPlanHeteroNode {
+            index,
+            timestamp: format!("t{index}.device"),
+            domain_family: "device".into(),
+            package_id: format!("device.{index}"),
+            lifecycle_hook: "on_scheduler_tick".into(),
+            wait_on: vec![],
+            emits: vec![],
+            link_input: blob.display().to_string(),
+            c_world_wrapper: false,
+        });
+    }
+    plan.hetero_calculate
+        .data_segments
+        .push(nuisc::linker::LinkPlanDataSegment {
+            index: 0,
+            segment_id: "shared".into(),
+            domain_family: "device".into(),
+            owner_package: "device.0".into(),
+            order_key: "data:0001".into(),
+            access_phase: "bind-submit-wait-finalize".into(),
+            wait_event: "t0.device.complete".into(),
+            commit_event: "t0.device.data_commit".into(),
+            source_path: Some(blob.display().to_string()),
+        });
+    let manifest = Path::new("manifest.toml");
+    nsld_prepare_report(manifest, &plan).unwrap();
+    let report = nsld_container_report(manifest, &plan);
+    let table = report
+        .sections
+        .iter()
+        .find(|s| s.section_kind == BINDING_SLOTS)
+        .unwrap();
+    let bindings = &report.relocations[1..];
+    assert_eq!(
+        bindings
+            .iter()
+            .filter(|r| r.relocation_kind == "hetero-node-binding")
+            .count(),
+        2
+    );
+    assert!(bindings
+        .iter()
+        .any(|r| r.relocation_kind == "native-object-binding"));
+    assert_eq!(table.size_bytes, bindings.len() * BINDING_WIDTH);
+    for (index, binding) in bindings.iter().enumerate() {
+        assert_eq!(binding.source_section_id, table.section_id);
+        assert_eq!(binding.source_offset, table.offset + index * BINDING_WIDTH);
+        let target = &report.loader_symbols[index + 1];
+        assert_eq!(binding.target_symbol_id, target.symbol_id);
+        assert!(target.offset + target.size_bytes <= table.offset);
+    }
+    let mut shortened = report.sections.clone();
+    shortened[table.order_index].size_bytes -= 1;
+    assert_eq!(
+        container::relocations(&report.loader_symbols, &shortened).unwrap_err(),
+        "relocation:insufficient-binding-slots"
+    );
+    fs::write(&table.source_path, vec![1; table.size_bytes]).unwrap();
+    let dirty = nsld_container_report(manifest, &plan);
+    assert!(!dirty.ready);
+    assert!(dirty
+        .blockers
+        .iter()
+        .any(|b| b == "relocation:missing-or-invalid-binding-slots"));
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

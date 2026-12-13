@@ -10,55 +10,16 @@ use super::{
     LinkPlanDomainUnit, LinkPlanEnvelope, LinkPlanHostObject, LinkPlanLifecycle, LINK_PLAN_SCHEMA,
 };
 
-pub fn build_link_plan(
-    report: &aot::BuildManifestVerifyReport,
+pub(super) fn describe_artifact(
+    path: &str,
+    binary_path: &str,
     artifact: &aot::NuisCompiledArtifact,
-) -> LinkPlan {
-    let binary_path = final_output_path(report, artifact);
-    let domain_units = report
-        .domain_build_units
-        .iter()
-        .map(|unit| LinkPlanDomainUnit {
-            kind: if unit.is_heterogeneous() {
-                "heterogeneous".to_owned()
-            } else {
-                "host".to_owned()
-            },
-            package_id: unit.package_id.clone(),
-            domain_family: unit.domain_family.clone(),
-            abi: unit.abi.clone(),
-            machine_arch: unit.machine_arch.clone(),
-            machine_os: unit.machine_os.clone(),
-            backend_family: unit.backend_family.clone(),
-            vendor: unit.vendor.clone(),
-            device_class: unit.device_class.clone(),
-            target_device: unit.target_device.clone(),
-            ir_format: unit.ir_format.clone(),
-            dispatch_abi: unit.dispatch_abi.clone(),
-            backend_priority: unit.backend_priority,
-            verification: unit.verification.clone(),
-            selected_lowering_target: unit.selected_lowering_target.clone(),
-            contract_family: unit.contract_family.clone(),
-            packaging_role: unit.packaging_role.clone(),
-            artifact_stub_path: unit.artifact_stub_path.clone(),
-            artifact_stub_inline: unit.artifact_stub_inline.clone(),
-            artifact_payload_path: unit.artifact_payload_path.clone(),
-            artifact_bridge_stub_path: unit.artifact_bridge_stub_path.clone(),
-            artifact_ir_sidecar_path: unit.artifact_ir_sidecar_path.clone(),
-            artifact_bridge_stub_inline: unit.artifact_bridge_stub_inline.clone(),
-            artifact_payload_blob_path: unit.artifact_payload_blob_path.clone(),
-            artifact_payload_blob_bytes: unit.artifact_payload_blob_bytes,
-            artifact_payload_format: unit.artifact_payload_format.clone(),
-            artifact_payload_blob_inline: unit.artifact_payload_blob_inline.clone(),
-        })
-        .collect::<Vec<_>>();
-
-    let artifact_container =
-        aot::inspect_nuis_compiled_artifact_container(Path::new(&report.artifact_path)).ok();
-    let compiled_artifact = LinkPlanArtifact {
-        path: report.artifact_path.clone(),
+) -> LinkPlanArtifact {
+    let artifact_container = aot::inspect_nuis_compiled_artifact_container(Path::new(path)).ok();
+    LinkPlanArtifact {
+        path: path.to_owned(),
         binary_name: artifact.binary_name.clone(),
-        binary_path: binary_path.clone(),
+        binary_path: binary_path.to_owned(),
         binary_bytes: artifact.binary_bytes,
         build_manifest_bytes: artifact.build_manifest_bytes,
         container_kind: artifact_container
@@ -103,7 +64,57 @@ pub fn build_link_plan(
                 content_hash: fnv1a64_hex(&object.bytes),
             })
             .collect(),
-    };
+    }
+}
+
+pub(super) fn link_unit(unit: &nuis_artifact::BuildManifestDomainBuildUnit) -> LinkPlanDomainUnit {
+    LinkPlanDomainUnit {
+        kind: if unit.is_heterogeneous() {
+            "heterogeneous".to_owned()
+        } else {
+            "host".to_owned()
+        },
+        package_id: unit.package_id.clone(),
+        domain_family: unit.domain_family.clone(),
+        abi: unit.abi.clone(),
+        machine_arch: unit.machine_arch.clone(),
+        machine_os: unit.machine_os.clone(),
+        backend_family: unit.backend_family.clone(),
+        vendor: unit.vendor.clone(),
+        device_class: unit.device_class.clone(),
+        target_device: unit.target_device.clone(),
+        ir_format: unit.ir_format.clone(),
+        dispatch_abi: unit.dispatch_abi.clone(),
+        backend_priority: unit.backend_priority,
+        verification: unit.verification.clone(),
+        selected_lowering_target: unit.selected_lowering_target.clone(),
+        contract_family: unit.contract_family.clone(),
+        packaging_role: unit.packaging_role.clone(),
+        artifact_stub_path: unit.artifact_stub_path.clone(),
+        artifact_stub_inline: unit.artifact_stub_inline.clone(),
+        artifact_payload_path: unit.artifact_payload_path.clone(),
+        artifact_bridge_stub_path: unit.artifact_bridge_stub_path.clone(),
+        artifact_ir_sidecar_path: unit.artifact_ir_sidecar_path.clone(),
+        artifact_bridge_stub_inline: unit.artifact_bridge_stub_inline.clone(),
+        artifact_payload_blob_path: unit.artifact_payload_blob_path.clone(),
+        artifact_payload_blob_bytes: unit.artifact_payload_blob_bytes,
+        artifact_payload_format: unit.artifact_payload_format.clone(),
+        artifact_payload_blob_inline: unit.artifact_payload_blob_inline.clone(),
+    }
+}
+
+pub fn build_link_plan(
+    report: &aot::BuildManifestVerifyReport,
+    artifact: &aot::NuisCompiledArtifact,
+) -> LinkPlan {
+    let binary_path = final_output_path(report, artifact);
+    let domain_units = report
+        .domain_build_units
+        .iter()
+        .map(link_unit)
+        .collect::<Vec<_>>();
+
+    let compiled_artifact = describe_artifact(&report.artifact_path, &binary_path, artifact);
     let artifact_lowering_alignment =
         build_artifact_lowering_alignment_summary(&compiled_artifact, &domain_units);
     let lowering_plan_index_source = lowering_plan_index_source(

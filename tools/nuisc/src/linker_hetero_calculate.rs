@@ -25,6 +25,13 @@ pub(crate) fn derive_hetero_calculate_plan(
             ))
     });
 
+    plan_ordered_units(lifecycle, &hetero_units)
+}
+
+pub(super) fn plan_ordered_units(
+    lifecycle: &LinkPlanLifecycle,
+    hetero_units: &[&LinkPlanDomainUnit],
+) -> LinkPlanHeteroCalculate {
     let nodes = hetero_units
         .iter()
         .enumerate()
@@ -174,27 +181,25 @@ pub(crate) fn validate_hetero_calculate_plan(
                 expected_timestamp, node.timestamp
             ));
         }
-        let expected_wait = if expected_index == 0 {
-            "t0000.".to_owned()
-        } else {
-            plan.nodes[expected_index - 1].timestamp.clone()
-        };
         checked += 1;
-        if expected_index == 0 {
-            if !node
-                .wait_on
-                .iter()
-                .any(|wait| wait.starts_with(expected_wait.as_str()))
-            {
-                issues.push(format!(
-                    "first node `{}` must wait on lifecycle bootstrap",
-                    node.timestamp
-                ));
-            }
-        } else if node.wait_on != vec![expected_wait.clone()] {
+        // Layout slots are topologically numbered. Independent roots can all
+        // wait on bootstrap, and a consumer can wait on multiple earlier slots.
+        let bootstrap = plan.nodes[0].wait_on.first();
+        let root = matches!(node.wait_on.as_slice(), [wait] if
+            wait.starts_with("t0000.") && !wait.ends_with('.') && Some(wait) == bootstrap);
+        let mut unique = std::collections::BTreeSet::new();
+        if !root
+            && (node.wait_on.is_empty()
+                || node.wait_on.iter().any(|wait| {
+                    !unique.insert(wait)
+                        || !plan.nodes[..expected_index]
+                            .iter()
+                            .any(|n| &n.timestamp == wait)
+                }))
+        {
             issues.push(format!(
-                "node `{}` wait_on mismatch: expected `{}`",
-                node.timestamp, expected_wait
+                "node `{}` has invalid wait_on dependencies",
+                node.timestamp
             ));
         }
         checked += 1;

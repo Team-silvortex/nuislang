@@ -1,0 +1,18 @@
+mod mock ScalarDevice {
+    pub fn scale(value: i64, factor: i64) -> i64 {
+        return value * factor;
+    }
+}
+
+use mock ScalarDevice;
+mod cpu Pipeline {
+    fn apply(sample: i64) -> i64 {
+        let coefficient = 7;
+        let uplink = data_output_pipe(coefficient);
+        let received = data_input_pipe(uplink);
+        let product = scale(sample, received);
+        let downlink = data_output_pipe(product);
+        let returned = data_input_pipe(downlink);
+        return returned + 3;
+    }
+}

@@ -6,6 +6,7 @@
 
 pub mod bridge;
 mod c_shim_owned_blob_runtime;
+pub mod device_image;
 pub mod error;
 pub mod executable_memory;
 pub mod executor;

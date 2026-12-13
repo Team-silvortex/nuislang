@@ -33,8 +33,15 @@ pub(super) fn apply_scheduler_contracts_from(module: &mut YirModule, root: &Path
                 .map(|manifest| (family, manifest))
         })
         .collect::<BTreeMap<_, _>>();
-    materialize_registered_scheduler_contract_nodes(module, &manifests);
-    let lane_policy = declared_lane_policy(&manifests);
+    apply_manifest_contracts(module, &manifests);
+}
+
+pub(crate) fn apply_manifest_contracts(
+    module: &mut YirModule,
+    manifests: &BTreeMap<String, NustarPackageManifest>,
+) {
+    materialize_registered_scheduler_contract_nodes(module, manifests);
+    let lane_policy = declared_lane_policy(manifests);
     let resource_families = module
         .resources
         .iter()

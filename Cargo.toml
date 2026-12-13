@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/nuis-artifact",
+    "crates/nuis-device-lab",
     "crates/nuis-runtime",
     "crates/nuis-semantics",
     "crates/yir-core",

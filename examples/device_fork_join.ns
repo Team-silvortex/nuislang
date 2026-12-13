@@ -1,0 +1,33 @@
+// Both branches read the same immutable value. Neither consumes the other.
+mod delta DeltaDevice {
+    pub fn reflect(value: i64) -> i64 {
+        return 11 - value;
+    }
+}
+
+mod mock ScalarDevice {
+    pub fn scale(value: i64, factor: i64) -> i64 {
+        return value * factor;
+    }
+}
+
+use mock ScalarDevice;
+use delta DeltaDevice;
+mod cpu Pipeline {
+    fn apply(sample: i64) -> i64 {
+        let coefficient = 7;
+        let factor_pipe = data_output_pipe(coefficient);
+        let factor = data_input_pipe(factor_pipe);
+        let sample_pipe = data_output_pipe(sample);
+        let shared = data_input_pipe(sample_pipe);
+
+        let product = scale(shared, factor);
+        let reflected = reflect(shared);
+
+        let product_out = data_output_pipe(product);
+        let reflected_out = data_output_pipe(reflected);
+        let left = data_input_pipe(product_out);
+        let right = data_input_pipe(reflected_out);
+        return left + right;
+    }
+}

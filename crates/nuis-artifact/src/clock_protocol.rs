@@ -44,6 +44,38 @@ pub struct ClockEdge {
 }
 
 impl ClockProtocol {
+    /// Canonical Nsld runtime.clock-root binding, independent of TOML formatting.
+    pub fn binding_hash(&self) -> String {
+        let mut material = format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\n",
+            self.schema,
+            self.mode,
+            self.source,
+            self.default_time_mode,
+            self.lifecycle_tick_policy,
+            self.validation_checked
+        );
+        for domain in &self.domains {
+            material.push_str(&format!(
+                "domain\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                domain.domain_family,
+                domain.package_id,
+                domain.clock_domain_id,
+                domain.clock_kind,
+                domain.clock_epoch_kind,
+                domain.clock_resolution,
+                domain.clock_bridge_default,
+                domain.lifecycle_hook
+            ));
+        }
+        for edge in &self.edges {
+            material.push_str(&format!(
+                "edge\t{}\t{}\t{}\t{}\n",
+                edge.from, edge.to, edge.relation, edge.source
+            ));
+        }
+        crate::nsb::fnv1a64_hex(material.as_bytes())
+    }
     pub fn find_domain(&self, domain_family: &str) -> Option<&ClockDomain> {
         self.domains
             .iter()

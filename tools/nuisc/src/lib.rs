@@ -212,6 +212,9 @@ use crate::domain_build_report::{
 pub fn run(command: CommandKind) -> Result<(), String> {
     match command {
         CommandKind::Status => command_registry::run_status()?,
+        CommandKind::BuildDevice { input, output } => {
+            pipeline::device::build_device(&input, &output)?
+        }
         CommandKind::Registry { json } => command_registry::run_registry(json)?,
         CommandKind::Fmt { input } => {
             let report = fmt::format_input(&input)?;

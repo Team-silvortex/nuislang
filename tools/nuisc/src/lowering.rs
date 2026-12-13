@@ -84,7 +84,7 @@ mod result_nodes;
 #[path = "lowering/scalar_record_shape.rs"]
 mod scalar_record_shape;
 #[path = "lowering/scheduler_contracts.rs"]
-mod scheduler_contracts;
+pub(crate) mod scheduler_contracts;
 #[path = "lowering/scoped_loop_lowering.rs"]
 mod scoped_loop_lowering;
 #[path = "lowering/shader_exprs.rs"]

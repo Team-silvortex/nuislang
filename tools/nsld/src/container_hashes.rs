@@ -64,6 +64,10 @@ pub(crate) fn backend_artifact_payload_table_hash(
         material.push('\t');
         material.push_str(&payload.payload_path);
         material.push('\t');
+        if let Some(id) = &payload.data_section_id {
+            material.push_str(id);
+            material.push('\t');
+        }
         material.push_str(&payload.role_status);
         material.push('\n');
     }

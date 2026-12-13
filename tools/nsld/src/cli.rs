@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
     Status,
+    LinkDevice {
+        input: PathBuf,
+    },
     CandidateInput {
         input: PathBuf,
         json: bool,
@@ -354,6 +357,12 @@ where
     };
     match command.as_str() {
         "status" => Ok(Command::Status),
+        "link-device" => match (args.next(), args.next()) {
+            (Some(input), None) => Ok(Command::LinkDevice {
+                input: input.into(),
+            }),
+            _ => Err("usage: nsld link-device <device-build-dir>".into()),
+        },
         "--help" | "-h" | "help" => Err(usage().to_owned()),
         other => parse_named_input_command(other, args)
             .unwrap_or_else(|| Err(format!("unknown nsld command `{other}`\n{}", usage()))),

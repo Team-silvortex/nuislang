@@ -219,26 +219,22 @@ pub struct LinkPlanClockProtocol {
     pub validation: LinkPlanClockValidationSummary,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkPlanClockDomain {
-    pub index: usize,
-    pub domain_family: String,
-    pub package_id: String,
-    pub clock_domain_id: String,
-    pub clock_kind: String,
-    pub clock_epoch_kind: String,
-    pub clock_resolution: String,
-    pub clock_bridge_default: String,
-    pub lifecycle_hook: String,
-}
+pub use nuis_artifact::{ClockDomain as LinkPlanClockDomain, ClockEdge as LinkPlanClockEdge};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkPlanClockEdge {
-    pub index: usize,
-    pub from: String,
-    pub to: String,
-    pub relation: String,
-    pub source: String,
+impl From<&LinkPlanClockProtocol> for nuis_artifact::ClockProtocol {
+    fn from(plan: &LinkPlanClockProtocol) -> Self {
+        Self {
+            schema: plan.schema.clone(),
+            mode: plan.mode.clone(),
+            source: plan.source.clone(),
+            default_time_mode: plan.default_time_mode.clone(),
+            lifecycle_tick_policy: plan.lifecycle_tick_policy.clone(),
+            validation_checked: plan.validation.checked,
+            validation_valid: plan.validation.valid,
+            domains: plan.domains.clone(),
+            edges: plan.edges.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

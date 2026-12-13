@@ -42,6 +42,8 @@ mod envelope;
 mod error;
 mod file_publication;
 mod host_bridge_plan;
+pub mod nsb;
+pub mod nustar;
 mod payload_blob;
 pub mod protocol;
 mod toml;

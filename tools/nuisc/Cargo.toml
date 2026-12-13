@@ -19,6 +19,8 @@ yir-lower-llvm = { path = "../../crates/yir-lower-llvm" }
 yir-syntax = { path = "../../crates/yir-syntax" }
 yir-verify = { path = "../../crates/yir-verify" }
 
+nuis-device-lab = { path = "../../crates/nuis-device-lab", features = ["source"] }
+
 [dev-dependencies]
 yir-exec = { path = "../../crates/yir-exec" }
 yir-runtime-host = { path = "../../crates/yir-runtime-host" }

@@ -7,6 +7,9 @@ pub(crate) use super::container_render::{render_container_plan_toml, render_cont
 use super::native_entry::{native_entry_code_range, NATIVE_ENTRY_RELOCATION_SLOT_BYTES};
 use super::reports::NsldAssembleSectionDiagnostic;
 
+pub(crate) const BINDING_SLOTS: &str = "nsld-binding-slots";
+pub(crate) const BINDING_WIDTH: usize = std::mem::size_of::<u64>();
+
 pub(crate) fn payload_size(sections: &[NsldContainerSectionEntry]) -> usize {
     sections
         .iter()
@@ -140,6 +143,7 @@ pub(crate) fn external_imports(plan: &nuisc::linker::LinkPlan) -> Vec<NsldContai
 
 pub(crate) fn backend_artifact_payloads(
     plan: &nuisc::linker::LinkPlan,
+    sections: &[NsldContainerSectionEntry],
 ) -> Vec<NsldContainerBackendArtifactPayload> {
     plan.domain_units
         .iter()
@@ -148,6 +152,15 @@ pub(crate) fn backend_artifact_payloads(
             let backend_family = unit.backend_family.clone()?;
             let target_device = unit.target_device.clone()?;
             let payload_path = unit.artifact_payload_blob_path.clone()?;
+            // Resolve build paths once. A reader of the installed image must
+            // never need to open the original backend artifact.
+            let data_section_id = sections
+                .iter()
+                .find(|section| {
+                    section.section_kind == "hetero-data-segment"
+                        && section.source_path == payload_path
+                })
+                .map(|section| section.section_id.clone());
             let payload_format = unit.artifact_payload_format.clone()?;
             let role_status = if unit.selected_lowering_target.is_some()
                 && unit.artifact_bridge_stub_path.is_some()
@@ -166,6 +179,7 @@ pub(crate) fn backend_artifact_payloads(
                 target_device,
                 payload_format,
                 payload_path,
+                data_section_id,
                 role_status: role_status.to_owned(),
             })
         })
@@ -339,23 +353,48 @@ pub(crate) fn native_object_loader_symbols(
 
 pub(crate) fn relocations(
     loader_symbols: &[NsldContainerLoaderSymbol],
-) -> Vec<NsldContainerRelocationEntry> {
+    sections: &[NsldContainerSectionEntry],
+) -> Result<Vec<NsldContainerRelocationEntry>, String> {
+    let slots = sections.iter().find(|s| s.section_kind == BINDING_SLOTS);
+    let mut cursor = 0;
     loader_symbols
         .iter()
         .enumerate()
-        .map(|(index, symbol)| NsldContainerRelocationEntry {
-            relocation_id: format!("rel{index:04}.{}", relocation_id_suffix(symbol)),
-            relocation_kind: relocation_kind_for_symbol(symbol).to_owned(),
-            source_section_id: symbol.section_id.clone(),
-            source_offset: if symbol.symbol_id == "sym0000.loader-entry"
-                && symbol.offset >= NATIVE_ENTRY_RELOCATION_SLOT_BYTES
-            {
-                symbol.offset - NATIVE_ENTRY_RELOCATION_SLOT_BYTES
+        .map(|(index, symbol)| {
+            // Only the bootstrap code has an inline slot. Provider blobs and
+            // native objects are opaque targets, never relocation storage.
+            let (source_section_id, source_offset) = if symbol.symbol_id == "sym0000.loader-entry" {
+                let entry = sections
+                    .iter()
+                    .find(|s| {
+                        s.section_id == symbol.section_id
+                            && s.section_kind == nuis_runtime::NUIS_NATIVE_ENTRY_SECTION_KIND
+                            && s.offset.checked_add(NATIVE_ENTRY_RELOCATION_SLOT_BYTES)
+                                == Some(symbol.offset)
+                            && s.size_bytes > NATIVE_ENTRY_RELOCATION_SLOT_BYTES
+                    })
+                    .ok_or("relocation:missing-bootstrap-slot")?;
+                (entry.section_id.clone(), entry.offset)
             } else {
-                symbol.offset
-            },
-            target_symbol_id: symbol.symbol_id.clone(),
-            addend: 0,
+                let slots = slots.ok_or("relocation:missing-binding-slots")?;
+                let offset = slots
+                    .offset
+                    .checked_add(cursor)
+                    .ok_or("relocation:slot-overflow")?;
+                cursor = cursor
+                    .checked_add(BINDING_WIDTH)
+                    .filter(|end| *end <= slots.size_bytes)
+                    .ok_or("relocation:insufficient-binding-slots")?;
+                (slots.section_id.clone(), offset)
+            };
+            Ok(NsldContainerRelocationEntry {
+                relocation_id: format!("rel{index:04}.{}", relocation_id_suffix(symbol)),
+                relocation_kind: relocation_kind_for_symbol(symbol).to_owned(),
+                source_section_id,
+                source_offset,
+                target_symbol_id: symbol.symbol_id.clone(),
+                addend: 0,
+            })
         })
         .collect()
 }
@@ -525,6 +564,10 @@ pub(crate) fn file_hash(
         material.push('\t');
         material.push_str(&payload.payload_path);
         material.push('\t');
+        if let Some(id) = &payload.data_section_id {
+            material.push_str(id);
+            material.push('\t');
+        }
         material.push_str(&payload.role_status);
         material.push('\n');
     }

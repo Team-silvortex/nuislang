@@ -16,8 +16,7 @@ pub use codec::{
 pub use contracts::{implementation_contracts, ImplementationContract};
 pub use manifest::validate_manifest_for_packaging;
 
-const NUSTAR_MAGIC: &[u8; 8] = b"NUSTAR01";
-const NUSTAR_FORMAT_VERSION: u16 = 1;
+use nuis_artifact::nustar::{NUSTAR_FORMAT_VERSION, NUSTAR_MAGIC};
 
 pub const CANONICAL_LOADER_ABI: &str = "nustar-loader-v1";
 pub const CANONICAL_ENTRY_SYMBOL: &str = "nustar.bootstrap.v1";

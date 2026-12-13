@@ -768,7 +768,7 @@ fn json_optional_string(value: Option<&str>) -> String {
         .unwrap_or_else(|| "null".to_owned())
 }
 
-fn json_string_array(values: &[String]) -> String {
+pub(super) fn json_string_array(values: &[String]) -> String {
     values
         .iter()
         .map(|value| format!("\"{}\"", json_escape(value)))

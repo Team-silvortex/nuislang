@@ -17,3 +17,4 @@ nuis-artifact = { path = "../nuis-artifact" }
 yir-core = { path = "../yir-core" }
 yir-exec = { path = "../yir-exec" }
 yir-syntax = { path = "../yir-syntax" }
+yir-verify = { path = "../yir-verify" }

@@ -2,15 +2,16 @@
 use super::*;
 use crate::nustar_codegen_registry::assemble_semantic_registry;
 use crate::{nustar_binary, pipeline, registry};
-use yir_core::{
-    ExecutionState, FunctionParameterContract, InstructionSemantics, RegisteredMod, Value,
-};
+use nuis_device_lab::scalar::ScalarDevice;
+use yir_core::Value;
 
 const ROOT: &str = "tools/nuisc/tests/fixtures/mock-device";
 const SOURCE: &str = include_str!("../../tests/fixtures/mock-device/scale.ns");
 
-pub(super) struct ScalarDevice;
-pub(super) static PROVIDER: ScalarDevice = ScalarDevice;
+#[path = "tests_mock_device_program.rs"]
+mod program;
+
+pub(super) static PROVIDER: ScalarDevice = ScalarDevice(None);
 
 impl BootstrapLoweringProvider for ScalarDevice {
     fn domain(&self) -> &'static str {
@@ -22,7 +23,7 @@ impl BootstrapLoweringProvider for ScalarDevice {
     }
 
     fn register_semantics(&self, registry: &mut ModRegistry) -> bool {
-        registry.register(ScalarDevice);
+        registry.register(ScalarDevice(None));
         true
     }
 
@@ -112,59 +113,6 @@ edge dep bias answer"
             graph.functions[0].body_nodes.push(node.name.clone());
         }
         Ok(graph)
-    }
-}
-
-impl RegisteredMod for ScalarDevice {
-    fn module_name(&self) -> &'static str {
-        self.domain()
-    }
-
-    fn describe(&self, node: &Node, resource: &Resource) -> Result<InstructionSemantics, String> {
-        if resource.kind.raw != "mock.scalar" {
-            return Err("scalar device requires a mock.scalar resource".into());
-        }
-        match (node.op.instruction.as_str(), node.op.args.as_slice()) {
-            ("param_i64", [index]) if index == "0" => Ok(InstructionSemantics::pure(vec![])),
-            ("scale", [sample, factor]) => Ok(InstructionSemantics::effect(vec![
-                sample.clone(),
-                factor.clone(),
-            ])),
-            _ => Err(format!(
-                "invalid device instruction `{}`",
-                node.op.full_name()
-            )),
-        }
-    }
-
-    fn function_parameter(
-        &self,
-        node: &Node,
-        _: &Resource,
-    ) -> Result<Option<FunctionParameterContract>, String> {
-        Ok(
-            (node.op.instruction == "param_i64").then(|| FunctionParameterContract {
-                index: 0,
-                ty: "i64".into(),
-                ownership: YirValueOwnership::Value,
-            }),
-        )
-    }
-
-    fn execute(
-        &self,
-        node: &Node,
-        resource: &Resource,
-        state: &mut ExecutionState,
-    ) -> Result<Value, String> {
-        let [sample, factor] = node.op.args.as_slice() else {
-            return Err("device parameter must be bound by its call frame".into());
-        };
-        let x = state.expect_int(sample)?;
-        let k = state.expect_int(factor)?;
-        let product = x.checked_mul(k).ok_or("scalar device overflow")?;
-        state.push_resource_event(resource, format!("effect mock.scale {x} * {k} = {product}"));
-        Ok(Value::Int(product))
     }
 }
 

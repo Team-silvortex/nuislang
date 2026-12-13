@@ -139,20 +139,18 @@ fn topological_order(module: &YirModule) -> Result<Vec<String>, String> {
     let mut ready = indegree
         .iter()
         .filter_map(|(name, degree)| (*degree == 0).then_some(name.clone()))
-        .collect::<Vec<_>>();
-    ready.sort();
+        .collect::<std::collections::BTreeSet<_>>();
 
     let mut order = Vec::with_capacity(module.nodes.len());
 
-    while let Some(node) = ready.pop() {
+    while let Some(node) = ready.pop_last() {
         order.push(node.clone());
         if let Some(targets) = adjacency.get(&node) {
             for target in targets {
                 if let Some(degree) = indegree.get_mut(target) {
                     *degree -= 1;
                     if *degree == 0 {
-                        ready.push(target.clone());
-                        ready.sort();
+                        ready.insert(target.clone());
                     }
                 }
             }

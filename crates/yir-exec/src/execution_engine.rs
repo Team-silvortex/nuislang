@@ -19,6 +19,7 @@ mod call_result;
 mod entry_exits;
 mod function_session;
 mod registered_execution;
+mod scalar_workers;
 use call_result::validate_call_result;
 pub use function_session::{FunctionInvocation, FunctionSession};
 
@@ -51,6 +52,7 @@ struct ExecutionEngine<'a> {
     resources: BTreeMap<String, &'a Resource>,
     nodes_by_name: BTreeMap<String, &'a Node>,
     function_orders: BTreeMap<String, Vec<String>>,
+    worker_functions: BTreeSet<String>,
     state: ExecutionState,
     lane_steps: BTreeMap<String, Vec<String>>,
     call_stack: Vec<String>,
@@ -64,11 +66,26 @@ impl<'a> ExecutionEngine<'a> {
     ) -> Result<(Self, Vec<String>), String> {
         verify_module_with_registry(module, registry)?;
         let order = topological_order(module)?;
+        let workers = module
+            .nodes
+            .iter()
+            .filter(|n| {
+                registry
+                    .lookup(&n.op.module)
+                    .and_then(|m| m.scalar_worker())
+                    .is_some()
+            })
+            .map(|n| &n.name)
+            .collect::<BTreeSet<_>>();
+        let mut worker_functions = BTreeSet::new();
         let function_orders = module
             .functions
             .iter()
             .map(|function| {
                 let body = function.body_nodes.iter().collect::<BTreeSet<_>>();
+                if !workers.is_disjoint(&body) {
+                    worker_functions.insert(function.name.clone());
+                }
                 let body_order = order
                     .iter()
                     .filter(|name| body.contains(name))
@@ -91,6 +108,7 @@ impl<'a> ExecutionEngine<'a> {
                 .map(|node| (node.name.clone(), node))
                 .collect(),
             function_orders,
+            worker_functions,
             state: ExecutionState::default(),
             lane_steps: BTreeMap::new(),
             call_stack: Vec::new(),
@@ -122,19 +140,7 @@ impl<'a> ExecutionEngine<'a> {
                     node.name, node.resource
                 )
             })?;
-        let lane_name = self
-            .module
-            .node_lanes
-            .get(&node.name)
-            .map(|lane| format!("{}@{}", node.resource, lane))
-            .unwrap_or_else(|| resource.kind.family().to_owned());
-        self.state.current_lane = Some(lane_name.clone());
-        self.lane_steps.entry(lane_name).or_default().push(format!(
-            "{} @{} -> {}",
-            node.op.full_name(),
-            node.resource,
-            node.name
-        ));
+        self.record_lane(&node, &resource);
 
         if node.op.module == "cpu" && node.op.instruction == "select" {
             match execute_lazy_select(&node, &mut self.state, delayed, &self.nodes_by_name)? {
@@ -331,6 +337,9 @@ impl<'a> ExecutionEngine<'a> {
         function: &YirFunction,
         body_order: &[String],
     ) -> Result<Value, String> {
+        if self.worker_functions.contains(&function.name) {
+            return self.execute_worker_graph(function, body_order);
+        }
         let parameters = function
             .parameters
             .iter()

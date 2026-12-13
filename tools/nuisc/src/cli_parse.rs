@@ -9,6 +9,13 @@ where
     let command = args.next().unwrap_or_else(|| "status".to_owned());
     match command.as_str() {
         "status" => Ok(CommandKind::Status),
+        "build-device" => match (args.next(), args.next(), args.next()) {
+            (Some(input), Some(output), None) => Ok(CommandKind::BuildDevice {
+                input: input.into(),
+                output: output.into(),
+            }),
+            _ => Err("usage: nuisc build-device <source.ns> <output.nsb>".into()),
+        },
         "registry" => {
             let mut json = false;
             for arg in args.by_ref() {

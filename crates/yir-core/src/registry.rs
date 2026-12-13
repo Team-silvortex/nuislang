@@ -88,8 +88,26 @@ pub enum RegisteredExecutionStep {
     Complete(Value),
 }
 
+/// An opt-in device operation with only i64 inputs, an i64 result and trace
+/// events. Submission and receipt belong to the calling lane; execute runs on
+/// an isolated worker and never borrows the caller's execution state.
+pub trait ScalarWorker: Send + Sync {
+    fn submit(&self) -> Result<(), String>;
+    fn execute_scalar(
+        &self,
+        node: &Node,
+        resource: &Resource,
+        state: &mut ExecutionState,
+    ) -> Result<i64, String>;
+    fn complete(&self) -> Result<(), String>;
+}
+
 pub trait RegisteredMod: Send + Sync {
     fn module_name(&self) -> &'static str;
+
+    fn scalar_worker(&self) -> Option<&dyn ScalarWorker> {
+        None
+    }
 
     fn provider_completion_registration(
         &self,
@@ -184,6 +202,11 @@ impl ModRegistry {
 
     pub fn lookup(&self, name: &str) -> Option<&dyn RegisteredMod> {
         self.mods.get(name).map(|module| module.as_ref())
+    }
+
+    /// Move an admitted implementation into a session-local adapter.
+    pub fn remove(&mut self, name: &str) -> Option<Box<dyn RegisteredMod>> {
+        self.mods.remove(name)
     }
 
     pub fn provider_completion_registration(

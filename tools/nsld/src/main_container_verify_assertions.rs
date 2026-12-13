@@ -15,6 +15,13 @@ pub(crate) fn assert_matching_container_artifacts(
 ) {
     assert_eq!(preview.loader_symbols.len(), 3);
     assert_eq!(preview.relocations.len(), 3);
+    let slots = preview.sections.last().unwrap();
+    assert_eq!(slots.section_kind, "nsld-binding-slots");
+    assert_eq!(slots.size_bytes, 16);
+    assert_eq!(&payload_bytes[slots.offset..], &[0; 16]);
+    for binding in &preview.relocations[1..] {
+        assert_eq!(binding.source_section_id, slots.section_id);
+    }
     assert!(preview
         .loader_symbols
         .iter()
@@ -100,7 +107,7 @@ pub(crate) fn assert_matching_container_artifacts(
 pub(crate) fn assert_matching_container_verify_report(report: &NsldContainerVerifyReport) {
     assert!(report.valid);
     assert!(report.issues.is_empty());
-    assert_eq!(report.actual_section_count, Some(7));
+    assert_eq!(report.actual_section_count, Some(8));
     assert_eq!(
         report.actual_container_section_table_hash.as_deref(),
         Some(report.expected_container_section_table_hash.as_str())

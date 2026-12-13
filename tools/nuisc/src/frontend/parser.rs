@@ -72,6 +72,20 @@ impl Parser {
     }
 
     pub fn parse_module(&mut self) -> Result<AstModule, String> {
+        let module = self.parse_module_item()?;
+        self.expect_eof()?;
+        Ok(module)
+    }
+
+    pub(super) fn parse_modules(&mut self) -> Result<Vec<AstModule>, String> {
+        let mut modules = Vec::new();
+        while self.cursor < self.tokens.len() {
+            modules.push(self.parse_module_item()?);
+        }
+        Ok(modules)
+    }
+
+    fn parse_module_item(&mut self) -> Result<AstModule, String> {
         let mut attributes = self.consume_module_leading_doc_comments()?;
         let mut uses = Vec::new();
         let mut externs = Vec::new();
@@ -146,7 +160,6 @@ impl Parser {
         }
 
         self.expect_symbol('}')?;
-        self.expect_eof()?;
 
         Ok(AstModule {
             attributes,

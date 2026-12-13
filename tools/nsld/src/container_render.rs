@@ -114,6 +114,10 @@ pub(crate) fn render_container_toml(report: &NsldContainerReport) -> String {
         escape_toml_string(&report.metadata_table_hash)
     ));
     out.push_str(&format!(
+        "clock_protocol_inline = \"{}\"\n",
+        escape_toml_string(&report.clock_protocol_inline)
+    ));
+    out.push_str(&format!(
         "metadata_binding_count = {}\n",
         report.metadata_bindings.len()
     ));
@@ -419,6 +423,12 @@ pub(crate) fn render_container_toml(report: &NsldContainerReport) -> String {
             "payload_path = \"{}\"\n",
             escape_toml_string(&payload.payload_path)
         ));
+        if let Some(id) = &payload.data_section_id {
+            out.push_str(&format!(
+                "data_section_id = \"{}\"\n",
+                escape_toml_string(id)
+            ));
+        }
         out.push_str(&format!(
             "role_status = \"{}\"\n",
             escape_toml_string(&payload.role_status)

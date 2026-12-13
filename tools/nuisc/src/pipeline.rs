@@ -9,6 +9,9 @@ use yir_core::YirModule;
 
 pub(crate) const NUSTAR_REGISTRY_ROOT: &str = "nustar-packages";
 
+#[path = "pipeline_device.rs"]
+pub mod device;
+
 #[path = "pipeline_ffi.rs"]
 mod pipeline_ffi;
 #[path = "pipeline_ffi_owned_buffer.rs"]

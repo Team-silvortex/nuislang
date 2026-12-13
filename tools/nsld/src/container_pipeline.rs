@@ -26,6 +26,7 @@ pub(crate) fn nsld_container_plan_report(
     let mut blockers = section_manifest.blockers;
     append_native_entry_section(plan, &mut sections, &mut blockers);
     append_object_output_section(plan, &mut sections, &mut blockers);
+    append_binding_slots(plan, &mut sections, &mut blockers);
     let output_path = PathBuf::from(&plan.output_dir)
         .join("nuis.nsld.container")
         .display()
@@ -51,6 +52,50 @@ pub(crate) fn nsld_container_plan_report(
         sections,
         blockers,
     }
+}
+
+fn binding_slots(plan: &nuisc::linker::LinkPlan) -> Option<(PathBuf, usize)> {
+    let object = nsld_artifact_stage_kind_path_for_plan(plan, NsldArtifactStageKind::ObjectOutput);
+    let count = plan.hetero_calculate.nodes.len() + usize::from(object.exists());
+    (count != 0).then(|| {
+        (
+            Path::new(&plan.output_dir).join("nuis.nsld.binding-slots.bin"),
+            count * container::BINDING_WIDTH,
+        )
+    })
+}
+
+fn emit_container_assets(plan: &nuisc::linker::LinkPlan) -> Result<(), String> {
+    super::native_entry::emit_native_entry_asset(plan)?;
+    if let Some((path, size)) = binding_slots(plan) {
+        fs::write(&path, vec![0; size])
+            .map_err(|e| format!("failed to write binding slots at `{}`: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn append_binding_slots(
+    plan: &nuisc::linker::LinkPlan,
+    sections: &mut Vec<super::reports::NsldAssembleSectionDiagnostic>,
+    blockers: &mut Vec<String>,
+) {
+    let Some((path, size)) = binding_slots(plan) else {
+        return;
+    };
+    let expected = vec![0; size];
+    if fs::read(&path).as_deref().ok() != Some(expected.as_slice()) {
+        blockers.push("relocation:missing-or-invalid-binding-slots".to_owned());
+    }
+    let order_index = sections.len();
+    let kind = container::BINDING_SLOTS;
+    sections.push(super::reports::NsldAssembleSectionDiagnostic {
+        order_index,
+        section_id: format!("sec{order_index:04}.{kind}"),
+        section_kind: kind.to_owned(),
+        source_path: path.display().to_string(),
+        source_hash: fnv1a64_hex(&expected),
+        required: true,
+    });
 }
 
 fn append_native_entry_section(
@@ -86,7 +131,7 @@ pub(crate) fn nsld_emit_container_plan_report(
     manifest: &Path,
     plan: &nuisc::linker::LinkPlan,
 ) -> Result<container::NsldContainerPlanEmitReport, String> {
-    super::native_entry::emit_native_entry_asset(plan)?;
+    emit_container_assets(plan)?;
     let report = nsld_container_plan_report(manifest, plan);
     let output_path = PathBuf::from(&plan.output_dir).join("nuis.nsld.container-plan.toml");
     fs::write(&output_path, container::render_container_plan_toml(&report)).map_err(|error| {
@@ -238,7 +283,11 @@ pub(crate) fn nsld_container_report(
     ));
     let loader_symbol_table_hash =
         container::loader_symbol_table_hash(&loader_symbols, fnv1a64_hex);
-    let relocations = container::relocations(&loader_symbols);
+    let mut blockers = container_plan.blockers.clone();
+    let relocations = container::relocations(&loader_symbols, &sections).unwrap_or_else(|error| {
+        blockers.push(error);
+        Vec::new()
+    });
     let relocation_table_hash = container::relocation_table_hash(&relocations, fnv1a64_hex);
     let compatibility_domains = container::compatibility_domains(plan, &sections);
     let compatibility_domain_table_hash =
@@ -246,7 +295,7 @@ pub(crate) fn nsld_container_report(
     let external_imports = container::external_imports(plan);
     let external_import_table_hash =
         container::external_import_table_hash(&external_imports, fnv1a64_hex);
-    let backend_artifact_payloads = container::backend_artifact_payloads(plan);
+    let backend_artifact_payloads = container::backend_artifact_payloads(plan, &sections);
     let backend_artifact_payload_table_hash =
         container::backend_artifact_payload_table_hash(&backend_artifact_payloads, fnv1a64_hex);
     let provider_dispatch =
@@ -267,7 +316,6 @@ pub(crate) fn nsld_container_report(
         },
         fnv1a64_hex,
     );
-    let mut blockers = container_plan.blockers.clone();
     blockers.extend(provider_dispatch.blockers.iter().cloned());
     blockers.extend(metadata_binding_evidence.blockers);
     let loader_blockers = container::loader_blockers(&external_imports, &blockers);
@@ -307,6 +355,7 @@ pub(crate) fn nsld_container_report(
         fnv1a64_hex,
     );
     container::NsldContainerReport {
+        clock_protocol_inline: nuisc::linker::render_clock_protocol_toml(&plan.clock_protocol),
         manifest: manifest.display().to_string(),
         ready,
         container_magic: container_plan.container_magic,
@@ -353,7 +402,7 @@ pub(crate) fn nsld_emit_container_report(
     manifest: &Path,
     plan: &nuisc::linker::LinkPlan,
 ) -> Result<container::NsldContainerEmitReport, String> {
-    super::native_entry::emit_native_entry_asset(plan)?;
+    emit_container_assets(plan)?;
     let report = nsld_container_report(manifest, plan);
     if !report.ready
         && report

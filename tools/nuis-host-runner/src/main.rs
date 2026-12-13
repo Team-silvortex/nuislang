@@ -10,6 +10,7 @@ mod container_bootstrap;
 mod container_metadata_binding;
 mod container_provider_dispatch;
 mod container_toml;
+mod device_image;
 mod native_entry;
 mod report;
 mod report_native_entry;
@@ -192,7 +193,18 @@ struct RunnerReport {
 }
 
 fn main() {
-    match run(env::args().skip(1).collect()) {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    if args.first().map(String::as_str) == Some("--invoke-yir") {
+        match device_image::run(&args[1..], nuis_device_profile::REGISTRATIONS) {
+            Ok(output) => println!("{output}"),
+            Err(error) => {
+                eprintln!("nuis-host-runner: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    match run(args) {
         Ok(report) => {
             if env::args().any(|arg| arg == "--json") {
                 println!("{}", render_json_report(&report));

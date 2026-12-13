@@ -145,35 +145,7 @@ fn runtime_service_binding_evidence(
 }
 
 fn clock_protocol_hash(clock: &nuisc::linker::LinkPlanClockProtocol) -> String {
-    let mut material = format!(
-        "{}\t{}\t{}\t{}\t{}\t{}\n",
-        clock.schema,
-        clock.mode,
-        clock.source,
-        clock.default_time_mode,
-        clock.lifecycle_tick_policy,
-        clock.validation.checked
-    );
-    for domain in &clock.domains {
-        material.push_str(&format!(
-            "domain\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            domain.domain_family,
-            domain.package_id,
-            domain.clock_domain_id,
-            domain.clock_kind,
-            domain.clock_epoch_kind,
-            domain.clock_resolution,
-            domain.clock_bridge_default,
-            domain.lifecycle_hook
-        ));
-    }
-    for edge in &clock.edges {
-        material.push_str(&format!(
-            "edge\t{}\t{}\t{}\t{}\n",
-            edge.from, edge.to, edge.relation, edge.source
-        ));
-    }
-    fnv1a64_hex(material.as_bytes())
+    nuis_artifact::ClockProtocol::from(clock).binding_hash()
 }
 
 fn glm_binding_material(plan: &nuisc::linker::LinkPlan) -> (usize, String, bool, Vec<String>) {

@@ -6,6 +6,8 @@ mod linker_alignment;
 mod linker_clock_protocol;
 #[path = "linker_clock_render.rs"]
 mod linker_clock_render;
+#[path = "linker_device.rs"]
+mod linker_device;
 #[path = "linker_final_stage.rs"]
 mod linker_final_stage;
 #[path = "linker_hetero_calculate.rs"]
@@ -14,6 +16,8 @@ mod linker_hetero_calculate;
 mod linker_host_ffi;
 #[path = "linker_plan_build.rs"]
 mod linker_plan_build;
+#[path = "linker_registered.rs"]
+mod linker_registered;
 #[path = "linker_render.rs"]
 mod linker_render;
 #[path = "linker_types.rs"]
@@ -21,8 +25,10 @@ mod linker_types;
 
 pub use linker_alignment::build_artifact_lowering_alignment_summary;
 pub use linker_clock_render::render_clock_protocol_toml;
+pub use linker_device::device_image_plan;
 pub use linker_hetero_calculate::render_hetero_calculate_plan_toml;
 pub use linker_plan_build::{build_link_plan, build_link_plan_from_manifest};
+pub use linker_registered::build_registered_device_plan;
 pub use linker_render::{render_link_plan_json, render_link_plan_summary};
 pub use linker_types::{
     ArtifactLoweringAlignmentCheck, ArtifactLoweringAlignmentSummary, LinkPlan, LinkPlanArtifact,

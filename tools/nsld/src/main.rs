@@ -258,6 +258,7 @@ declare_test_modules!(
     main_container_verify_assertions,
     main_container_verify_tamper,
     main_container_verify_tests,
+    main_device_roundtrip_tests,
     main_final_executable_backend_artifact_tests,
     main_final_executable_emit_blocked_tests,
     main_final_executable_emit_drift_tests,
@@ -322,6 +323,29 @@ fn run() -> Result<(), String> {
     }
 
     match command {
+        Command::LinkDevice { input } => {
+            let plan = nuisc::linker::device_image_plan(&input)?;
+            let manifest = &input.join("nuis.build.manifest.toml");
+            nsld_prepare_report(manifest, &plan)?;
+            nsld_emit_final_stage_plan_report(manifest, &plan)?;
+            nsld_emit_final_executable_writer_input_report(manifest, &plan)?;
+            nsld_emit_final_executable_layout_plan_report(manifest, &plan)?;
+            nsld_emit_final_executable_image_dry_run_report(manifest, &plan)?;
+            let output = nsld_emit_final_executable_report(manifest, &plan)?;
+            if !output.emitted {
+                return Err(format!(
+                    "device image emission blocked: {:?}",
+                    output.blockers
+                ));
+            }
+            let verified = nsld_verify_final_executable_emit_report(manifest, &plan);
+            if !verified.valid {
+                return Err(format!(
+                    "device image verification failed: {:?}",
+                    verified.issues
+                ));
+            }
+        }
         Command::Status => {
             run_status_command();
         }

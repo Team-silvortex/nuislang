@@ -19,13 +19,4 @@ pub(crate) const NSLD_OBJECT_PLAN_SCHEMA: &str = "nuis-nsld-object-plan-v1";
 pub(crate) const NSLD_OBJECT_PLAN_SCHEMA_VERSION: usize = 1;
 pub(crate) const NSLD_OBJECT_PLAN_KIND: &str = "deterministic-object-emission-plan";
 
-pub(crate) fn fnv1a64_hex(bytes: &[u8]) -> String {
-    const FNV_OFFSET: u64 = 0xcbf29ce484222325;
-    const FNV_PRIME: u64 = 0x100000001b3;
-    let mut hash = FNV_OFFSET;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    format!("0x{hash:016x}")
-}
+pub(crate) use nuis_artifact::nsb::fnv1a64_hex;

@@ -67,7 +67,7 @@ fn required_string_arg(
 }
 
 fn usage() -> String {
-    "usage: nuis-host-runner --manifest <nuis.nsld.final-executable-launcher.toml> [--nsb <path>] [--output-dir <path>] [--scheduler-entry <id>] [--lifecycle-hook <hook>] [--invoke-native-entry] [--json]".to_owned()
+    "usage: nuis-host-runner --manifest <nuis.nsld.final-executable-launcher.toml> [--nsb <path>] [--output-dir <path>] [--scheduler-entry <id>] [--lifecycle-hook <hook>] [--invoke-native-entry] [--json]\n       nuis-host-runner --invoke-yir --nsb <image.nsb> --input <i64> [--input <i64> ...] [--json]".to_owned()
 }
 
 #[cfg(test)]

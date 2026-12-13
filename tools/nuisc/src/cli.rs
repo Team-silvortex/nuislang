@@ -3,6 +3,10 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandKind {
     Status,
+    BuildDevice {
+        input: PathBuf,
+        output: PathBuf,
+    },
     Registry {
         json: bool,
     },

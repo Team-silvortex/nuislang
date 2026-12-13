@@ -210,9 +210,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nuis-device-lab"
+version = "0.1.0"
+dependencies = [
+ "nuis-runtime",
+ "nuis-semantics",
+ "yir-core",
+]
+
+[[package]]
 name = "nuis-host-runner"
 version = "0.1.0"
 dependencies = [
+ "nuis-device-lab",
  "nuis-runtime",
 ]
 
@@ -229,6 +239,7 @@ dependencies = [
  "yir-core",
  "yir-exec",
  "yir-syntax",
+ "yir-verify",
 ]
 
 [[package]]
@@ -241,6 +252,7 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "nuis-artifact",
+ "nuis-device-lab",
  "nuis-runtime",
  "nuis-semantics",
  "yir-core",

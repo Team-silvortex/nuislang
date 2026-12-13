@@ -10,5 +10,10 @@ domain_family = "data"
 
 [[package]]
 package_id = "lab.scalar-device"
-manifest = "scalar.toml"
+manifest = "../../../../../crates/nuis-device-lab/registrations/scalar.toml"
 domain_family = "mock"
+
+[[package]]
+package_id = "lab.delta-device"
+manifest = "../../../../../crates/nuis-device-lab/registrations/delta.toml"
+domain_family = "delta"
