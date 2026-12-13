@@ -35,7 +35,13 @@ and set `STAGE0` and `CANDIDATE` to the two compiler paths:
 ```sh
 bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-close-live
 bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-reject-live
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
 ```
+
+For the slot gate, compare each compiler's [standalone delivery](../reference/nuis-bootstrap-token-hex.md#standalone-slot-delivery)
+with its own control. The [in-place replacement](../reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement)
+must retire only obsolete generated shaders, keep both user files outside
+the publication report and reproduce both Metal frames.
 
 Check [the actual request, fence and release evidence](../reference/nuis-bootstrap-token-hex.md#unix-upload-carriers).
 An over-budget refusal and a failed adapter both exit 83 but only the latter

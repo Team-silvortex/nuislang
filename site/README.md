@@ -3,8 +3,9 @@
 ![Nuis social preview](../nuis-logo/Nuis_Social.png)
 
 Visit the [developer preview](https://team-silvortex.github.io/nuislang/)
-or open [index.html](index.html) in a local browser. The [beta-0.20.0 page](beta-0.20.0.html)
+or open [index.html](index.html) in a local browser. The [beta-0.20.1 page](beta-0.20.1.html)
 summarizes the [dated Git snapshot](../docs/versioning/nuis-beta-0.20.0-snapshot.md).
+The [beta-0.20.0 page](beta-0.20.0.html) records the minor entry.
 This is an English developer preview, not a binary distribution. The code
 examples are excerpts, not a compiler or GPU running in the browser.
 

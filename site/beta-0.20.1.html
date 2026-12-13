@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nuis beta-0.20.1 | Release notes</title>
+  <meta name="description" content="Restore a Nuis image application from one artifact, switch shader layouts in place and check the pixels on Apple Metal.">
+  <meta name="theme-color" content="#090911">
+  <meta property="og:title" content="Nuis beta-0.20.1 | Release notes">
+  <meta property="og:description" content="Restore a Nuis image application from one artifact, switch shader layouts in place and check the pixels on Apple Metal.">
+  <meta property="og:image" content="https://team-silvortex.github.io/nuislang/nuis-logo/Nuis_Social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Nuis: one language, many targets">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../nuis-logo/Nuis_Logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="orbit.js"></script>
+</head>
+<body class="release">
+  <header class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="44" height="44" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <nav aria-label="Main">
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/docs">Docs</a>
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/examples">Examples</a>
+      <a href="beta-0.20.1.html" aria-current="page">Release notes</a>
+    </nav>
+    <a class="github external" href="https://github.com/Team-silvortex/nuislang">GitHub</a>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div class="intro">
+        <p class="eyebrow">Release notes / <time datetime="2026-12-13">13 Dec 2026</time></p>
+        <h1>Nuis <em>beta-0.20.1</em></h1>
+        <p>Restore a Nuis image application from one artifact, switch shader layouts in place and check the pixels on Apple Metal.</p>
+        <div class="actions">
+          <a class="button external" href="https://github.com/Team-silvortex/nuislang/tree/3008bbde250e551f41e06499e0421dcbc8490e5a">Browse source</a>
+          <a class="button secondary external" href="https://github.com/Team-silvortex/nuislang/compare/0364202d...3008bbde250e551f41e06499e0421dcbc8490e5a">Changes since 0.20.0</a>
+        </div>
+      </div>
+      <div class="orbit" aria-hidden="true">
+        <canvas></canvas>
+        <img src="../nuis-logo/Nuis_Logo.svg" alt="" width="320" height="320">
+      </div>
+    </div>
+    <section class="notes" aria-labelledby="changes">
+      <h2 id="changes">What changed</h2>
+      <article>
+        <h3>Share the layout between host and shader</h3>
+        <p>PixelMagic uses the same Nuis constants to sample the source image and index the uploaded pixels. The draw and inline shader now take their binding slots from the same declarations.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/3008bbde250e551f41e06499e0421dcbc8490e5a/docs/reference/nuis-bootstrap-token-hex.md#shared-slot-declarations">Binding checks</a>
+      </article>
+      <article>
+        <h3>Restore without the original build folder</h3>
+        <p>The build cache works after the first output directory moves. For delivery, the receiving Nuis toolchain can restore the application and its project shader from a single <code>nuis.compiled.artifact</code> without the project or its cache.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/3008bbde250e551f41e06499e0421dcbc8490e5a/docs/reference/nuis-bootstrap-token-hex.md#standalone-slot-delivery">Single-file delivery</a>
+      </article>
+      <article>
+        <h3>Keep user files during an upgrade</h3>
+        <p>Replacing an image retires obsolete project shaders only when their bytes still match the old manifest. A changed shader or render table stops launch before the provider receives a request.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/3008bbde250e551f41e06499e0421dcbc8490e5a/docs/reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement">Image replacement</a>
+      </article>
+    </section>
+    <section class="notes" aria-labelledby="scope">
+      <h2 id="scope">What we tested</h2>
+      <p>On an Apple M2, stage0 and a compiler candidate using selected Nuis frontend components each switched from slots 11/7 to 2/3 and back. Uploads, color and gray frames, and saved images matched the clean builds. This tests one Metal backend, not full self-hosting or atomic updates across multiple files.</p>
+      <p>Source checkpoint <a href="https://github.com/Team-silvortex/nuislang/commit/3008bbde250e551f41e06499e0421dcbc8490e5a"><code>3008bbde</code></a>. The Git snapshot identifies this release independently of Cargo versions.</p>
+      <div class="actions">
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-beta-0.20.0-release-checklist.md">Reproduce the checks</a>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-beta-0.20.0-snapshot.md">Git snapshot</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="32" height="32" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <a href="https://github.com/Team-silvortex/nuislang/blob/main/LICENSE">MIT License</a>
+    <a class="external" href="https://github.com/Team-silvortex/nuislang/issues">Report an issue</a>
+  </footer>
+</body>
+</html>

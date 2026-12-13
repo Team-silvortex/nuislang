@@ -1,19 +1,35 @@
-# Nuis beta-0.20.0 Git Snapshot
+# Nuis beta-0.20 Git Snapshot
 
-Audit date: 2026-12-12.
+Audit date: 2026-12-13. The filename tracks the minor entry.
 
 | Identity | Git commit | Commit date |
 | --- | --- | --- |
 | Previous minor tip, beta-0.19.9 | `6263f57f` | 2026-12-07 |
-| Latest committed patch at this audit, beta-0.20.0 | `0364202d` | 2026-12-12 |
+| Minor entry, beta-0.20.0 | `0364202d` | 2026-12-12 |
+| Latest committed patch at this audit, beta-0.20.1 | [`3008bbde`](https://github.com/Team-silvortex/nuislang/commit/3008bbde250e551f41e06499e0421dcbc8490e5a) | 2026-12-13 |
 
-This minor starts at `0364202d`. The documentation follow-up records that
-commit without changing the project version. Resolve the entry from Git
-rather than using the current branch tip or the Cargo package version:
+Resolve release commits from Git, not the branch tip or Cargo package versions:
 
 ```sh
-git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.0$'
+git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]*$'
 ```
+
+## beta-0.20.1
+
+The [release notes](../../site/beta-0.20.1.html) cover shared shader
+constants, [detached cache restoration](../reference/nuis-bootstrap-token-hex.md#detached-cache-restoration)
+and [standalone image replacement](../reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement).
+The strict launcher rejects changed project Metal or a changed render table
+before contacting the provider. Restoring from the original artifact repairs
+the same directory without the original project or compiler cache.
+
+In the focused M2 check, stage0 and a candidate with selected Nuis frontend
+components each switched 11/7 to 2/3 and back. The 11/7 uploads, installed
+color and gray frames and saved P6 matched each lane's clean control at
+`Finish(2)`. This is not an atomic multi-file update or full self-hosting.
+See the [checklist](nuis-beta-0.20.0-release-checklist.md) for the longer gate.
+
+## beta-0.20.0
 
 The [application-led mainline](../current-mainline-map.md) follows an image
 from an ns-nova window through Shader submission and into a separate batch
@@ -29,5 +45,5 @@ session. This checkpoint covers:
 
 Stage0 and a component-seeded candidate were checked on one M2 Metal backend.
 This is not full compiler self-hosting or evidence of GPU memory reclamation.
-Output failure after GPU completion remains open. See the
+Output failure after GPU completion was open at the minor entry. See the
 [validation checklist](nuis-beta-0.20.0-release-checklist.md) for reproduction.

@@ -30,8 +30,9 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 
 ## Current Line
 
-The repository is on `beta-0.20.*`. Git history is authoritative; the dated
-[current snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md) separates commits from worktree changes.
+The repository is on `beta-0.20.*`. [beta-0.20.1](docs/versioning/nuis-beta-0.20.0-snapshot.md#beta-0201)
+adds [standalone image replacement](docs/reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement)
+for the ns-nova Metal preview. Git history is authoritative.
 Cargo and protocol versions are independent. Use the [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md)
 for operating gates and the [versioning index](docs/versioning/README.md) for history.
 
