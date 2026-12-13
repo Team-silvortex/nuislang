@@ -7,13 +7,29 @@ Audit date: 2026-12-13. The filename tracks the minor entry.
 | Previous minor tip, beta-0.19.9 | `6263f57f` | 2026-12-07 |
 | Minor entry, beta-0.20.0 | `0364202d` | 2026-12-12 |
 | Patch, beta-0.20.1 | `3008bbde` | 2026-12-13 |
-| Latest committed patch at this audit, beta-0.20.2 | `d14f8545` | 2026-12-13 |
+| Patch, beta-0.20.2 | `d14f8545` | 2026-12-13 |
+| Latest committed patch at this audit, beta-0.20.3 | `9aa3c1bf` | 2026-12-13 |
 
 Resolve release commits from Git, not the branch tip or Cargo package versions:
 
 ```sh
 git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]*$'
 ```
+
+## beta-0.20.3
+
+The [release notes](../../site/beta-0.20.3.html) for
+[`9aa3c1bf`](https://github.com/Team-silvortex/nuislang/commit/9aa3c1bfb09cf8a8959890cea293169b459f3d94)
+cover the explicit `nuisc build-device` profile. Nsld links a multi-domain
+source file into a single NSB. The registered host runner needs no source,
+launcher manifest or build directory to run that image.
+
+The [chain](../../examples/device_chain.ns) requires the first Data commit
+before the next device submits. In the [fork](../../examples/device_fork_join.ns)
+both devices can be in flight. With input `6`, delaying either receipt lets
+the other branch publish first. The CPU joins exactly once after both
+commits, returning `47`. The [clock checks](../reference/nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join)
+exercise two simulated instruction sets on host threads, not physical accelerators.
 
 ## beta-0.20.2
 

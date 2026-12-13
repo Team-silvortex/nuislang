@@ -25,6 +25,19 @@ cargo test --locked -p nuis-artifact --lib file_publication
 cargo test --locked -p nsdb --lib provider_runtime_result_stream
 ```
 
+For beta-0.20.3, run the [simulated device checks](../reference/nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join)
+without a GPU or a window session:
+
+```sh
+bash scripts/check-mock-device.sh
+```
+
+Verify that each host launch needs only the NSB in its working directory.
+The chain must preserve the producer-to-consumer dependency. In the fork,
+hold each receipt in turn and verify the other device commits before release.
+Both orders must give one CPU join and return `47` for input `6`. Reject
+missing commit edges and an invented dependency between independent devices.
+
 On Apple Silicon with Metal and a desktop session, run the device tests:
 
 ```sh

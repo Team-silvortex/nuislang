@@ -33,7 +33,7 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 The repository is on `beta-0.20.*`. Git history is authoritative; Cargo and protocol versions are independent.
 See the [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
 [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md) and [versioning index](docs/versioning/README.md).
-Beta-0.20.3 builds a [device chain](examples/device_chain.ns) or [fork and join](examples/device_fork_join.ns) into one runnable NSB.
+[beta-0.20.3](site/beta-0.20.3.html) builds a [device chain](examples/device_chain.ns) or [fork and join](examples/device_fork_join.ns) into one runnable NSB.
 Run `bash scripts/check-mock-device.sh` to verify [both completion orders](docs/reference/nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join)
 with two simulated devices concurrently in flight.
 

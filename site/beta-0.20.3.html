@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nuis beta-0.20.3 | Release notes</title>
+  <meta name="description" content="Build a single NSB from a multi-domain Nuis file and run two simulated devices concurrently.">
+  <meta name="theme-color" content="#090911">
+  <meta property="og:title" content="Nuis beta-0.20.3 | Release notes">
+  <meta property="og:description" content="Build a single NSB from a multi-domain Nuis file and run two simulated devices concurrently.">
+  <meta property="og:image" content="https://team-silvortex.github.io/nuislang/nuis-logo/Nuis_Social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Nuis: one language, many targets">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../nuis-logo/Nuis_Logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="orbit.js"></script>
+</head>
+<body class="release">
+  <header class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="44" height="44" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <nav aria-label="Main">
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/docs">Docs</a>
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/examples">Examples</a>
+      <a href="beta-0.20.3.html" aria-current="page">Release notes</a>
+    </nav>
+    <a class="github external" href="https://github.com/Team-silvortex/nuislang">GitHub</a>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div class="intro">
+        <p class="eyebrow">Release notes / <time datetime="2026-12-13">13 Dec 2026</time></p>
+        <h1>Nuis <em>beta-0.20.3</em></h1>
+        <p>Build a single NSB from a multi-domain Nuis file and run two simulated devices concurrently.</p>
+        <div class="actions">
+          <a class="button external" href="https://github.com/Team-silvortex/nuislang/tree/9aa3c1bfb09cf8a8959890cea293169b459f3d94">Browse source</a>
+          <a class="button secondary external" href="https://github.com/Team-silvortex/nuislang/compare/d14f8545...9aa3c1bfb09cf8a8959890cea293169b459f3d94">Changes since 0.20.2</a>
+        </div>
+      </div>
+      <div class="orbit" aria-hidden="true">
+        <canvas></canvas>
+        <img src="../nuis-logo/Nuis_Logo.svg" alt="" width="320" height="320">
+      </div>
+    </div>
+    <section class="notes" aria-labelledby="changes">
+      <h2 id="changes">What changed</h2>
+      <article>
+        <h3>Build one file, run one image</h3>
+        <p><code>nuisc build-device</code> resolves the source imports and Data pipes. Nsld links host YIR, the two device programs and their clock contracts into one NSB. The host runner can launch it without the project or a separate manifest.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/9aa3c1bfb09cf8a8959890cea293169b459f3d94/examples/device_chain.ns">Read the device chain</a>
+      </article>
+      <article>
+        <h3>Let independent devices finish in either order</h3>
+        <p>Two workers read the same input from Data. One multiplies it by seven. The other subtracts it from eleven. Each result can be published while the other is still in flight. The CPU adds them only after both commits.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/9aa3c1bfb09cf8a8959890cea293169b459f3d94/examples/device_fork_join.ns">Read the fork and join</a>
+      </article>
+      <article>
+        <h3>Check the clock before dispatch</h3>
+        <p>The loader checks the image against the host's static registrations and the dependencies in YIR. It refuses a missing commit edge or an unnecessary wait that would serialize the two independent branches.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/9aa3c1bfb09cf8a8959890cea293169b459f3d94/docs/reference/nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join">Inspect the clock contract</a>
+      </article>
+    </section>
+    <section class="notes" aria-labelledby="scope">
+      <h2 id="scope">What we tested</h2>
+      <p>With input <code>6</code>, the workers compute <code>42</code> and <code>5</code>. Holding either completion receipt until the other result is published gives one CPU join and a result of <code>47</code>. Run <code>bash scripts/check-mock-device.sh</code> to reproduce both orders.</p>
+      <p>This profile runs two simulated instruction sets on host threads. It does not measure physical accelerator performance or add new default language domains.</p>
+      <p>Source checkpoint <a href="https://github.com/Team-silvortex/nuislang/commit/9aa3c1bfb09cf8a8959890cea293169b459f3d94"><code>9aa3c1bf</code></a>. The Git snapshot identifies this release independently of Cargo versions.</p>
+      <div class="actions">
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-beta-0.20.0-release-checklist.md">Reproduce the checks</a>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-beta-0.20.0-snapshot.md">Git snapshot</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="32" height="32" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <a href="https://github.com/Team-silvortex/nuislang/blob/main/LICENSE">MIT License</a>
+    <a class="external" href="https://github.com/Team-silvortex/nuislang/issues">Report an issue</a>
+  </footer>
+</body>
+</html>
