@@ -6,13 +6,29 @@ Audit date: 2026-12-13. The filename tracks the minor entry.
 | --- | --- | --- |
 | Previous minor tip, beta-0.19.9 | `6263f57f` | 2026-12-07 |
 | Minor entry, beta-0.20.0 | `0364202d` | 2026-12-12 |
-| Latest committed patch at this audit, beta-0.20.1 | `3008bbde` | 2026-12-13 |
+| Patch, beta-0.20.1 | `3008bbde` | 2026-12-13 |
+| Latest committed patch at this audit, beta-0.20.2 | `d14f8545` | 2026-12-13 |
 
 Resolve release commits from Git, not the branch tip or Cargo package versions:
 
 ```sh
 git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]*$'
 ```
+
+## beta-0.20.2
+
+The [release notes](../../site/beta-0.20.2.html) for
+[`d14f8545`](https://github.com/Team-silvortex/nuislang/commit/d14f85458e017028769e1d4b5f159ea0ee4c1f7b)
+distinguish a [lost Finish reply](../reference/nuis-artifact-file-publication-v1.md#lost-finish-receipt)
+after commit from a [failed stream install](../reference/nuis-artifact-file-publication-v1.md#provider-stream-install-rollback)
+before commit. The former preserves the new results; the latter restores the
+previous frames, receipt and stream. The M2 checks cover shrinking and growing
+the stream and [retrying an image upgrade](../reference/nuis-artifact-file-publication-v1.md#retry-after-retirement-rollback)
+after a returned error. They do not demonstrate crash recovery.
+
+An [isolated scalar device](../reference/nustar-capability-split-boundary.md#test-only-scalar-device)
+exercises registry-based package selection, lowering, scheduling and YIR
+reference execution. It adds no public domain or native hardware backend.
 
 ## beta-0.20.1
 

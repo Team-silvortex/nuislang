@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nuis beta-0.20.2 | Release notes</title>
+  <meta name="description" content="Recover from interrupted image upgrades and frame publication, and try a test-only execution domain through the Nuis compiler.">
+  <meta name="theme-color" content="#090911">
+  <meta property="og:title" content="Nuis beta-0.20.2 | Release notes">
+  <meta property="og:description" content="Recover from interrupted image upgrades and frame publication, and try a test-only execution domain through the Nuis compiler.">
+  <meta property="og:image" content="https://team-silvortex.github.io/nuislang/nuis-logo/Nuis_Social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Nuis: one language, many targets">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../nuis-logo/Nuis_Logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="orbit.js"></script>
+</head>
+<body class="release">
+  <header class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="44" height="44" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <nav aria-label="Main">
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/docs">Docs</a>
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/examples">Examples</a>
+      <a href="beta-0.20.2.html" aria-current="page">Release notes</a>
+    </nav>
+    <a class="github external" href="https://github.com/Team-silvortex/nuislang">GitHub</a>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div class="intro">
+        <p class="eyebrow">Release notes / <time datetime="2026-12-13">13 Dec 2026</time></p>
+        <h1>Nuis <em>beta-0.20.2</em></h1>
+        <p>Recover from interrupted image upgrades and frame publication, and try a test-only execution domain through the Nuis compiler.</p>
+        <div class="actions">
+          <a class="button external" href="https://github.com/Team-silvortex/nuislang/tree/d14f85458e017028769e1d4b5f159ea0ee4c1f7b">Browse source</a>
+          <a class="button secondary external" href="https://github.com/Team-silvortex/nuislang/compare/3008bbde...d14f85458e017028769e1d4b5f159ea0ee4c1f7b">Changes since 0.20.1</a>
+        </div>
+      </div>
+      <div class="orbit" aria-hidden="true">
+        <canvas></canvas>
+        <img src="../nuis-logo/Nuis_Logo.svg" alt="" width="320" height="320">
+      </div>
+    </div>
+    <section class="notes" aria-labelledby="changes">
+      <h2 id="changes">What changed</h2>
+      <article>
+        <h3>Retry an upgrade in place</h3>
+        <p>If an image upgrade fails after retiring the old shader, the installer restores the previous executable, manifest and shader. Retry the same artifact in the same directory without moving user files.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/d14f85458e017028769e1d4b5f159ea0ee4c1f7b/docs/reference/nuis-artifact-file-publication-v1.md#retry-after-retirement-rollback">Upgrade recovery</a>
+      </article>
+      <article>
+        <h3>Keep the last committed frames together</h3>
+        <p>Nsdb rolls back the frame files and provider receipt if installing the new result stream fails. If the stream was already committed but the final reply was lost, the client reports an error without replaying the draws.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/d14f85458e017028769e1d4b5f159ea0ee4c1f7b/docs/reference/nuis-artifact-file-publication-v1.md#lost-finish-receipt">Where a frame becomes durable</a>
+      </article>
+      <article>
+        <h3>Exercise a new domain without new hardware</h3>
+        <p>A test registry maps <code>mod mock</code> to <code>lab.scalar-device</code>. CPU and Data exchange values with a simulated multiplier on its own lane. The six public domains stay unchanged.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/d14f85458e017028769e1d4b5f159ea0ee4c1f7b/docs/reference/nustar-capability-split-boundary.md#test-only-scalar-device">Run the reference test</a>
+      </article>
+    </section>
+    <section class="notes" aria-labelledby="scope">
+      <h2 id="scope">What we tested</h2>
+      <p>On an Apple M2, stage0 and a component-seeded candidate each recovered a one-frame result after a two-frame publication failed. Restarting in place produced fresh color and grayscale frames. These checks cover reported filesystem errors, not recovery from power loss. The scalar device runs in the YIR reference executor, not on a physical accelerator.</p>
+      <p>Source checkpoint <a href="https://github.com/Team-silvortex/nuislang/commit/d14f85458e017028769e1d4b5f159ea0ee4c1f7b"><code>d14f8545</code></a>. The Git snapshot identifies this release independently of Cargo versions.</p>
+      <div class="actions">
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-beta-0.20.0-release-checklist.md">Reproduce the checks</a>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-beta-0.20.0-snapshot.md">Git snapshot</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="32" height="32" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <a href="https://github.com/Team-silvortex/nuislang/blob/main/LICENSE">MIT License</a>
+    <a class="external" href="https://github.com/Team-silvortex/nuislang/issues">Report an issue</a>
+  </footer>
+</body>
+</html>

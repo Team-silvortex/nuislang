@@ -33,7 +33,9 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 The repository is on `beta-0.20.*`. Git history is authoritative; Cargo and protocol versions are independent.
 See the [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
 [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md) and [versioning index](docs/versioning/README.md).
-The ns-nova Metal preview supports [standalone image replacement](docs/reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement).
+[beta-0.20.2](site/beta-0.20.2.html) covers [image upgrade rollback](docs/reference/nuis-artifact-file-publication-v1.md#rollback-after-shader-retirement),
+[frame publication recovery](docs/reference/nuis-artifact-file-publication-v1.md#provider-stream-install-rollback)
+and a [test-only scalar device](docs/reference/nustar-capability-split-boundary.md#test-only-scalar-device).
 
 The mainline is **ns-nova application-led development**: grow one Nuis-owned
 interactive image application, fix the foundation gaps it exposes, measure

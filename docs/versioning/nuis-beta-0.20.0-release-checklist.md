@@ -20,6 +20,9 @@ Check the current task, staged input and callback commit boundaries separately:
 cargo test --locked -p nuis --bin nuis dev_tensor -- --test-threads=1
 cargo test --locked -p yir-runtime-host --lib event_stream::commit_tests
 cargo test --locked -p yir-domain-shader --lib fragment_resources
+cargo test --locked -p nuisc --lib tests_mock_device
+cargo test --locked -p nuis-artifact --lib file_publication
+cargo test --locked -p nsdb --lib provider_runtime_result_stream
 ```
 
 On Apple Silicon with Metal and a desktop session, run the device tests:
@@ -42,6 +45,12 @@ For the slot gate, compare each compiler's [standalone delivery](../reference/nu
 with its own control. The [in-place replacement](../reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement)
 must retire only obsolete generated shaders, keep both user files outside
 the publication report and reproduce both Metal frames.
+
+For beta-0.20.2 run the additional fault injections in
+[shortening](../reference/nuis-artifact-file-publication-v1.md#short-provider-stream-rollback)
+and [growing](../reference/nuis-artifact-file-publication-v1.md#growing-provider-stream-rollback)
+the provider stream. Verify the previous publication before restarting,
+then check the newly committed frame count and both user files.
 
 Check [the actual request, fence and release evidence](../reference/nuis-bootstrap-token-hex.md#unix-upload-carriers).
 An over-budget refusal and a failed adapter both exit 83 but only the latter
