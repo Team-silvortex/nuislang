@@ -118,8 +118,10 @@ pub use model::{
 #[cfg(all(unix, feature = "carrier-probes"))]
 #[doc(hidden)]
 pub use provider_carrier_channel_unix::watch::{
-    fail_next_metal_entry, take_carrier_releases, take_worker_exit, with_carrier_probe,
-    WorkerExitProbe,
+    change_next_metal_sealed_pixel, change_next_received_output,
+    change_next_received_output_and_lose_close, fail_next_metal_entry, fail_next_metal_output_seal,
+    take_carrier_releases, take_host_output_rejection, take_worker_exit, with_carrier_probe,
+    worker_dispatch_count, HostOutputRejectionProbe, WorkerExitProbe,
 };
 pub use provider_conformance_capsule::{
     data_reference_conformance_capsule, replay_provider_conformance_capsule,

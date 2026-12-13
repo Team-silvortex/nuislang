@@ -10,6 +10,8 @@ use crate::project::{LoadedProject, ProjectCompilationPlan};
 
 const COMPILE_CACHE_EPOCH: &str = "2026-08-12-host-object-handoff-v2";
 
+#[path = "cache_build_outputs.rs"]
+mod cache_build_outputs;
 #[path = "cache_entry.rs"]
 mod cache_entry;
 #[path = "cache_fingerprint.rs"]
@@ -29,6 +31,7 @@ mod cache_tests;
 #[path = "cache_types.rs"]
 mod cache_types;
 
+pub(crate) use cache_build_outputs::BuildOutputs;
 pub use cache_entry::{
     compile_cache_status, compile_cache_status_with_plan, lookup_compile_cache,
     restore_compile_cache, store_compile_cache,

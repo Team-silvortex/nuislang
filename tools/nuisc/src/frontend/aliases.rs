@@ -190,6 +190,11 @@ pub(crate) fn lower_module_const_items(
     struct_table: &BTreeMap<String, NirStructDef>,
 ) -> Result<(Vec<NirConstItem>, BTreeMap<String, ModuleConstValue>), String> {
     let mut available_consts = imported_consts.clone();
+    let shader_literals = if module.domain == "shader" {
+        crate::shader_source::shader_literals(module)?
+    } else {
+        BTreeMap::new()
+    };
     let mut lowered_items = Vec::new();
     let mut local_consts = BTreeMap::new();
     for constant in &module.consts {
@@ -219,6 +224,7 @@ pub(crate) fn lower_module_const_items(
             infer_nir_expr_type(&lowered_value, &type_bindings, signatures, struct_table);
         let final_type = resolve_declared_or_inferred(&constant.name, expected, inferred)?;
         let lowered = ModuleConstValue {
+            is_shader_literal: shader_literals.contains_key(constant.name.as_str()),
             visibility: lower_visibility(constant.visibility),
             ty: final_type.clone(),
             value: lowered_value.clone(),

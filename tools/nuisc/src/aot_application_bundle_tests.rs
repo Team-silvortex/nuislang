@@ -106,6 +106,9 @@ mod policy_tests;
 #[path = "aot_application_effect_call_tests.rs"]
 mod effect_call_tests;
 
+#[path = "aot_render_assets_tests.rs"]
+mod render_assets;
+
 #[test]
 fn native_inputs_reject_rehashed_llvm_bundle_and_profile_drift() {
     let fixture = fixture_for_mode("native-session-aot-bundle:counter");
@@ -206,6 +209,24 @@ fn headless_standalone_verification_retains_bound_inputs_without_original_sideca
             .unwrap();
     assert!(report.artifact_roundtrip_verified);
     assert_eq!(report.packaging_mode, "headless-aot-bundle");
+}
+
+#[test]
+fn headless_standalone_verification_rejects_unrecoverable_project_shader() {
+    let fixture = fixture();
+    let path = fixture.0.join("nuis.compiled.artifact");
+    let mut artifact = crate::aot::parse_nuis_compiled_artifact(&path).unwrap();
+    // The embedded host checkpoints are intact, but cannot produce this extra asset.
+    artifact.build_manifest_source.push_str(
+        "\n[[artifact_hash]]\nkind = \"domain_code_asset_shader_render_0\"\n\
+         path = \"missing/project.metal\"\nbytes = 9\nfnv1a64 = \"0x0123456789abcdef\"\n",
+    );
+    artifact.build_manifest_bytes = artifact.build_manifest_source.len();
+    crate::aot::write_nuis_compiled_artifact(&path, &artifact).unwrap();
+    let Err(error) = crate::aot::verify_nuis_compiled_artifact(&path) else {
+        panic!("a missing project shader passed standalone verification");
+    };
+    assert!(error.contains("restored Shader render assets"), "{error}");
 }
 
 #[test]

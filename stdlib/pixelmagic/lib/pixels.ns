@@ -160,11 +160,13 @@ mod cpu PixelMagicPixels {
       offset: header.offset + 3 * (header.width * y + x), row_bytes: size.width * 3, stride: 3 * header.width, rows: size.height };
   }
 
-  fn sample_saved_ppm(i: i64, width: i64, span: i64, rows: i64, base: i64, flip_x: bool) -> i64 {
-    let col: i64 = i % 32;
-    let source_col: i64 = if flip_x { 31 - col } else { col };
-    let sx: i64 = source_col * span / 32;
-    let sy: i64 = (i / 32) * rows / 24;
+  fn sample_saved_ppm(
+    i: i64, width: i64, span: i64, rows: i64, base: i64, flip_x: bool, grid_w: i64, grid_h: i64
+  ) -> i64 {
+    let col: i64 = i % grid_w;
+    let source_col: i64 = if flip_x { grid_w - 1 - col } else { col };
+    let sx: i64 = source_col * span / grid_w;
+    let sy: i64 = (i / grid_w) * rows / grid_h;
     let offset: i64 = base + 3 * (sx + width * sy);
     return 4278190080 + session_input_byte(offset) + 256 * session_input_byte(offset + 1)
       + 65536 * session_input_byte(offset + 2);
@@ -195,8 +197,17 @@ mod cpu PixelMagicPixels {
   }
 
   pub fn fill_sized_preview(pixels: ref Buffer, zoom: i64, x: i64, y: i64, size: CropSize, flip_x: bool) -> bool {
+    return fill_preview_grid(pixels, zoom, x, y, size, flip_x, 32, 24);
+  }
+
+  /// Sample a source rectangle into an independent row-major destination grid.
+  /// Reject invalid axes or a mismatched allocation before writing any texels.
+  pub fn fill_preview_grid(
+    pixels: ref Buffer, zoom: i64, x: i64, y: i64, size: CropSize, flip_x: bool, grid_w: i64, grid_h: i64
+  ) -> bool {
     if zoom != 1 && zoom != 2 { return false; }
-    if pixels.len != 768 { return false; }
+    if grid_w < 1 || grid_h < 1 || grid_w > 2048 || grid_h > 2048 { return false; }
+    if pixels.len != grid_w * grid_h { return false; }
     let header: PpmHeader = saved_ppm_header();
     let selectable: bool = fits_crop(header, size);
     if header.width == 0 || (zoom == 2 && !selectable) { return false; }
@@ -204,13 +215,16 @@ mod cpu PixelMagicPixels {
     let rows: i64 = if zoom == 2 { size.height } else { header.height };
     if x < 0 || y < 0 || x > header.width - span || y > header.height - rows { return false; }
     let base: i64 = header.offset + 3 * (x + header.width * y);
-    return fill_saved_texels(pixels, header.width, span, rows, base, flip_x);
+    return fill_saved_texels(pixels, header.width, span, rows, base, flip_x, grid_w, grid_h);
   }
 
-  fn fill_saved_texels(pixels: ref Buffer, width: i64, span: i64, rows: i64, base: i64, flip_x: bool) -> bool {
+  fn fill_saved_texels(
+    pixels: ref Buffer, width: i64, span: i64, rows: i64, base: i64, flip_x: bool, grid_w: i64, grid_h: i64
+  ) -> bool {
     let i: i64 = 0;
-    while i < 768 {
-      pixels[i] = sample_saved_ppm(i, width, span, rows, base, flip_x);
+    let end: i64 = pixels.len;
+    while i < end {
+      pixels[i] = sample_saved_ppm(i, width, span, rows, base, flip_x, grid_w, grid_h);
       let i: i64 = i + 1;
     }
     return true;

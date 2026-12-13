@@ -589,6 +589,9 @@ fn lower_expr_with_context(input: ExprLoweringInput<'_>) -> Result<NirExpr, Stri
             }
         }
         AstExpr::FieldAccess { base, field } => {
+            if let Some(value) = super::const_assembly::qualified_shader_literal(expr, bindings, module_consts) {
+                return Ok(NirExpr::Int(value));
+            }
             if let Some(base_path) = super::render_field_access_path(base) {
                 let qualified_name = format!("{base_path}.{field}");
                 if let Some(definition) = struct_table.get(&qualified_name) {

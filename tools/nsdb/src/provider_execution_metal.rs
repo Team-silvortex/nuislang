@@ -47,15 +47,26 @@ fn prepare_worker_adapter(
         // Fault only the adapter invocation, never the admitted request or
         // upload. The runner validates the storage carrier before stage lookup.
         #[cfg(feature = "carrier-probes")]
-        let vertex = if !request.runtime_uploads.is_empty()
-            && crate::provider_carrier_channel_unix::watch::take_missing_entry()
-        {
+        use crate::provider_carrier_channel_unix::watch::{take_metal_fault, MetalProbeFault};
+        #[cfg(feature = "carrier-probes")]
+        let fault = if request.runtime_uploads.is_empty() {
+            None
+        } else {
+            take_metal_fault()
+        };
+        #[cfg(feature = "carrier-probes")]
+        let vertex = if fault == Some(MetalProbeFault::MissingEntry) {
             "nuis_probe_missing_vertex".to_owned()
         } else {
             vertex
         };
+        use crate::provider_runner_metal_render::prepare_rgba8_render_worker_invocation;
+        #[cfg(feature = "carrier-probes")]
+        let prepared = prepare_rgba8_render_worker_invocation(cache, fault)?;
+        #[cfg(not(feature = "carrier-probes"))]
+        let prepared = prepare_rgba8_render_worker_invocation(cache)?;
         (
-            crate::provider_runner_metal_render::prepare_rgba8_render_worker_invocation(cache)?,
+            prepared,
             vec![
                 format!("literal:{vertex}"),
                 format!("literal:{}", render.fragment_entry),

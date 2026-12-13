@@ -82,7 +82,7 @@ finite compiler-module migration plan.
 | `nuisc/native-scalar-record-session-profile` | stable/100 | Closed admitted scalar/value-record profile only, including direct-return and source-free delivery; not owned resources or arbitrary control. |
 | `nuisc/native-resource-session-callbacks` | active/95 | Checked Result callbacks preserve ownership across paired joins; explicit/inferred/aliased i64 shadows have lexical identities and source-free delivery. Record helper calls, captured writes, arbitrary layouts, windows and provider completion remain open. |
 | `application-session/lifecycle-failure-resource-safety` | active/25 | Close during replacement distinguishes drain, rejection (83), interruption (87) and invalid completion (88). Account for all resources across cancellation, resize and backpressure. |
-| `shader/shader-resource-bindings` | active/50 | [Shared layout admission](nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings) checks the verified asset, declaration and live payload. [Adapter failure after upload](nuis-bootstrap-token-hex.md#adapter-failure-after-upload) separates worker exit and final Unix reference release. Test a failed output write after device completion next. |
+| `shader/shader-resource-bindings` | active/50 | [Layout admission](nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings) checks asset, declaration and payload. Both compilers rendered [shared slots](nuis-bootstrap-token-hex.md#shared-slot-declarations) and [equal-length grids](nuis-bootstrap-token-hex.md#equal-length-grid-comparison) without editing the host. [In-place switching](nuis-bootstrap-token-hex.md#in-place-slot-switching) excludes user files; [detached restoration](nuis-bootstrap-token-hex.md#detached-cache-restoration) checks cache bytes independently of the first output. [Single-file delivery](nuis-bootstrap-token-hex.md#standalone-slot-delivery) preserved both 11/7 draws and window pixels. Both lanes [rejected drift and repaired in place](nuis-bootstrap-token-hex.md#post-restore-shader-drift). [11/7 to 2/3 and back](nuis-artifact-file-publication-v1.md#standalone-image-replacement) preserved user files and clean window receipts. Next: keep a working installation launchable after a rejected upgrade. |
 | `ns-nova/interactive-image-workflow` | active/40 | [Control and recovery windows](nuis-bootstrap-token-hex.md#window-to-batch-handoff) edit, undo, replace and crop twice. Strict batch consumes each raw export. Keep document, delivery and terminal outcomes correlated across clients. |
 | `ns-nova/sustained-runtime-performance` | early/0 | Repeatable cold/warm and sustained measurements with semantic and resource checks. |
 | `bootstrap/compiler-component-ownership-transfer` | early/70 | Nine [native frontend components](nuis-bootstrap-token-hex.md#seed-the-next-generation); both generations exercise cold handoffs and a CLI with exactly one selected RHS write. For strict image, both generations match stage0 at build time. On [live M2 Metal](nuis-bootstrap-token-hex.md#live-image-delivery), stage0 and one seeded candidate each delivered two pixel-checked frames with matching Nuis state. The same compiler pair passed the separate window check; neither result transfers AST ownership. |
@@ -101,8 +101,8 @@ native CPU dispatch (active/60) and resource callbacks (active/95). The
 lower-scored lifecycle node cannot start until the persistent session closes.
 No dependency or selection rule changed. Preserve a common record of the
 source region, binding identities, dispatch, completion, delivery and final
-outcome before measuring sustained performance. A 32x24 sampled upload from
-variable-sized files is still fixed storage, not dynamic texture support.
+outcome before measuring sustained performance. The 32x24, 40x20 and 20x40
+builds each use a fixed storage layout. None demonstrates dynamic texture resizing.
 
 ### Desktop Reproduction
 

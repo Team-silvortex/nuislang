@@ -1,3 +1,5 @@
+#[path = "shader_source_constants.rs"]
+mod shader_source_constants;
 #[path = "shader_source_normalize.rs"]
 mod shader_source_normalize;
 #[path = "shader_source_summary.rs"]
@@ -8,6 +10,7 @@ mod shader_source_syntax;
 #[path = "shader_source_tests.rs"]
 mod shader_source_tests;
 
+pub(crate) use shader_source_constants::{expand_inline_constants, shader_literals};
 pub(crate) use shader_source_normalize::normalize_inline_wgsl_source;
 pub(crate) use shader_source_summary::{
     strip_comments_preserving_shape, summarize_inline_wgsl_source, InlineWgslBindingSummary,

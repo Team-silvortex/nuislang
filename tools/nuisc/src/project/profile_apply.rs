@@ -64,8 +64,9 @@ pub(super) fn apply_support_module_profile(
                 &project_resource_kind("shader", abi_resolution)?,
             );
             materialize_default_shader_target_config(ast, module, abi_resolution)?;
+            let literals = crate::shader_source::shader_literals(ast)?;
             for stmt in &profile.body {
-                apply_shader_profile_stmt(ast, stmt, module, &int_bindings)?;
+                apply_shader_profile_stmt(ast, stmt, module, &int_bindings, &literals)?;
             }
         }
         "kernel" => {
@@ -206,6 +207,7 @@ fn apply_shader_profile_stmt(
     stmt: &AstStmt,
     module: &mut YirModule,
     int_bindings: &BTreeMap<String, i64>,
+    literals: &BTreeMap<&str, i64>,
 ) -> Result<(), String> {
     if let Some((node_name, value)) = extract_profile_int_binding(stmt) {
         let name = format!(
@@ -267,11 +269,12 @@ fn apply_shader_profile_stmt(
             instruction: "inline_wgsl".to_owned(),
             args: vec![
                 expect_text_arg(args, 0, "shader_inline_wgsl")?,
-                crate::shader_source::normalize_inline_wgsl_source(&expect_text_arg(
-                    args,
-                    1,
-                    "shader_inline_wgsl",
-                )?)?,
+                crate::shader_source::normalize_inline_wgsl_source(
+                    &crate::shader_source::expand_inline_constants(
+                        &expect_text_arg(args, 1, "shader_inline_wgsl")?,
+                        |name| literals.get(name).copied(),
+                    )?,
+                )?,
             ],
         },
         _ => return Ok(()),

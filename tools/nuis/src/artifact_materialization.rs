@@ -60,6 +60,7 @@ fn render_artifact_materialization_json(
 fn materialize_artifact_bundle(input: &Path, output_dir: &Path) -> Result<Vec<PathBuf>, String> {
     let artifact = load_frontdoor_compiled_artifact(input)?;
     nuisc::aot::validate_nuis_compiled_artifact_layout(input, &artifact)?;
+    let previous = nuisc::aot::PublishedRenderAssets::capture(output_dir);
     fs::create_dir_all(output_dir)
         .map_err(|error| format!("failed to create `{}`: {error}", output_dir.display()))?;
     let envelope_path = output_dir.join("nuis.executable.envelope.toml");
@@ -88,6 +89,17 @@ fn materialize_artifact_bundle(input: &Path, output_dir: &Path) -> Result<Vec<Pa
             .map_err(|error| error.to_string())?,
     );
     nuisc::aot::verify_build_manifest(&output_dir.join("nuis.build.manifest.toml"))?;
+    let manifest = nuis_artifact::parse_build_manifest_from_source(
+        &relocated_artifact.build_manifest_source,
+        &output_dir.join("nuis.build.manifest.toml"),
+    )
+    .map_err(|err| err.to_string())?;
+    written.extend(
+        manifest
+            .artifact_hashes
+            .into_iter()
+            .map(|row| PathBuf::from(row.path)),
+    );
     #[cfg(unix)]
     if artifact.packaging_mode != "nuis-self-contained-image" {
         use std::os::unix::fs::PermissionsExt;
@@ -95,6 +107,9 @@ fn materialize_artifact_bundle(input: &Path, output_dir: &Path) -> Result<Vec<Pa
         let binary = output_dir.join(&artifact.binary_name);
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))
             .map_err(|error| format!("cannot restore executable permissions: {error}"))?;
+    }
+    if let Some(previous) = previous {
+        previous.retire_replaced(&written)?;
     }
     written.sort();
     written.dedup();

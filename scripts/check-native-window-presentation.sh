@@ -2,6 +2,11 @@
 # Opt-in desktop witness: opens a window and needs a live Apple Metal provider.
 set -euo pipefail
 registration=window
+if [[ $# == 5 && $1 == --reload-grid-pair ]]; then
+  tall0=$(cd "$4" && pwd -P)
+  tall1=$(cd "$5" && pwd -P)
+  set -- "$1" "$2" "$3"
+fi
 if [[ $# == 5 && ( $1 == --batch-pair || $1 == --crop-filter-pair ) ]]; then
   batch0=$(cd "$4" && pwd -P)
   batch1=$(cd "$5" && pwd -P)
@@ -14,13 +19,14 @@ if [[ $# == 2 && ( $1 == --ppm || $1 == --reload ) ]]; then
   tile_input=$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")
   registration=tile
   if [[ $1 == --reload ]]; then registration=reload; fi
-elif [[ $# == 3 && ( $1 == --bundle-pair || $1 == --rejection-pair || $1 == --disconnect-pair || $1 == --completion-pair || $1 == --tile-pair || $1 == --reload-pair || $1 == --reload-size-pair || $1 == --reload-gray-pair || $1 == --crop-filter-pair || $1 == --reload-close-pair || $1 == --reload-reject-pair ) ]]; then
+elif [[ $# == 3 && ( $1 == --bundle-pair || $1 == --rejection-pair || $1 == --disconnect-pair || $1 == --completion-pair || $1 == --tile-pair || $1 == --reload-pair || $1 == --reload-size-pair || $1 == --reload-gray-pair || $1 == --crop-filter-pair || $1 == --reload-close-pair || $1 == --reload-grid-pair || $1 == --reload-slots-pair || $1 == --reload-output-pair || $1 == --reload-reject-pair ) ]]; then
   stage0=$(cd "$2" && pwd -P)
   candidate=$(cd "$3" && pwd -P)
   [[ ! "$stage0" -ef "$candidate" ]] || { echo "expected two independently built bundles" >&2; exit 2; }
 elif [[ $# -gt 1 || ( $# -eq 1 && $1 != --interactive ) ]]; then
-  echo "usage: bash scripts/check-native-window-presentation.sh [--interactive | --ppm FILE | --reload FILE | {--bundle-pair|--tile-pair|--reload-pair|--reload-size-pair|--reload-gray-pair|--crop-filter-pair|--reload-close-pair|--reload-reject-pair|--rejection-pair|--disconnect-pair|--completion-pair} STAGE0_OUT CANDIDATE_OUT]" >&2
+  echo "usage: bash scripts/check-native-window-presentation.sh [--interactive | --ppm FILE | --reload FILE | {--bundle-pair|--tile-pair|--reload-pair|--reload-size-pair|--reload-gray-pair|--crop-filter-pair|--reload-close-pair|--reload-grid-pair|--reload-slots-pair|--reload-output-pair|--reload-reject-pair|--rejection-pair|--disconnect-pair|--completion-pair} STAGE0_OUT CANDIDATE_OUT]" >&2
   echo "       {--batch-pair|--crop-filter-pair} RELOAD_STAGE0 RELOAD_CANDIDATE BATCH_STAGE0 BATCH_CANDIDATE" >&2
+  echo "       --reload-grid-pair WIDE_STAGE0 WIDE_CANDIDATE [TALL_STAGE0 TALL_CANDIDATE]" >&2
   exit 2
 fi
 if [[ $(uname -s) != Darwin ]]; then
@@ -55,6 +61,25 @@ fi
 build_wire_probe() {
   cargo rustc --locked -j1 -p nuis --example window_wire_probe --features live-window-probes -- --cfg nuis_window_wire_probe
 }
+if [[ ${1:-} == --reload-slots-pair || ${1:-} == --reload-grid-pair ]]; then
+  build_wire_probe
+  args=("$scratch" "$target/debug/examples/window_wire_probe" "$stage0" "$candidate")
+  if [[ $1 == --reload-grid-pair ]]; then
+    if [[ -n ${tall0:-} ]]; then
+      args=(--grids "${args[@]}" "$tall0" "$tall1")
+    else
+      args=(--grid "${args[@]}")
+    fi
+  fi
+  python3 -B scripts/check-native-window-slots.py "${args[@]}"
+  exit
+fi
+if [[ ${1:-} == --reload-output-pair ]]; then
+  build_wire_probe
+  bash scripts/check-native-window-reload.sh "$scratch" "$target/debug/nuis" "$stage0" "$candidate" \
+    "$target/debug/examples/window_wire_probe" "$1"
+  exit
+fi
 if [[ ${1:-} == --reload-size-pair ]]; then
   build_wire_probe
   python3 -B scripts/check-native-window-selection-size.py "$scratch" "$target/debug/nuis" "$stage0" "$candidate" \

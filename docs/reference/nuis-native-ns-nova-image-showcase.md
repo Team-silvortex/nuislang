@@ -174,6 +174,15 @@ the content-identified code asset, the provider request's declared slots and
 count, and the runtime draw's immutable arguments. Agreement between the
 last two cannot override the first.
 
+The [Nuis sampler](../../stdlib/pixelmagic/lib/pixels.ns) takes the source
+rectangle and destination grid separately. The showcase uses the grid for
+allocation, checkerboard and tile generation, and saved-image sampling.
+The strict callback requires a fixed allocation of 1 to 1024 elements:
+two i64 arrays (Buffer and snapshot) occupy at most 16 KiB before packing
+as u32 for upload. A constant product such as `40 * 20` is folded before
+admission. An oversized product reports the requested count and limit.
+The inline shader must still declare the matching array and UV indexing.
+
 1. [ShaderFragmentLayout](../../crates/yir-domain-shader/src/fragment_resources.rs)
    reads the emitted reflection markers. The bounded layout admits at most one
    f32x4 uniform and one contiguous read-only u32 array, in distinct slots.
@@ -192,8 +201,21 @@ last two cannot override the first.
    descriptor before the reply. For each sequence, the result stream must
    agree on source YIR, module, instruction, node, resource and arguments.
    The payload hash, all RGBA bytes, physical completion order and delivered
-   pixels are checked independently. The probe discovers the storage slot;
-   the showcase oracle still requires slots 2 and 3 and the 32x24 sample grid.
+   pixels are checked independently. The default showcase still requires
+   uniform 2 and storage 3. A [separate paired build](nuis-bootstrap-token-hex.md#relocated-fragment-slots)
+   requires uniform 11 and storage 7, with the same 32x24 sample grid.
+   The host draw and inline WGSL read the same public `UNIFORM_SLOT` and
+   `STORAGE_SLOT` declarations. Relocation edits only those two literals.
+   The compiler resolves them before YIR, not from the incoming request.
+   Returning either argument to its old slot on the live wire is rejected
+   before any worker send. Neither test infers expected slots from the reply.
+   The [equal-length builds](nuis-bootstrap-token-hex.md#resized-preview-grid)
+   keep slots 11 and 7. Only the two public grid literals in
+   [PixelMagicImageSurface](../../stdlib/pixelmagic/lib/image_surface.ns)
+   select 40x20 or 20x40. CPU sampling, allocation, WGSL extent and indexing
+   share those values. A valid 768-element upload is rejected before worker
+   dispatch. Both new layouts contain 800 elements, so they are distinguished
+   by checking the uploaded and displayed pixels, not by provider reflection.
 4. For [close during an in-memory crop](nuis-bootstrap-token-hex.md#held-draw-binding-identity),
    the probe saves the original request **before** signaling that the host
    can close. A session-local trace records the provider's actual replies
@@ -209,6 +231,21 @@ last two cannot override the first.
    also requires an actual worker exit and a released upload before the
    rejection. The failed logical request can only be closed, never retried
    or counted as a delivered frame.
+6. The [failed seal check](nuis-bootstrap-token-hex.md#completed-draw-without-publication)
+   observes an advancing physical clock even though the worker discards the
+   output. The clock is private test evidence, not a completion sent to the
+   window. A fresh session must advance beyond it.
+   The [sealed pixel check](nuis-bootstrap-token-hex.md#changed-pixels-after-sealing)
+   also requires the worker to reject a changed payload when the adapter
+   exited successfully and its declared hash matches the carrier header.
+7. [After transfer](nuis-bootstrap-token-hex.md#changed-pixels-after-transfer),
+   the host checks the received packet against the worker receipt before
+   admitting a frame. If a member fails validation, the entire output set
+   is dropped. The worker is retired at its next wire sequence; the failed
+   session request is not committed or retried.
+   A [lost internal close reply](nuis-bootstrap-token-hex.md#lost-worker-close-reply)
+   does not turn process exit into a successful window close. The primary
+   dispatch error remains visible and the worker cannot be reused.
 
 This does not parse arbitrary MSL or change the IPC or result stream format.
 The probe's request captures are temporary test evidence, not an application

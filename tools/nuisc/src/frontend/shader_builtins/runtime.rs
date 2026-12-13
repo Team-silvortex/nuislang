@@ -4,8 +4,27 @@ use std::collections::BTreeMap;
 
 use nuis_semantics::model::{AstExpr, NirExpr, NirTypeRef};
 
-use super::super::{i64_type, lower_expr, named_type};
+use super::super::{
+    const_assembly::qualified_shader_literal, i64_type, lower_expr,
+    lower_nested_expr_with_async_and_consts, named_type, NestedExprWithConstsInput,
+};
 use super::ShaderBuiltinInput;
+
+fn binding_slot(input: ShaderBuiltinInput<'_>, slot: &AstExpr) -> Result<i64, String> {
+    if let AstExpr::Int(value) = slot {
+        return Ok(*value);
+    }
+    let value =
+        qualified_shader_literal(slot, input.bindings, input.module_consts).ok_or_else(|| {
+            format!(
+                "{}(...) slot must be an integer literal or a qualified public shader i64 literal",
+                input.callee
+            )
+        })?;
+    u32::try_from(value)
+        .map(i64::from)
+        .map_err(|_| format!("{}(...) shader slot must fit u32", input.callee))
+}
 
 fn shader_packet_contract_for_type(packet_type_name: Option<&str>) -> String {
     match packet_type_name {
@@ -259,9 +278,7 @@ pub(super) fn lower_shader_runtime_builtin_call(
                     ))
                 }
             };
-            let AstExpr::Int(slot) = slot else {
-                return Err(format!("{callee}(...) slot must be an integer literal"));
-            };
+            let slot = binding_slot(input, slot)?;
             let layout = match layout {
                 Some(AstExpr::Text(layout)) => Some(layout.clone()),
                 Some(_) => return Err(format!("{callee}(...) layout must be a string literal")),
@@ -280,7 +297,7 @@ pub(super) fn lower_shader_runtime_builtin_call(
                 } else {
                     "storage_binding".to_owned()
                 },
-                slot: *slot,
+                slot,
                 layout,
                 profile_contract: None,
                 value: Box::new(lower_expr(
@@ -297,9 +314,7 @@ pub(super) fn lower_shader_runtime_builtin_call(
             let [slot, value] = args else {
                 return Err(format!("{callee}(...) expects 2 args"));
             };
-            let AstExpr::Int(slot) = slot else {
-                return Err(format!("{callee}(...) slot must be an integer literal"));
-            };
+            let slot = binding_slot(input, slot)?;
             let lowered_value = lower_expr(
                 value,
                 current_domain,
@@ -314,7 +329,7 @@ pub(super) fn lower_shader_runtime_builtin_call(
                 } else {
                     "storage_binding".to_owned()
                 },
-                slot: *slot,
+                slot,
                 layout: Some(if callee == "shader_packet_uniform_binding" {
                     "std140".to_owned()
                 } else {
@@ -334,13 +349,17 @@ pub(super) fn lower_shader_runtime_builtin_call(
             };
             let mut lowered_bindings = Vec::with_capacity(binding_args.len());
             for binding in binding_args {
-                lowered_bindings.push(lower_expr(
-                    binding,
-                    current_domain,
-                    bindings,
-                    signatures,
-                    struct_table,
-                    None,
+                lowered_bindings.push(lower_nested_expr_with_async_and_consts(
+                    NestedExprWithConstsInput {
+                        expr: binding,
+                        current_domain,
+                        current_function_is_async: input.current_function_is_async,
+                        bindings,
+                        module_consts: input.module_consts,
+                        signatures,
+                        struct_table,
+                        expected: None,
+                    },
                 )?);
             }
             NirExpr::ShaderBindSet {
@@ -375,7 +394,9 @@ pub(super) fn lower_shader_runtime_builtin_call(
             };
             NirExpr::ShaderInlineWgsl {
                 entry: entry.clone(),
-                source: source.clone(),
+                source: crate::shader_source::expand_inline_constants(source, |name| {
+                    input.module_consts.get(name)?.shader_literal()
+                })?,
             }
         }
         "shader_begin_pass" => {

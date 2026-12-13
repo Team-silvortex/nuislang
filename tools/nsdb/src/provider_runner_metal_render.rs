@@ -1,6 +1,8 @@
 #[cfg(all(test, target_os = "macos"))]
 use std::{fs, path::PathBuf, time::SystemTime};
 
+#[cfg(all(target_os = "macos", feature = "carrier-probes"))]
+use crate::provider_carrier_channel_unix::watch::MetalProbeFault;
 #[cfg(target_os = "macos")]
 use crate::provider_process_adapter::{
     ProviderProcessAdapterCache, ResolvedProviderProcessAdapter,
@@ -15,10 +17,25 @@ pub(crate) const METAL_RGBA8_RENDER_CONTRACT: &str = "nuis-metal-rgba8-render-pr
 #[cfg(target_os = "macos")]
 pub(crate) fn prepare_rgba8_render_worker_invocation(
     cache: &mut ProviderProcessAdapterCache,
+    #[cfg(feature = "carrier-probes")] fault: Option<MetalProbeFault>,
 ) -> Result<ResolvedProviderProcessAdapter<'_>, String> {
+    let source = METAL_RGBA8_RENDER_SOURCE;
+    // Adapter cache identities include the source. Never replace the normal runner.
+    #[cfg(feature = "carrier-probes")]
+    let source = match fault {
+        Some(MetalProbeFault::OutputSeal) => concat!(
+            "#define NUIS_PROBE_FAIL_OUTPUT_SEAL 1\n",
+            include_str!("../provider-runners/metal_rgba8_render.m")
+        ),
+        Some(MetalProbeFault::SealedPixel) => concat!(
+            "#define NUIS_PROBE_CHANGE_SEALED_PIXEL 1\n",
+            include_str!("../provider-runners/metal_rgba8_render.m")
+        ),
+        Some(MetalProbeFault::MissingEntry) | None => source,
+    };
     crate::provider_runner_metal::prepare_metal_worker_invocation(
         cache,
-        METAL_RGBA8_RENDER_SOURCE,
+        source,
         METAL_RGBA8_RENDER_CONTRACT,
     )
 }

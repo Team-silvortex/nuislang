@@ -72,9 +72,55 @@ fixed-extent example does not close either contract.
   [Metal adapter failure](reference/nuis-bootstrap-token-hex.md#adapter-failure-after-upload)
   releases it without committing the failed request. Both compiler lanes
   retained frame 0, exited 83 and reopened the same bundle at `Finish(1)`.
-- **Next proof:** fail output publication after GPU completion but before
-  the worker returns a frame. Check the fence and both carriers separately.
-  Do not infer device retirement from host descriptor release.
+- **Completed draw without publication:** the [output checks](reference/nuis-bootstrap-token-hex.md#completed-draw-without-publication)
+  distinguish a failed seal from a successful adapter whose sealed pixels
+  changed. Both workers discarded the result before transfer. Neither
+  window installed or drained it, and both reopened with a newer frame.
+- **After transfer:** the [receiving host](reference/nuis-bootstrap-token-hex.md#changed-pixels-after-transfer)
+  rejected a changed packet independently, released the received output
+  and retired the worker. Both compiler lanes kept frame 0 and reopened
+  the unchanged bundle. An internal worker close is not a window close.
+- **Lost worker close reply:** the [retirement check](reference/nuis-bootstrap-token-hex.md#lost-worker-close-reply)
+  observes process exit independently of the receipt. Both lanes preserved
+  the original dispatch error without repeating the close or the draw.
+- **Relocated bindings:** [both strict builds](reference/nuis-bootstrap-token-hex.md#relocated-fragment-slots)
+  used uniform 11 and storage 7. Returning just one binding to its old slot
+  produced zero worker sends. The same bundles then delivered color and gray
+  frames from identical 32x24 uploads and closed at `Finish(2)`.
+- **Storage extent:** [both builds](reference/nuis-bootstrap-token-hex.md#resized-preview-grid)
+  rejected a valid 768-element upload against an 800-element asset before any
+  worker send. Reopening used a 40x20 sample grid for the same 160x120 output.
+- **Shared grid:** [40x20 and 20x40](reference/nuis-bootstrap-token-hex.md#equal-length-grid-comparison)
+  now differ only in two Nuis shader constants. Both compiler lanes produced
+  the expected uploads and frames with identical 3200-byte storage lengths.
+- **Shared binding slots:** [both compilers](reference/nuis-bootstrap-token-hex.md#shared-slot-declarations)
+  moved the draw from 2/3 to 11/7 by changing just two shader constants.
+  Each rejected either stale slot before sending work and reopened successfully.
+- **Imported shader edits:** [both project caches](reference/nuis-bootstrap-token-hex.md#shader-only-cache-invalidation)
+  missed after a slot-only edit and hit on the next build. Restored YIR,
+  LLVM and Metal bindings matched independent clean builds.
+- **In-place builds:** [rollback and reapply](reference/nuis-bootstrap-token-hex.md#in-place-slot-switching)
+  hit the original 2/3 and 11/7 keys in both lanes. Each bundle kept just
+  the selected generated shader. A handwritten Metal file and an edited
+  note stayed out of the cache and survived both switches.
+- **Detached restoration:** [the CLI control](reference/nuis-bootstrap-token-hex.md#detached-cache-restoration)
+  hit after moving the original directory, rebuilt after a one-bit LLVM
+  edit even with an intact original, and hit after moving the repair.
+  Stage0 verified both lanes' manifests; all eight CLI launches exited 0.
+  The 11/7 window bundles also hit after relocation, repaired a one-bit
+  Metal edit and hit again with the rebuild directory absent.
+- **Standalone delivery:** [both 11/7 artifacts](reference/nuis-bootstrap-token-hex.md#standalone-slot-delivery)
+  restored from `nuis.compiled.artifact` alone after removing the projects,
+  builds and caches. The Metal asset, uploads, installed color and gray
+  frames and saved P6 matched the original sessions at `Finish(2)`.
+- **Post-restore drift:** [one-byte changes](reference/nuis-bootstrap-token-hex.md#post-restore-shader-drift)
+  to either the Metal or the render table failed before provider connection.
+  In-place recovery from the unchanged artifact restored both lanes' frames.
+- **Standalone upgrade:** [both compiler lanes](reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement)
+  switched 11/7 to 2/3 and back in one directory. Only superseded shaders
+  were retired; user files survived and the window matched the clean build.
+- **Next proof:** reject an inconsistent 2/3 render inventory without
+  disturbing a working 11/7 installation, then launch that installation.
 - **Where to change things:** edit state and selection semantics in the
   [Nuis showcase](../examples/projects/domains/ns_nova_image_showcase);
   transport and receipt checks belong to the host and provider. The

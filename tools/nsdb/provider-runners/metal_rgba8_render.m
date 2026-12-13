@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#include <errno.h>
 #include <limits.h>
 #include <math.h>
 #include <string.h>
@@ -42,8 +43,36 @@ static BOOL emitOutput(const uint8_t *bytes, NSUInteger length) {
         uint64_t hash = fnv1a64(bytes, length);
         uint8_t littleHash[8];
         for (NSUInteger index = 0; index < 8; index++) littleHash[index] = hash >> (index * 8);
-        if (pwrite((int)values[0], littleHash, 8, (off_t)values[3]) != 8) return NO;
-        printf("output_channel=inherited-fd\noutput_hash=%llu\n", hash);
+        int sealFd = (int)values[0];
+#ifdef NUIS_PROBE_FAIL_OUTPUT_SEAL
+        // Verify the actual carrier before losing just the adapter's descriptor.
+        uint64_t seal = 0;
+        NSMutableData *stored = [NSMutableData dataWithLength:length];
+        if (pread(sealFd, &seal, sizeof(seal), (off_t)values[3]) != sizeof(seal) || seal != 0
+            || pread(sealFd, stored.mutableBytes, length, (off_t)values[1]) != (ssize_t)length
+            || memcmp(stored.bytes, bytes, length) != 0 || close(sealFd) != 0) return NO;
+        sealFd = -1; // Never write to a descriptor number recycled by another thread.
+#endif
+        ssize_t sealed = pwrite(sealFd, littleHash, 8, (off_t)values[3]);
+        if (sealed != 8) {
+#ifdef NUIS_PROBE_FAIL_OUTPUT_SEAL
+            if (sealed < 0 && errno == EBADF) {
+                printf("probe_output_unsealed=%llu\n", (unsigned long long)hash);
+            }
+#endif
+            return NO;
+        }
+        printf("output_channel=inherited-fd\noutput_hash=%llu\nstatus=ready\n", hash);
+#ifdef NUIS_PROBE_CHANGE_SEALED_PIXEL
+        // Flush the successful receipt first. Change only the last pixel's
+        // red channel, keeping both the receipt and the stored seal intact.
+        uint8_t storedHash[8];
+        if (length < 4 || fflush(stdout) != 0
+            || pread(sealFd, storedHash, 8, (off_t)values[3]) != 8
+            || memcmp(storedHash, littleHash, 8) != 0) return NO;
+        uint8_t changed = bytes[length - 4] ^ 1;
+        if (pwrite(sealFd, &changed, 1, (off_t)(values[1] + length - 4)) != 1) return NO;
+#endif
         return YES;
     }
 
@@ -51,7 +80,7 @@ static BOOL emitOutput(const uint8_t *bytes, NSUInteger length) {
     for (NSUInteger index = 0; index < length; index++) {
         [hex appendFormat:@"%02x", bytes[index]];
     }
-    printf("output_channel=hex-stdout\noutput_hex=%s\n", hex.UTF8String);
+    printf("output_channel=hex-stdout\noutput_hex=%s\nstatus=ready\n", hex.UTF8String);
     return YES;
 }
 
@@ -297,7 +326,7 @@ int main(int argc, const char *argv[]) {
         printf("fragment_storage_bytes=%lu\n", (unsigned long)(hasStorage ? storage.length : 0));
         printf("vertex_count=%lu\ninstance_count=%lu\n",
                (unsigned long)vertexCount, (unsigned long)instanceCount);
-        printf("status=ready\ndevice=%s\noutput_bytes=%lu\n",
+        printf("device=%s\noutput_bytes=%lu\n",
                device.name.UTF8String, (unsigned long)byteCount);
         printf("completion_contract=nuis-yir-provider-physical-completion-v1\n");
         printf("completion_status=fence-observed\n");
@@ -306,6 +335,7 @@ int main(int argc, const char *argv[]) {
         printf("completion_fence_source=metal.command-buffer.completed\n");
         printf("completion_source_clock=%llu\n", (unsigned long long)completionClock);
         if (!emitOutput(output.bytes, output.length)) {
+            fflush(stdout);
             return fail(@"Metal RGBA8 output carrier write failed");
         }
         return 0;

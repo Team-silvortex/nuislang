@@ -56,8 +56,11 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
             "aot-host-v1:",
             "requested_packaging_mode.unwrap()",
             "crate::aot_session_profile::packaging_llvm",
-            "mode != manifest.packaging_mode",
+            "cache::BuildOutputs::verified_entry(entry)",
+            "requested_packaging_mode.is_some_and(|requested| requested != mode)",
+            "crate::aot_session_profile::has_bound_inputs(&mode)",
             "cached AOT packaging does not match",
+            "aot::verify_build_manifest(Path::new(&build_manifest))",
         ],
     },
     DevTensorDriftCheckSpec {

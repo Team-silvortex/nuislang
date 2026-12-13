@@ -5,14 +5,44 @@ use std::{
     path::Path,
 };
 
+#[cfg(feature = "carrier-probes")]
+#[path = "provider_carrier_host_probe.rs"]
+mod host;
+#[cfg(feature = "carrier-probes")]
+pub(crate) use host::{
+    change_if_armed, discard_close_reply, record_close_exit, record_close_send,
+    record_host_retirement, record_packet_mismatch,
+};
+#[cfg(feature = "carrier-probes")]
+pub use host::{
+    change_next_received_output, change_next_received_output_and_lose_close,
+    take_host_output_rejection, HostOutputRejectionProbe,
+};
+
 thread_local! {
     static WATCH: RefCell<Option<Vec<File>>> = const { RefCell::new(None) };
 }
 
 #[cfg(feature = "carrier-probes")]
 thread_local! {
-    static MISSING_ENTRY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static METAL_FAULT: std::cell::Cell<Option<MetalProbeFault>> = const { std::cell::Cell::new(None) };
     static EXIT: RefCell<Option<WorkerExitProbe>> = const { RefCell::new(None) };
+    static WORKER_DISPATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+// Count actual sends, not the application requests that may fail preflight.
+#[cfg(feature = "carrier-probes")]
+pub(crate) fn record_worker_dispatch() {
+    if WATCH.with_borrow(Option::is_some) {
+        WORKER_DISPATCHES.set(WORKER_DISPATCHES.get() + 1);
+    }
+}
+
+#[cfg(feature = "carrier-probes")]
+pub fn worker_dispatch_count() -> Option<usize> {
+    WATCH
+        .with_borrow(Option::is_some)
+        .then(|| WORKER_DISPATCHES.get())
 }
 
 #[cfg(feature = "carrier-probes")]
@@ -24,16 +54,40 @@ pub struct WorkerExitProbe {
 }
 
 #[cfg(feature = "carrier-probes")]
-pub fn fail_next_metal_entry() -> Result<(), String> {
-    if !WATCH.with_borrow(Option::is_some) || MISSING_ENTRY.replace(true) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MetalProbeFault {
+    MissingEntry,
+    OutputSeal,
+    SealedPixel,
+}
+
+#[cfg(feature = "carrier-probes")]
+fn arm_metal_fault(fault: MetalProbeFault) -> Result<(), String> {
+    if !WATCH.with_borrow(Option::is_some) || METAL_FAULT.get().is_some() || host::pending() {
         return Err("missing or already armed carrier probe".into());
     }
+    METAL_FAULT.set(Some(fault));
     Ok(())
 }
 
+#[cfg(feature = "carrier-probes")]
+pub fn fail_next_metal_entry() -> Result<(), String> {
+    arm_metal_fault(MetalProbeFault::MissingEntry)
+}
+
+#[cfg(feature = "carrier-probes")]
+pub fn fail_next_metal_output_seal() -> Result<(), String> {
+    arm_metal_fault(MetalProbeFault::OutputSeal)
+}
+
+#[cfg(feature = "carrier-probes")]
+pub fn change_next_metal_sealed_pixel() -> Result<(), String> {
+    arm_metal_fault(MetalProbeFault::SealedPixel)
+}
+
 #[cfg(all(feature = "carrier-probes", target_os = "macos"))]
-pub(crate) fn take_missing_entry() -> bool {
-    MISSING_ENTRY.take()
+pub(crate) fn take_metal_fault() -> Option<MetalProbeFault> {
+    METAL_FAULT.take()
 }
 
 #[cfg(feature = "carrier-probes")]
@@ -94,8 +148,10 @@ pub(crate) fn during<T>(prepare: impl FnOnce() -> T) -> (T, Vec<File>) {
             WATCH.take();
             #[cfg(feature = "carrier-probes")]
             {
-                MISSING_ENTRY.take();
+                METAL_FAULT.take();
                 EXIT.take();
+                WORKER_DISPATCHES.take();
+                host::reset();
             }
         }
     }
@@ -111,7 +167,7 @@ pub(crate) fn during<T>(prepare: impl FnOnce() -> T) -> (T, Vec<File>) {
 pub fn with_carrier_probe<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     let (result, pending) = during(|| {
         let result = run();
-        if MISSING_ENTRY.get() || EXIT.with_borrow(Option::is_some) {
+        if METAL_FAULT.get().is_some() || EXIT.with_borrow(Option::is_some) || host::pending() {
             return Err("unconsumed adapter probe at end of provider session".into());
         }
         result

@@ -190,6 +190,34 @@ static int nuis_provider_worker_protocol_hash_manifest(
     return 0;
 }
 
+// Only bounded receipt metadata goes to the worker's private diagnostic.
+// In particular, never echo output bytes or forward a rejected result.
+static void nuis_provider_worker_report_adapter_receipt(void) {
+    static const char* const keys[] = {
+        "protocol=", "status=", "output_channel=", "output_hash=", "output_bytes=",
+        "completion_contract=", "completion_status=", "completion_target_clock_domain=",
+        "completion_source_clock_domain=", "completion_fence_source=", "completion_source_clock="
+    };
+    const unsigned char* cursor = nuis_provider_worker_adapter_protocol;
+    const unsigned char* end = cursor + nuis_provider_worker_adapter_protocol_length;
+    size_t remaining = 2048;
+    while (cursor < end) {
+        const unsigned char* newline = memchr(cursor, '\n', (size_t)(end - cursor));
+        size_t length = (size_t)((newline == NULL ? end : newline) - cursor);
+        for (size_t key = 0; key < sizeof(keys) / sizeof(keys[0]); key++) {
+            size_t prefix = strlen(keys[key]);
+            if (length < prefix || memcmp(cursor, keys[key], prefix) != 0) continue;
+            if (length > 256 || length + 1 > remaining) return;
+            fwrite(cursor, 1, length, stderr);
+            fputc('\n', stderr);
+            remaining -= length + 1;
+            break;
+        }
+        if (newline == NULL) break;
+        cursor = newline + 1;
+    }
+}
+
 static int nuis_provider_worker_validate_adapter_outputs(
     const size_t semantic_lengths[NUIS_PROVIDER_WORKER_MAX_OUTPUT_FDS]) {
     uint64_t declared_hashes[NUIS_PROVIDER_WORKER_MAX_OUTPUT_FDS] = {0};
@@ -206,10 +234,15 @@ static int nuis_provider_worker_validate_adapter_outputs(
                 fd,
                 nuis_provider_worker_adapter_payload_offsets[index],
                 semantic_lengths[index],
-                &actual_hash)
-            || actual_hash != declared_hashes[index]
-            || stored_hash != declared_hashes[index]
-            || !nuis_provider_worker_hash_fd(
+                &actual_hash)) return 0;
+        if (actual_hash != declared_hashes[index] || stored_hash != declared_hashes[index]) {
+            nuis_provider_worker_report_adapter_receipt();
+            fprintf(stderr, "provider worker output mismatch=%zu:%zu:%llu:%llu:%llu\n",
+                index, semantic_lengths[index], (unsigned long long)declared_hashes[index],
+                (unsigned long long)stored_hash, (unsigned long long)actual_hash);
+            return 0;
+        }
+        if (!nuis_provider_worker_hash_fd(
                 fd,
                 0,
                 nuis_provider_worker_adapter_packet_lengths[index],

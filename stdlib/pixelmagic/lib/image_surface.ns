@@ -1,7 +1,12 @@
 use data FabricPlane;
 
-/// A bounded 32x24 packed RGBA8 image pass. All image processing stays in inline Nuis shader code.
+/// Packed RGBA8 sampling grid shared with the host before lowering.
 mod shader PixelMagicImageSurface {
+  pub const GRID_WIDTH: i64 = 32;
+  pub const GRID_HEIGHT: i64 = 24;
+  pub const UNIFORM_SLOT: i64 = 2;
+  pub const STORAGE_SLOT: i64 = 3;
+
   fn profile() {
     const vertex_count: i64 = 4;
     const instance_count: i64 = 1;
@@ -16,8 +21,8 @@ mod shader PixelMagicImageSurface {
     let profile_view: Viewport = shader_viewport(160, 120);
     let profile_pipe: Pipeline = shader_pipeline("pixelmagic_image_invert", "triangle_strip");
     let profile_wgsl: ShaderModule = shader_inline_wgsl("pixelmagic_image_invert", wgsl {
-      binding(0, 2) var<uniform> packet: vec4<f32>;
-      binding(0, 3) var<storage, read> pixels: array<u32, 768>;
+      binding(0, nuis_const(UNIFORM_SLOT, slot)) var<uniform> packet: vec4<f32>;
+      binding(0, nuis_const(STORAGE_SLOT, slot)) var<storage, read> pixels: array<u32, nuis_const(GRID_WIDTH * GRID_HEIGHT)>;
       struct VsOut {
         builtin(position) pos: vec4<f32>,
         location(0) uv: vec2<f32>,
@@ -34,7 +39,7 @@ mod shader PixelMagicImageSurface {
       }
       stage fragment {
         fn fs_main(location(0) uv: vec2<f32>) -> location(0) vec4<f32> {
-          let index: u32 = u32(uv.y * 24.0) * 32u + u32(uv.x * 32.0);
+          let index: u32 = u32(uv.y * nuis_const(GRID_HEIGHT, f32)) * nuis_const(GRID_WIDTH, u32) + u32(uv.x * nuis_const(GRID_WIDTH, f32));
           let pixel: u32 = pixels[index];
           let r: u32 = 255u - (pixel & 255u);
           let g: u32 = 255u - ((pixel >> 8u) & 255u);

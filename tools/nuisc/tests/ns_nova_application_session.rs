@@ -39,6 +39,73 @@ fn field(state: &Value, name: &str) -> i64 {
 }
 
 #[test]
+fn reload_grid_is_resolved_in_both_cpu_arguments_and_inline_wgsl() {
+    let nodes = &image_module().nodes;
+    let operation = |instruction: &str, first: &str| {
+        let mut matches = nodes.iter().filter(|node| {
+            node.op.instruction == instruction
+                && node.op.args.first().is_some_and(|value| value == first)
+        });
+        let op = &matches.next().unwrap().op;
+        assert!(matches.next().is_none());
+        op
+    };
+    let int = |name: &str| {
+        let node = nodes.iter().find(|node| node.name == name).unwrap();
+        assert_eq!(node.op.instruction, "const_i64");
+        node.op.args[0].parse::<usize>().unwrap()
+    };
+    let args = &operation("call_bool", "fill_source").args;
+    let w = int(&args[args.len() - 2]);
+    let h = int(&args[args.len() - 1]);
+    assert_eq!((w, h), (32, 24));
+    let buffer = nodes.iter().find(|node| node.name == args[1]).unwrap();
+    assert_eq!(buffer.op.instruction, "alloc_buffer");
+    assert_eq!(int(&buffer.op.args[0]), w * h);
+    let wgsl = &operation("inline_wgsl", "pixelmagic_image_invert").args[1];
+    assert!(!wgsl.contains("nuis_const"));
+    assert!(wgsl.contains(&format!("array<u32, {}>", w * h)));
+    assert!(wgsl.contains(&format!("u32(uv.y * {h}.0) * {w}u + u32(uv.x * {w}.0)")));
+}
+
+#[test]
+fn reload_binding_slots_match_inline_declarations_at_the_draw() {
+    let module = image_module();
+    let nodes = &module.nodes;
+    let operation = |name: &str, instruction: &str| {
+        let node = nodes.iter().find(|n| n.name == name).unwrap();
+        assert_eq!(node.op.full_name(), instruction);
+        &node.op.args
+    };
+    let mut draws = nodes.iter().filter(|node| {
+        node.op.full_name() == "shader.draw_instanced"
+            && module
+                .node_lanes
+                .get(&node.name)
+                .is_some_and(|lane| lane == "fn:render_showcase_frame")
+    });
+    let draw = &draws.next().unwrap().op.args;
+    assert!(draws.next().is_none());
+    let set = operation(&draw[4], "shader.bind_set");
+    let uniform = operation(&set[1], "shader.uniform_binding");
+    let storage = operation(&set[2], "shader.storage_binding");
+    assert_eq!(uniform[1], draw[1]);
+    assert_eq!((uniform[0].as_str(), storage[0].as_str()), ("2", "3"));
+    let shader = nodes
+        .iter()
+        .find(|n| {
+            n.op.full_name() == "shader.inline_wgsl" && n.op.args[0] == "pixelmagic_image_invert"
+        })
+        .unwrap();
+    let wgsl = &shader.op.args[1];
+    assert!(wgsl.contains(&format!("@binding({})\nvar<uniform> packet:", uniform[0])));
+    assert!(wgsl.contains(&format!(
+        "@binding({})\nvar<storage, read> pixels:",
+        storage[0]
+    )));
+}
+
+#[test]
 fn compiled_nuis_image_state_survives_independent_events_without_main_replay() {
     let module = image_module();
     let registry = yir_verify::default_registry();

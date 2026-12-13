@@ -117,12 +117,13 @@ fn packaged_native_showcase_parent_matches_reference_at_every_delivery() {
     fs::create_dir(&path).unwrap();
     let out = Scratch(path);
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let caller = out.0.join("independent workspace");
+    fs::create_dir(&caller).unwrap();
+    fs::write(caller.join("Cargo.toml"), "[workspace]\n").unwrap();
     let built = Command::new(env!("CARGO_BIN_EXE_nuisc"))
-        .current_dir(&root)
-        .args([
-            "compile",
-            "examples/projects/domains/ns_nova_image_showcase",
-        ])
+        .current_dir(&caller)
+        .arg("compile")
+        .arg(root.join("examples/projects/domains/ns_nova_image_showcase"))
         .arg(&out.0)
         .args(["--packaging-mode", "native-session-aot-bundle:parent"])
         .env("CARGO_BUILD_JOBS", "1")

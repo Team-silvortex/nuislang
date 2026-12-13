@@ -53,10 +53,11 @@ static unsigned int nuis_provider_worker_input_byte_sum = 0;
     out.push_str(
         r#"
 
-static void nuis_provider_worker_release_output(void) {
+static size_t nuis_provider_worker_release_output(void) {
+    size_t released = 0;
     for (size_t index = 0; index < nuis_provider_worker_output_count; index++) {
         if (nuis_provider_worker_output_files[index] != NULL) {
-            fclose(nuis_provider_worker_output_files[index]);
+            if (fclose(nuis_provider_worker_output_files[index]) == 0) released++;
             nuis_provider_worker_output_files[index] = NULL;
         }
         nuis_provider_worker_output_lengths[index] = 0;
@@ -71,6 +72,14 @@ static void nuis_provider_worker_release_output(void) {
     nuis_provider_worker_adapter_protocol_length = 0;
     memcpy(nuis_provider_worker_adapter_protocol_hash, "0xcbf29ce484222325", 19);
     nuis_provider_worker_input_byte_sum = 0;
+    return released;
+}
+
+static int nuis_provider_worker_discard_outputs(size_t expected, int failure) {
+    size_t released = nuis_provider_worker_release_output();
+    if (released != expected) return -8;
+    fprintf(stderr, "provider worker discarded adapter outputs=%zu\n", released);
+    return failure;
 }
 
 static int nuis_provider_worker_release_fds(void) {
@@ -513,8 +522,7 @@ static int nuis_provider_worker_invoke_process_adapter(void) {
             fflush(stderr);
         }
         fclose(protocol_file);
-        nuis_provider_worker_release_output();
-        return -5;
+        return nuis_provider_worker_discard_outputs((size_t)output_count, -5);
     }
     if (fflush(protocol_file) != 0
         || fseek(protocol_file, 0, SEEK_END) != 0) {
@@ -543,8 +551,7 @@ static int nuis_provider_worker_invoke_process_adapter(void) {
     if (!nuis_provider_worker_validate_adapter_outputs(output_byte_lengths)) {
         fprintf(stderr, "provider worker multi-output direct-result validation failed\n");
         fflush(stderr);
-        nuis_provider_worker_release_output();
-        return -7;
+        return nuis_provider_worker_discard_outputs((size_t)output_count, -7);
     }
     return 0;
 }

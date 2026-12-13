@@ -5,10 +5,10 @@ use super::*;
 ))]
 use std::process::Command;
 
-struct Fixture(PathBuf);
+pub(super) struct Fixture(pub(super) PathBuf);
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let nonce = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
@@ -36,6 +36,37 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn imported_shader_slot_content_changes_the_project_cache_key() {
+    let fixture = Fixture::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/projects/domains/ns_nova_image_showcase");
+    let mut project = crate::project::load_project(&root).unwrap();
+    let surface = project
+        .modules
+        .iter_mut()
+        .find(|module| module.ast.domain == "shader" && module.ast.unit == "PixelMagicImageSurface")
+        .unwrap();
+    let original = fs::read_to_string(&surface.path).unwrap();
+    let changed = original.replacen("UNIFORM_SLOT: i64 = 2;", "UNIFORM_SLOT: i64 = 9;", 1);
+    assert_ne!(original, changed);
+    assert_eq!(original.len(), changed.len());
+    // Keep the resolved project, module path and host input fixed. Only the imported bytes change.
+    let path = fixture.0.join("image_surface.ns");
+    surface.path = path.clone();
+    let key_for = |source: &str| {
+        fs::write(&path, source).unwrap();
+        compute_compile_cache_key_with_identity(&root, Some(&project), "slot-test").unwrap()
+    };
+    let first = key_for(&original);
+    let edited = key_for(&changed);
+    let reverted = key_for(&original);
+    assert_eq!(first.root, edited.root);
+    assert_eq!(first.input_labels, edited.input_labels);
+    assert_ne!(first.key, edited.key);
+    assert_eq!(first.key, reverted.key);
 }
 
 #[test]

@@ -1,7 +1,9 @@
 """Close a strict reload window with its in-memory crop redraw at the provider barrier."""
+import mmap
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 
@@ -16,14 +18,46 @@ CASES = {
     "complete": ("upload", 0, None),
     "refuse": ("upload", 83, None),
     "adapter": ("adapter", 83, None),
+    "output": ("output", 83, None),
+    "sealed": ("sealed", 83, None),
+    "host": ("host", 83, None),
+    "lost-close": ("lost-close", 83, None),
     "interrupt": ("truncated", 87, ["Truncated", "1"]),
     "malformed": ("malformed", 88, ["Malformed"]),
     "stale": ("stale", 88, ["Stale"]),
 }
+HOST_CASES = ("host", "lost-close")
+UNPUBLISHED = ("output", "sealed", *HOST_CASES)
+
+
+def changed_pixel_hash(rgba):
+    changed = bytearray(rgba)
+    changed[-4] ^= 1  # Low bit of the last pixel's red channel, not its alpha.
+    return fnv1a64(changed)
+
+
+def received_hashes(rgba):
+    # Reconstruct the transferred NUISPFD1 packet independently. Keep its
+    # original seal; the receiving probe flips only the last payload bit.
+    page = mmap.PAGESIZE
+    size = (len(rgba) + page - 1) // page * page
+    seal = fnv1a64(rgba)
+    header = struct.pack("<8sIIQQQQQ", b"NUISPFD1", 1, page, 0, page, len(rgba), size, int(seal, 16))
+    packet = header.ljust(page, b"\0")
+    changed = rgba[:-1] + bytes([rgba[-1] ^ 1])
+    return [seal, fnv1a64(changed), fnv1a64(packet + rgba.ljust(size, b"\0")),
+            fnv1a64(packet + changed.ljust(size, b"\0"))]
+
+
+def check_fence(fence, last_tick):
+    tick = re.fullmatch(r"nuis-yir-provider-physical-completion-v1\|shader\.clock\.frame\.v1\|"
+                        r"apple\.mach-continuous\.v1\|metal\.command-buffer\.completed\|([1-9]\d*)", fence)
+    assert tick and int(tick[1]) > last_tick, (last_tick, fence)
+    return int(tick[1])
 
 
 def check_held_bindings(work, outcome, views):
-    """Match the held request to the provider's *pre-fault* replies, even without a manifest."""
+    """Return encoded frames and the last physical tick, which need not be a frame."""
     replies = [row.split("\t") for row in (work / "provider-replies.tsv").read_text().splitlines()]
     hello, *replies = replies
     assert len(hello) == 6 and hello[0] == "hello" and hello[2:4] == ["shader", "draw_instanced"], hello
@@ -45,7 +79,7 @@ def check_held_bindings(work, outcome, views):
         ], (i, wire)
         if refused:
             assert replies == [["unprepared", "1"], ["rejected", "1", "Dispatch", "Execution"]], replies
-            return frames
+            return frames, last_tick
         if i == 1 and outcome == "adapter":
             # The runner reads the storage packet before looking up the stage.
             # Its error, the Nuis worker's exit and last-reference release are
@@ -55,7 +89,36 @@ def check_held_bindings(work, outcome, views):
                 ["released", "1", "3072", digest],
                 ["rejected", "1", "Dispatch", "Execution"],
             ], replies
-            return frames
+            return frames, last_tick
+        if i == 1 and outcome in UNPUBLISHED:
+            # A private device fence proves completion, not publication. The
+            # failed output must match the selected pixels, not just its size.
+            if outcome in HOST_CASES:
+                assert replies and replies.pop(0) == ["received-mismatch", "1", *received_hashes(rgba)], replies
+                cleanup = [["host-retired", "1", "packet-hash"]]
+            elif outcome == "sealed":
+                assert replies and replies.pop(0) == [
+                    "sealed-mismatch", "1", fnv1a64(rgba), changed_pixel_hash(rgba)
+                ], replies
+                cleanup = [["discarded-output", "1", "1"],
+                           ["worker-exit", "1", "process-adapter", "-7", "5", "sealed-pixel"]]
+            else:
+                cleanup = [["discarded-output", "1", "1"],
+                           ["worker-exit", "1", "process-adapter", "-5", "5", "output-seal"]]
+            assert replies and len(replies[0]) == 5, replies
+            *unpublished, fence = replies.pop(0)
+            assert unpublished == ["unpublished", "1", str(len(rgba)), fnv1a64(rgba)], unpublished
+            last_tick = check_fence(fence, last_tick)
+            if outcome == "lost-close":
+                assert replies and len(replies[0]) == 4, replies
+                *event, elapsed = replies.pop(0)
+                assert event == ["lost-close", "2", "reaped"], event
+                assert elapsed.isdecimal() and int(elapsed) < 3000, elapsed
+            assert replies == cleanup + [
+                ["released", "1", "3072", digest],
+                ["rejected", "1", "Dispatch", "Execution"],
+            ], replies
+            return frames, last_tick
         assert replies and replies[0] == ["released", str(i), "3072", digest], (i, replies)
         replies.pop(0)
         assert replies and len(replies[0]) == 7, (i, replies)
@@ -63,10 +126,7 @@ def check_held_bindings(work, outcome, views):
         assert [kind, seq, provider] == ["frame", str(i), "metal:apple-silicon-gpu"]
         assert request_id and (not frames or frames[0][0] == request_id), request_id
         assert echoed == wire and payload == fnv1a64(rgba), (i, echoed, payload)
-        tick = re.fullmatch(r"nuis-yir-provider-physical-completion-v1\|shader\.clock\.frame\.v1\|"
-                            r"apple\.mach-continuous\.v1\|metal\.command-buffer\.completed\|([1-9]\d*)", fence)
-        assert tick and int(tick[1]) > last_tick, (i, fence)
-        last_tick = int(tick[1])
+        last_tick = check_fence(fence, last_tick)
         frames.append((request_id, fence))
     if outcome == "complete":
         assert replies == [["closed", "2"]], replies
@@ -77,11 +137,13 @@ def check_held_bindings(work, outcome, views):
         # The provider's best-effort diagnostic is not an execution refusal.
         exchange = ["1", "Dispatch"] if outcome == "interrupt" else ["2", "Receive"]
         assert replies in ([], [["rejected", *exchange, "Exchange"]]), replies
-    return frames
+    return frames, last_tick
 
 
 def check_reopen(scratch, lane, bundle, probe, previous_tick, outcome):
-    suffix = "adapter-reopen" if outcome == "adapter" else "reopen"
+    suffix = {"adapter": "adapter-reopen", "output": "output-reopen",
+              "sealed": "sealed-reopen", "host": "host-reopen",
+              "lost-close": "lost-close-reopen", "stale": "reopen"}[outcome]
     work = scratch / f"{lane}-apply-{suffix}"
     work.mkdir()
     # Both the staged and panned rectangles still fit, so a dimension clamp
@@ -157,7 +219,7 @@ def check(scratch, lane, bundle, probe, outcome):
     # Check the actual input even when no result stream can be published.
     for seq, expected in enumerate(uploads[:2]):
         assert (work / f"slot3-{seq}.rgba").read_bytes() == expected, (lane, seq)
-    frames = check_held_bindings(work, outcome, [full, selected])
+    frames, last_tick = check_held_bindings(work, outcome, [full, selected])
 
     acks = ["ack=0 no-frame assignments=0",
             f"ack=1 frame=160x120 rgba8={int(fnv1a64(full[0]), 16):x} assignments=1"]
@@ -178,8 +240,12 @@ def check(scratch, lane, bundle, probe, outcome):
     if status:
         if outcome == "refuse":
             assert "Metal unbound draw count exceeds admitted vertex/instance budget" in run.stderr, run.stderr
-        if outcome == "adapter":
+        if outcome == "adapter" or outcome in UNPUBLISHED:
             assert "provider cleanup failed" not in run.stderr, run.stderr
+            assert len(frames) == 1
+        if outcome in HOST_CASES:
+            cause = "received inherited-fd carrier packet hash mismatch; worker retirement failed:"
+            assert run.stderr.count(cause) == int(outcome == "lost-close"), run.stderr
         assert "nuis: native_session_completed=" not in run.stderr
         assert not (work / "drained.rgba").exists()
         assert not list(bundle.glob("nuis.runtime.provider-result*"))
@@ -187,9 +253,22 @@ def check(scratch, lane, bundle, probe, outcome):
         print(f"strict-apply-{case}: {lane} slot 3 {selected[2]} at (17,34); {requests}; "
               f"{mutation[0] if mutation else 'Rejected(Execution)'} exit {status}, retained original, "
               "no drain, close ack or Finish", flush=True)
-        if outcome in ("stale", "adapter"):
-            # Last actual provider fence: frame 1 before replay, frame 0 on adapter failure.
-            check_reopen(scratch, lane, bundle, probe, int(frames[-1][1].split("|")[-1]), outcome)
+        if outcome == "sealed":
+            print(f"strict-apply-sealed-mismatch: {lane} declared=stored={fnv1a64(selected[0])} "
+                  f"actual={changed_pixel_hash(selected[0])}, process-adapter -7", flush=True)
+        if outcome in HOST_CASES:
+            original, changed, expected, actual = received_hashes(selected[0])
+            print(f"strict-apply-host-mismatch: {lane} pixels {original} -> {changed}, packet "
+                  f"{expected} -> {actual}; receiver released output and retired worker", flush=True)
+        if outcome == "lost-close":
+            rows = (work / "provider-replies.tsv").read_text().splitlines()
+            elapsed = next(line.split("\t")[-1] for line in rows if line.startswith("lost-close\t"))
+            print(f"strict-apply-retirement: {lane} one lost close 2; worker reaped in {elapsed} ms", flush=True)
+        if outcome in UNPUBLISHED:
+            print(f"strict-apply-unpublished: {lane} {len(selected[0])} bytes {fnv1a64(selected[0])}, "
+                  f"clock {frames[0][1].split('|')[-1]} -> {last_tick}; discarded one output", flush=True)
+        if outcome in ("stale", "adapter") or outcome in UNPUBLISHED:
+            check_reopen(scratch, lane, bundle, probe, last_tick, outcome)
         return
     assert (work / "drained.rgba").read_bytes() == selected[0]
     check_provider_frames(bundle, [full, selected], color_bindings=True, capture_dir=work)

@@ -4,6 +4,29 @@ set -euo pipefail
 scratch=$1 launcher=$2 stage0=$3 candidate=$4
 window="$scratch/NativeWindow"
 close_probe=${5:-}
+check_output_case() {
+  local outcome=$1 lane name
+  for lane in stage0 candidate; do
+    python3 -B scripts/check-native-window-apply-close.py "$scratch" "$lane" "${!lane}" "$close_probe" "$outcome"
+  done
+  for name in acks installed.rgba pending.ppm slot3-0.rgba slot3-1.rgba dispatch-0.txt dispatch-1.txt; do
+    cmp "$scratch/stage0-apply-$outcome/$name" "$scratch/candidate-apply-$outcome/$name"
+  done
+  for name in acks installed.rgba saved.ppm slot3-0.rgba dispatch-0.txt; do
+    cmp "$scratch/stage0-apply-$outcome-reopen/$name" "$scratch/candidate-apply-$outcome-reopen/$name"
+  done
+  echo "strict-apply-$outcome-live: both lanes discarded the completed draw and reopened cleanly"
+}
+check_output_pair() {
+  check_output_case lost-close
+  check_output_case host
+  check_output_case sealed
+  check_output_case output
+}
+if [[ ${6:-} == --reload-output-pair ]]; then
+  check_output_pair
+  exit
+fi
 outcomes=(complete adapter interrupt malformed stale)
 if [[ ${6:-} == --reload-reject-pair ]]; then outcomes=(refuse); fi
 inputs=(short header extra saved detail)
@@ -314,6 +337,7 @@ if [[ -n $close_probe ]]; then
       cmp "$scratch/stage0-apply-adapter-reopen/$name" "$scratch/candidate-apply-adapter-reopen/$name"
     done
     echo 'strict-apply-adapter-live: both workers exited after Metal stage lookup failure, released the upload and reopened cleanly'
+    check_output_pair
     echo 'strict-apply-reopen-live: both bundles reopened after stale reply with only the new document, Finish(1)'
     echo 'strict-apply-replies-live: both staged crops matched uploads, retained pixels, saves and acks; interrupted 87, malformed and replayed 88'
     echo 'strict-replace-close-live: both windows saved and retained frame 0, drained only the replacement, and acknowledged close once'

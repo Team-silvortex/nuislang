@@ -41,17 +41,43 @@ fn terminal_worker_receipt_has_a_stage_status_and_no_output_rights() {
 fn missing_entry_is_explicit_and_consumed_once_within_the_probe() {
     use crate::provider_carrier_channel_unix::watch::*;
     assert!(fail_next_metal_entry().is_err());
+    assert!(fail_next_metal_output_seal().is_err());
+    assert!(change_next_metal_sealed_pixel().is_err());
+    assert!(change_next_received_output(0).is_err());
+    assert!(change_next_received_output_and_lose_close(0).is_err());
     with_carrier_probe(|| {
-        assert!(!take_missing_entry());
+        assert_eq!(take_metal_fault(), None);
         fail_next_metal_entry()?;
+        assert!(change_next_received_output(0).is_err());
         assert!(fail_next_metal_entry().is_err());
-        assert!(take_missing_entry());
-        assert!(!take_missing_entry());
+        assert!(fail_next_metal_output_seal().is_err());
+        assert_eq!(take_metal_fault(), Some(MetalProbeFault::MissingEntry));
+        assert_eq!(take_metal_fault(), None);
+        fail_next_metal_output_seal()?;
+        assert!(change_next_metal_sealed_pixel().is_err());
+        assert!(fail_next_metal_entry().is_err());
+        assert_eq!(take_metal_fault(), Some(MetalProbeFault::OutputSeal));
+        assert_eq!(take_metal_fault(), None);
+        change_next_metal_sealed_pixel()?;
+        assert!(fail_next_metal_output_seal().is_err());
+        assert_eq!(take_metal_fault(), Some(MetalProbeFault::SealedPixel));
+        assert_eq!(take_metal_fault(), None);
         Ok(())
     })
     .unwrap();
     assert!(with_carrier_probe(fail_next_metal_entry).is_err());
-    assert!(!take_missing_entry());
+    assert!(with_carrier_probe(fail_next_metal_output_seal).is_err());
+    assert!(with_carrier_probe(change_next_metal_sealed_pixel).is_err());
+    assert!(with_carrier_probe(|| {
+        change_next_received_output(0)?;
+        assert!(change_next_received_output_and_lose_close(1).is_err());
+        assert!(change_next_received_output(1).is_err());
+        assert!(change_next_metal_sealed_pixel().is_err());
+        Ok(())
+    })
+    .is_err());
+    assert!(take_host_output_rejection().unwrap().is_none());
+    assert_eq!(take_metal_fault(), None);
 }
 
 #[test]
@@ -138,7 +164,7 @@ fn persistent_worker_releases_uploads_between_requests_and_on_failure() {
         assert_held(&witness);
         input.finish().unwrap();
         assert_released(witness);
-        assert!(worker.child.try_wait().unwrap().is_none());
+        assert!(worker.child.as_mut().unwrap().try_wait().unwrap().is_none());
     }
     let (input, witness) = prepare();
     let fd = input.worker_descriptor().unwrap().unwrap();
@@ -153,7 +179,17 @@ fn persistent_worker_releases_uploads_between_requests_and_on_failure() {
         .expect("missing invoker");
     assert!(error.contains("capsule-metadata\t-1"), "{error}");
     assert!(matches!(worker.state, WorkerState::Reaped), "{error}");
-    assert_eq!(worker.child.try_wait().unwrap().unwrap().code(), Some(5));
+    assert_eq!(
+        worker
+            .child
+            .as_mut()
+            .unwrap()
+            .try_wait()
+            .unwrap()
+            .unwrap()
+            .code(),
+        Some(5)
+    );
     assert_eq!(worker.next_sequence, 2);
     assert_eq!(
         worker

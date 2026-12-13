@@ -249,6 +249,104 @@ fn non_four_three_full_view_uses_independent_source_axes() {
 }
 
 #[test]
+fn preview_grid_samples_a_shifted_crop_and_reverses_only_sampled_columns() {
+    let yir = viewport_yir(
+        "fn main() -> i64 {
+            let pixels: ref Buffer = alloc_buffer(6, 7);
+            let size: CropSize = crop_size(7, 4);
+            let normal: bool = fill_preview_grid(pixels, 2, 1, 2, size, false, 3, 2);
+            if !normal { return 1; }
+            print(pixels[0]); print(pixels[1]); print(pixels[2]);
+            print(pixels[3]); print(pixels[4]); print(pixels[5]);
+            let mirror: bool = fill_preview_grid(pixels, 2, 1, 2, size, true, 3, 2);
+            if !mirror { return 1; }
+            print(pixels[0]); print(pixels[1]); print(pixels[2]);
+            print(pixels[3]); print(pixels[4]); print(pixels[5]);
+            free(pixels); return 0;
+        }",
+    );
+    let mut ppm = b"P6\n9 7\n255\n".to_vec();
+    for y in 0..7 {
+        for x in 0..9 {
+            ppm.extend_from_slice(&[x, y, 31]);
+        }
+    }
+    let trace = yir_core::session_input_bytes::scoped(Some(ppm.into_boxed_slice()), || {
+        yir_runtime_host::execute_module_source_with_registry(&yir, &yir_verify::default_registry())
+    })
+    .unwrap()
+    .unwrap();
+    let printed: Vec<u32> = trace
+        .events
+        .iter()
+        .filter(|e| e.contains("cpu.print "))
+        .map(|e| e.split_whitespace().last().unwrap().parse().unwrap())
+        .collect();
+    let expected = [
+        (1, 2),
+        (3, 2),
+        (5, 2),
+        (1, 4),
+        (3, 4),
+        (5, 4),
+        (5, 2),
+        (3, 2),
+        (1, 2),
+        (5, 4),
+        (3, 4),
+        (1, 4),
+    ]
+    .map(|(x, y)| u32::from_le_bytes([x, y, 31, 255]));
+    assert_eq!(printed, expected);
+}
+
+#[test]
+fn invalid_preview_grids_leave_the_destination_untouched() {
+    let mut main = String::from(
+        "fn main() -> i64 { let pixels: ref Buffer = alloc_buffer(6, 7);
+         let size: CropSize = default_crop();\n",
+    );
+    for (i, (w, h)) in [
+        ("0", "6"),
+        ("6", "0"),
+        ("0 - 2", "0 - 3"),
+        ("3", "1"),
+        ("3", "3"),
+        ("9223372036854775807", "2"),
+        ("2", "9223372036854775807"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        main.push_str(&format!(
+            "let ok{i}: bool = fill_preview_grid(pixels, 1, 0, 0, size, false, {w}, {h});
+             if ok{i} {{ return 1; }}\n"
+        ));
+    }
+    main.push_str("print(pixels[5]); free(pixels); return 0; }");
+    let yir = viewport_yir(&main);
+    let ppm = b"P6\n1 1\n255\nrgb";
+    let trace =
+        yir_core::session_input_bytes::scoped(Some(ppm.to_vec().into_boxed_slice()), || {
+            yir_runtime_host::execute_module_source_with_registry(
+                &yir,
+                &yir_verify::default_registry(),
+            )
+        })
+        .unwrap()
+        .unwrap();
+    assert!(trace
+        .events
+        .iter()
+        .any(|e| e.contains("cpu.print ") && e.ends_with(" 7")));
+    assert!(!trace
+        .lane_steps
+        .values()
+        .flatten()
+        .any(|s| s.starts_with("cpu.store_at ")));
+}
+
+#[test]
 fn invalid_ppm_regions_do_not_write_any_texels() {
     let mut main = String::from(
         "fn main() -> i64 { let pixels: ref Buffer = alloc_buffer(768, 7); \

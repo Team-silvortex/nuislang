@@ -72,8 +72,12 @@ pub(super) fn region(
         return Err(error.into());
     };
     let len = literal(&a.nodes, length)
-        .filter(|n| (1..=MAX_ELEMENTS).contains(n))
-        .ok_or(error)?;
+        .ok_or("strict storage requires a fixed nonnegative allocation length")?;
+    if !(1..=MAX_ELEMENTS).contains(&len) {
+        return Err(format!(
+            "strict storage requires 1..={MAX_ELEMENTS} elements for the local Buffer and snapshot; requested {len}"
+        ));
+    }
     let only = |n: &Node, src: &str| n.op.args.len() == 1 && n.op.args[0] == src;
     if !only(copy, &alloc.name)
         || !only(free, &alloc.name)

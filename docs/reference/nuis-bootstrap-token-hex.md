@@ -107,6 +107,7 @@ export NUISC_TOKEN_HEX_STAGE0="$work/stage0"
 cargo test --locked -j1 -p nuisc --lib frontend::
 cargo build --locked -j1 -p nuisc --bin nuisc
 bash scripts/check-token-hex-bootstrap.sh "$work/stage0" target/debug/nuisc
+python3 -B scripts/check-compile-cache-relocation.py "$work/stage0" target/debug/nuisc
 unset NUISC_TOKEN_HEX_STAGE0
 cargo build --locked -j1 -p nuisc --bin nuisc
 ```
@@ -1004,6 +1005,387 @@ All 11 outputs matched: the transcript, one fresh source export, three
 decoded uploads, three installed RGBA images and three saved P6s.
 Neither empty query created a file.
 
+### Relocated fragment slots
+
+On Apple Silicon with a desktop session, use the compiler pair from
+[Reproduce or roll back](#reproduce-or-roll-back):
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+The [slot check](../../scripts/check-native-window-slots.py) makes each compiler
+its own project and Galaxy tree. It changes only `UNIFORM_SLOT` and
+`STORAGE_SLOT` in [PixelMagicImageSurface](../../stdlib/pixelmagic/lib/image_surface.ns)
+**before compilation**. Each build compares its CPU source byte for byte with
+the checked-in showcase. The qualified host arguments and the inline
+`nuis_const(NAME, slot)` declarations must resolve to matching numeric slots.
+Uniform 11 and storage 7 reverse the numerical order of the original 2 and 3.
+The checked-in default, manifests and emitted assets are not patched.
+
+Run each compiler from its private directory so it sees that directory's
+`stdlib`. The script does this in a subshell. For source-tree builds,
+[`nuisc`](../../tools/nuisc/src/aot_native_runner.rs) and
+[`yir-pack-aot`](../../tools/yir-pack-aot/src/host_runtime_library.rs)
+select their own Cargo manifests for the packager and runtime host.
+Relative input and output paths still belong to the application. Its
+directory need not be in the repository and can contain an unrelated
+Cargo workspace. This path still requires Cargo and the toolchain sources.
+
+The full command also checks [shader-only cache invalidation](#shader-only-cache-invalidation).
+The checker follows the projected draw back to its YIR bind set and packet,
+checks the normalized WGSL declarations, verifies the Metal asset hash,
+reflection and buffer parameters, then checks the incoming dispatch against
+that same target. For already built variants with no previous result stream,
+run only the window comparison (this skips the compiler cache check):
+
+```sh
+bash scripts/check-native-window-presentation.sh --reload-slots-pair "$STAGE0_OUT" "$CANDIDATE_OUT"
+```
+
+Each bundle runs three fresh sessions. In the first two the test-only probe
+records the original request, then changes just one resource name before
+provider preflight. The send counter observes successful worker transport
+sends, not incoming requests or close messages.
+
+| Live arguments | Worker sends | Window outcome |
+| --- | ---: | --- |
+| Uniform 2, storage 7 | 0 | Uniform rejection, exit 83 |
+| Uniform 11, storage 3 | 0 | Storage rejection, exit 83 |
+| Uniform 11, storage 7 | 2 | Color, G then Space for gray, save, `Finish(2)` |
+
+**M2, 2026-12-13.** On base `e62d911b` with working-tree changes, stage0
+verified both cold builds. The handoffs, LLVM, render projection and Metal
+source matched. Both rejected sessions in each lane ended at dispatch 0
+without a retry, upload carrier, installation, saved file or published stream.
+The unchanged bundles then rendered a 197x93 P6. Both draws used the same
+3072 bytes sampled independently at 32x24 (FNV-1a `0x6243173e17d201a9`).
+Only the uniform's gray bit changed. The Metal asset was `0x9ce1fa445fb90c78`.
+Each reply matched the corresponding receipt and 160x120 installed RGBA
+pixels; the second physical completion advanced and the saved P6 was gray.
+This checks slot selection, not a variable storage extent or a second backend.
+
+The full bootstrap gate ran from fresh temporary directories after the Cargo
+workspace fix. Clock values identify this run, not a performance threshold.
+
+| Compiler | SHA-256 | Last Metal completion tick |
+| --- | --- | ---: |
+| Stage0 | `be43e41b0b9e113318be2518e32ed7b56f121f716f38e85ecfeb3cdd74a910c4` | `154683153428033` |
+| Component-seeded candidate | `ee212cbbb1754e024751125868b10f04e11a89860f994713abbaac01b902aba5` | `154684191424341` |
+
+### Shared slot declarations
+
+**M2, 2026-12-13.** Repeating the [slot check](#relocated-fragment-slots)
+with only the two shader constants changed preserved the earlier 11/7 Metal
+asset (`0x9ce1fa445fb90c78`) and 3072-byte upload (`0x6243173e17d201a9`).
+The CPU source matched the original in both private trees. Stage0 verified
+both manifests and the cold handoffs and LLVM matched. Each lane separately
+rejected an old uniform and an old storage slot with exit 83, zero worker
+sends and no delivered frame. Both reopened the same bundle and installed
+one color and one gray frame from two Metal draws, ending at `Finish(2)`.
+
+| Compiler | SHA-256 | Last Metal completion tick |
+| --- | --- | ---: |
+| Stage0 | `e760883236bc513bbaafd8d88c1a3e5a11f9e66433b72b8091aaf75086c4290a` | 154763174706135 |
+| Component-seeded candidate | `8105c6eb656ee0fefe9fd25d3156c121933f2ac3ee017db6c5d51abdadd3a145` | 154764165128269 |
+
+These were fresh builds. Reopening an executable by itself does not test
+whether a shader-only edit invalidates an existing compiler cache entry.
+
+### Shader-only cache invalidation
+
+The full [slot check](#relocated-fragment-slots) keeps the independent
+11/7 cold builds as controls. It also gives each compiler one private
+project, one cache and one reusable output directory:
+
+1. Compile the default 2/3 layout into the reusable directory. Restore it
+   into an empty control directory. Require a miss then a hit at key A.
+2. Change only `UNIFORM_SLOT` and `STORAGE_SLOT` in the imported shader
+   to 11/7. Keep the CPU source, compiler, project directory and registration
+   unchanged. Rebuild in place and restore into a second empty directory.
+   Require a miss then a hit at key B, with A still present.
+3. Verify every manifest with stage0. Match its cache state, key and root
+   against the compiler log and project cache. The imported shader must be
+   listed in the verbose cache inputs. A and B must differ in key, YIR
+   identity and Metal asset, not just in log output.
+4. Compare the restored executable with its own miss. Compare source,
+   tokens, AST, NIR, YIR, LLVM, handoff, render table and Metal bytes both
+   within each layout and against the independent clean 11/7 control for B.
+5. [Roll back and reapply in place](#in-place-slot-switching). Require hits
+   on A and B and compare each result with its own empty-directory control.
+6. [Move the first output aside and repair a damaged entry](#detached-cache-restoration).
+   Remove the private cache and source tree. Run the stale-slot checks and
+   the color/gray window against the hit on B's repaired entry, not the
+   rebuild or the clean control.
+7. [Keep only the compiled artifact](#standalone-slot-delivery) for each
+   lane. Remove both application trees and restore to new directories.
+8. [Test post-restore drift](#post-restore-shader-drift), repair in place,
+   then [switch standalone images](nuis-artifact-file-publication-v1.md#standalone-image-replacement)
+   before repeating the window checks. Compare each lane with its own first run.
+
+For a device-independent check, run
+`cargo test --locked -j1 -p nuisc --lib imported_shader_slot_content_changes_the_project_cache_key`.
+It holds the resolved project and imported module path fixed and changes a
+single digit (2 to 9 and back). The key must change and then return to A.
+This checks content sensitivity, not native execution or reuse of a populated
+output directory.
+
+**Earlier fresh-directory run, M2, 2026-12-13.** Using the
+[same compiler images](#shared-slot-declarations),
+both lanes passed `miss -> hit -> miss -> hit`. Each key below identifies both
+the miss and the subsequent hit for that layout. Cache keys are local to
+the compiler and project inputs; they are not portable golden values.
+
+| Layout | Stage0 key | Candidate key | Metal asset in both lanes |
+| --- | --- | --- | --- |
+| Uniform 2, storage 3 | `dce612db90627d89` | `aec893a77fb9d888` | `0x17e2aa9bcee3e0f0` |
+| Uniform 11, storage 7 | `1a7ef95cfd9f5f9b` | `322e9f54387a1eb2` | `0x9ce1fa445fb90c78` |
+
+Both restored 11/7 bundles rejected each stale slot before a worker send
+(exit 83, no frame). Both then reopened, uploaded the same 3072 bytes
+(`0x6243173e17d201a9`) for color and gray, installed the expected pixels
+after one Metal draw per frame, saved the gray P6 and ended at `Finish(2)`.
+Last completion ticks were 154788842741393 for stage0 and 154790004911574
+for the candidate. No cache eviction or in-place output replacement is
+implied by these fresh-directory restores.
+
+### In-place slot switching
+
+The same `--showcase-reload-slots-live` command now exercises
+`2/3 -> 11/7 -> 2/3 -> 11/7` in one destination per compiler. A handwritten
+Metal file with a similar name and a nested note exist before the first
+build. The note changes after both cache entries are written. Neither file
+may enter either cache or either clean restore. Both must survive in place,
+including the edit. Each manifest must name only the selected project Metal
+asset, and the previous generated asset must disappear from disk.
+
+`nuisc compile` copies only declared outputs and the required native host
+inputs across the cache boundary. It retires a superseded project render
+asset only after a successful build, using the previous manifest's kind,
+content-derived name, length and hash. It does not sweep a filename pattern.
+Still-referenced assets, modified files and symlinks are not retired.
+This is not a transaction over the entire directory or a guarantee that
+user files at the exact paths needed for new build outputs are protected.
+
+For the file-level tests without a window, run:
+
+```sh
+cargo test --locked -j1 -p nuisc --lib -- cache:: native_compile_embeds_real_relocatable_host_objects --test-threads=1
+python3 -B -m unittest discover -s scripts/tests -p test_native_window_slots.py
+```
+
+**M2, 2026-12-13.** Each lane passed the two misses, two clean control
+hits and two in-place hits. The rollback and reapplication matched their
+respective control executables byte for byte. The Metal hashes matched
+the earlier fresh-directory run above.
+
+| Compiler | Default key, including rollback | Relocated key, including reapplication |
+| --- | --- | --- |
+| Stage0 | `ac746ed474850f7e` | `e7912da50b5ceb60` |
+| Component-seeded candidate | `ade129af1ebbfce6` | `05b6a2aaa44342e4` |
+
+After the private caches were removed, each restored 11/7 bundle rejected
+the stale uniform and storage slots separately (exit 83, zero worker sends
+and no frame). Each then uploaded the expected 3072 bytes
+(`0x6243173e17d201a9`) twice, drew color and gray once each on Metal,
+installed both expected RGBA frames, saved the expected gray P6 and closed
+at `Finish(2)`. Final completion ticks: 154818764344010 (stage0) and
+154819754644613 (candidate).
+
+### Detached cache restoration
+
+Previously the verifier read paths recorded by the first build. Moving that
+directory caused a miss even at an unchanged key. Leaving it intact could
+hide a damaged cache copy. The cache now checks its own files **before**
+copying outputs. It uses the old paths only to identify direct children of
+the recorded output directory. The manifest, including its embedded copy,
+is regenerated for the destination and verified there before reporting a hit.
+
+The cache-only `nuis.compile-cache.v1.fnv1a64` covers the key, ordered local
+filenames, lengths, Unix execution bits and file contents, including host
+objects, shim, manifest, envelope and compiled artifact. Missing or mismatched
+records cause a rebuild. This local checksum detects accidental damage; it
+does not authenticate a publisher or replace the AOT verifier. It is not
+copied into the application. Extra user files are outside its inventory.
+
+With the [two compiler images](#reproduce-or-roll-back), the CLI control
+requires no GPU:
+
+```sh
+python3 -B scripts/check-compile-cache-relocation.py "$STAGE0" "$CANDIDATE"
+```
+
+For each compiler the control builds `argv_runtime_demo`, moves its output
+aside, and restores into an empty directory. It puts the good original back,
+flips one bit in the cached LLVM file and requires a miss at the same key.
+It moves the repair directory aside before demanding another hit. The
+executable, LLVM, YIR and both host objects match their producing build.
+Stage0 verifies every new manifest and each CLI invocation must return zero.
+
+**M2, 2026-12-13.** Both lanes passed `miss -> hit -> miss -> hit` at one
+key per compiler (stage0 `50dca6857e09be98`, candidate `707a2a549c7debd4`).
+These are observations, not portable expected keys.
+
+The [strict slots gate](#relocated-fragment-slots) also moves the original
+11/7 output aside, requires a hit into an empty directory, then flips one
+bit in the cached Metal source. It requires the restored source bytes to
+match the clean control after rebuilding. Moving the repair directory aside
+must not prevent the final hit, whose executable must match the repair.
+
+**Strict 11/7 run, M2, 2026-12-13.** Stage0 (`e30e9e50d00f09b2`) and the
+candidate (`2e3880589f3d139a`) each recorded `hit -> miss -> hit` for
+detached restore, damage and recovery. Both recovered Metal sources hashed
+to `0x9ce1fa445fb90c78`. With the private source and cache removed, both
+rejected each stale slot before dispatch (exit 83, zero sends, no frame).
+The valid sessions uploaded identical 3072-byte samples
+(`0x6243173e17d201a9`), installed color and gray once each, saved the
+expected gray P6 and ended at `Finish(2)` after two Metal draws. Last ticks:
+154840509978928 (stage0) and 154841508730647 (candidate). These launches
+used restored output trees, not just the standalone compiled artifact.
+
+### Standalone slot delivery
+
+The last phase of `--showcase-reload-slots-live` tests what the application
+producer must ship. Each delivery directory starts with one regular file,
+`nuis.compiled.artifact`. Both temporary application projects, their imported
+sources, builds and caches are gone before either application is restored.
+The previous 2/3 artifacts for the rollback check stay in separate directories.
+
+The receiving toolchain runs `nuis materialize-artifact` with an empty
+`PATH`. Its inputs are the embedded checkpoints, not files at the original
+build paths. This does **not** mean the artifact is stripped of source or
+that the consumer can dispense with the Nuis toolchain and its registered
+backends. The executable is restored, not recompiled. The same domain writer
+as a normal build regenerates the project shader from verified YIR and
+checks the render table, project Metal and contribution table against the
+embedded manifest by kind, filename, length and FNV-1a. The output paths
+for the clock protocol and heterogeneous plan must point into the new tree.
+
+The corresponding compiler verifies each restored manifest. The JSON file
+list must match the entire new directory, without a cache stamp or provider
+results. Each window then repeats both stale-slot refusals and the two real
+draws. The gate compares SHA-256 receipts over the executable, YIR, LLVM,
+handoff, shader assets and plans, both dispatch descriptions, both storage
+uploads, both installed RGBA frames and the saved P6. Request IDs and
+completion ticks are checked per session, not compared across launches.
+The independent pixel oracle still checks both runs against the input.
+
+**M2, 2026-12-13.** Both compilers' repaired hits restored **44 files**
+apiece. The 197x93 input, 32x24 storage grid and 160x120 output gave
+these identical FNV-1a values in all four successful sessions:
+
+| Checked bytes | Hash |
+| --- | --- |
+| Project Metal, uniform 11 and storage 7 | `0x9ce1fa445fb90c78` |
+| Both 3072-byte uploads | `0x6243173e17d201a9` |
+| Installed RGBA, color | `0x51d1cfabdc988757` |
+| Installed RGBA, grayscale | `0x8216fe21a8837896` |
+| Saved grayscale P6 | `0x4de7eb99101f22ca` |
+
+Each session completed two Metal draws, installed each frame once and
+closed with `Finish(2)`. Each stale uniform or storage probe exited 83
+without a worker send or a frame. The combined SHA-256 matched before
+and after within each lane (prefixes: stage0 `42e8019c04f1bff5`, candidate
+`93fa0a47eef2edfa`). These receipts include the lane's own executable;
+the cross-compiler comparison checks the target, asset, wires and pixels.
+
+### Post-restore shader drift
+
+The `--materialize` phase of the slot check now tests the strict launcher
+as well as the restored manifest. Only files freshly created inside the
+test delivery are modified. Each case changes exactly one byte:
+
+| File | Change | Expected artifact kind |
+| --- | --- | --- |
+| Project Metal | `buffer(11)` to `buffer(10)` | `domain_code_asset_shader_render_0` |
+| Render table | Last hex digit of `content_hash` | `domain_codegen_table_shader_render` |
+
+Run `nuis run-artifact` with registration `reload`, a valid P6 and request
+tracing. Require exit 1, no stdout, no connection attempt, no provider
+results and a single error naming the file, kind and both independently
+calculated hashes. The bad bytes must still be present. This is a local
+manifest failure, not the stale binding rejection (83) after connection.
+
+After **each** failure, materialize from the unchanged delivery file over
+the same output directory. Verify its manifest with the producing compiler,
+compare the repaired bytes with the original and recheck the delivery
+file's SHA-256. The final window pair follows both repairs and the in-place upgrade.
+
+**M2, 2026-12-13, focused run.** Independent stage0 and candidate builds
+passed the initial window pair. After both project trees were removed,
+all four changed-file launches exited 1 before connection. Every repair
+restored the 44-file inventory. The final pair matched the original
+uploads, installed frames and saved P6 at `Finish(2)` (receipt prefixes
+`3b238617b429e94c` and `e00cc3bbe88a907c` respectively). This run used
+fresh builds directly, not the longer cache-switch sequence.
+
+### Resized preview grid
+
+Use the same Apple Silicon desktop and compiler setup as for the
+[slot check](#relocated-fragment-slots). Run the full comparison or, for
+fresh pairs built with `--prepare-grid` and `--prepare-transposed`, just the
+window phase (omit the last pair for the original 40x20 check):
+
+```sh
+bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-grid-live
+bash scripts/check-native-window-presentation.sh --reload-grid-pair \
+  "$WIDE_STAGE0" "$WIDE_CANDIDATE" "$TALL_STAGE0" "$TALL_CANDIDATE"
+```
+
+Both private variants keep uniform 11, storage 7, the 197x93 P6 and the
+160x120 presentation. Between variants only the two public grid constants in
+[the shader module](../../stdlib/pixelmagic/lib/image_surface.ns) change.
+The runner compares the CPU source files byte for byte. Each compiler
+must resolve the dimensions in CPU code and expand `nuis_const` in inline
+WGSL before YIR; the window check inspects the emitted Metal index as well.
+The [Nuis sampler](../../stdlib/pixelmagic/lib/pixels.ns) and the
+[independent pixel check](../../scripts/native_preview_pixels.py) sample
+column `floor(x * 197 / grid_w)` and row `floor(y * 93 / grid_h)`. Each texel
+covers 4x6 display pixels at 40x20 and 8x3 at 20x40. The checker also verifies the reflected
+count, emitted Metal array and guarded read bound, and the bytes released
+at each reply. The default showcase still samples 32x24.
+
+**M2, 2026-12-13.** Both cold builds produced identical handoffs and LLVM;
+stage0 verified both manifests. The Metal asset was `0x133618d751182ccb`.
+In the first session the probe replaced only the storage upload with a
+separately sampled 32x24 image and its valid descriptor (3072 bytes,
+`0x6243173e17d201a9`). Both lanes rejected it at dispatch 0 with exit 83,
+zero worker sends, no upload carrier, no retry and no installed or saved frame.
+Neither published a result stream.
+
+Reopening the same bundles without the substitution delivered color and gray.
+Each frame used the same 3200 upload bytes (`0xb7246411287dc26d`), one
+worker send, one advancing Metal completion and one installation. The saved
+P6 matched the gray preview. Both windows ended at `Finish(2)`.
+
+| Compiler | SHA-256 | Last Metal completion tick |
+| --- | --- | ---: |
+| Stage0 | `011f9f515b73c602a7fe106d4ed62edc5a270581aae31bde63bab42de02b0b33` | `154712500555738` |
+| Component-seeded candidate | `1f136718d1f192c6eee321e7f5ddf52159cab96bbe286f40440c7b5dca3bf9bd` | `154713218382140` |
+
+### Equal-length grid comparison
+
+**M2, 2026-12-13, shared constants.** Both compiler lanes rebuilt both
+layouts from source. Handoffs and LLVM matched within each pair, and stage0
+verified all four manifests. Each bundle rejected the valid old 3072-byte
+upload before a worker send (exit 83, no frame). Reopening delivered one
+color and one gray frame, one draw per frame, then `Finish(2)`.
+
+| Grid | Metal asset | Uploaded bytes (FNV-1a 64) | Last tick, stage0 | Last tick, candidate |
+| --- | --- | --- | ---: | ---: |
+| 40x20 | `0x133618d751182ccb` | `0xb7246411287dc26d` | 154744147249192 | 154744850443274 |
+| 20x40 | `0xc35dafead47ed711` | `0x0e86e01402571f05` | 154745576869212 | 154746289127703 |
+
+Stage0 SHA-256: `c47d67024fe0a4be3a6a71ba5d3d39f980bd326117b7a01c53907117b9520137`.
+Candidate SHA-256: `b4555adfc3c682f0c9343f2c971100a793fe9623783313b2cbd48f3a6f7392c6`.
+
+At each draw the slots, uniforms and 3200-byte storage length matched across
+grids. The upload, Metal output and installed pixels matched the independent
+oracle for their own grid and differed across grids. This proves the static
+sampling and indexing agreement, not runtime resizing or provider detection
+of a transposed upload. The provider sees a flat array; the strict bridge's
+1024-element limit still applies.
+
 ### Held draw binding identity
 
 Use `--showcase-reload-close-live` to isolate the close race. Each strict
@@ -1133,7 +1515,7 @@ once at `Finish(1)`. Actual dispatch-1 to fresh dispatch-0 clocks were
 
 #### Unix upload carriers
 
-The Unix worker image cache uses `std.provider-worker.unix.aot-v28`. The
+The Unix worker image cache uses `std.provider-worker.unix.aot-v30`. The
 worker builds the receipt using the original descriptor count, closes its
 input and control descriptors, then sends the receipt with the still-live
 outputs. An input close error suppresses the success reply. The host borrows
@@ -1216,8 +1598,172 @@ The handoff manifest, five stage files and LLVM matched. In each lane:
   `153874267034323 → 153875115493763` (candidate). Seven failure-window
   captures and five reopen captures matched byte for byte across lanes.
 
-This does not exercise a failed output write after device completion or
-prove GPU memory reclamation.
+#### Completed Draw Without Publication
+
+The same close barrier also covers a failure **after** Metal completion.
+To run the failed write, [worker rejection](#changed-pixels-after-sealing),
+[host rejection](#changed-pixels-after-transfer) and [lost close reply](#lost-worker-close-reply)
+checks on Apple Silicon with two independently built
+`native-session-aot-bundle:reload` directories and no old result streams:
+
+```sh
+bash scripts/check-native-window-presentation.sh --reload-output-pair "$STAGE0_OUT" "$CANDIDATE_OUT"
+```
+
+Use the original build directories, not copies. The strict native launcher
+checks that the requested directory resolves to the verified manifest's
+output directory before starting a session. A raw copy could otherwise
+run the original binary and write its results back into the original tree.
+For relocation, materialize the standalone artifact in the new directory.
+
+Only the test probe arms dispatch 1. A separately cached build of the
+[Metal runner](../../tools/nsdb/provider-runners/metal_rgba8_render.m)
+waits for the command buffer, reads the texture and writes all RGBA bytes.
+It checks those bytes against the actual carrier and confirms the hash slot
+is still zero. It closes its descriptor and the final hash write fails with
+`EBADF`. The runner reports ready only after a successful write.
+The worker checks the count of successful output closes before reporting
+the adapter error. The [reply observer](../../tools/nuis/tests/support/completion_tap.rs)
+reads the physical clock from the reaped worker's private diagnostics.
+It is not a client completion or a committed frame.
+
+**Focused M2 run, 2026-12-13.** Base `e62d911b` plus working-tree changes.
+Both builds missed the compile cache. Stage0 verified 41 artifacts and
+seven metadata entries per build. The handoff manifest, five stage files
+and LLVM matched byte for byte. Compare clocks only within a row.
+
+| Compiler | SHA-256 | Frame 0 → unpublished draw → reopened frame |
+| --- | --- | --- |
+| Stage0 | `60901dfe7cc61d5bfd0be9e567e31170cb10fcdf19955f323cc0689f40b88c0c` | `154598004154712 → 154598026196716 → 154598503424493` |
+| Component-seeded candidate | `9efc6d463766c999adbbabc4dcbd47af28af2fd5426420bb6c42647d1f137835` | `154598093616794 → 154598114578351 → 154598625911821` |
+
+Both lanes released the 3072-byte selection upload (`0x91a2c6423de20e49`)
+and discarded one unpublished 76800-byte result (`0x41343781bd95dabf`).
+The worker reported `process-adapter -5` and exited naturally with code 5.
+Dispatch 1 was rejected with `Execution`; the window exited 83. Frame 0
+remained installed once. No retry, drain, close acknowledgement, Finish
+or provider result stream occurred. The same bundle then opened a fresh
+197x119 document with no selection, installed and saved once, and completed
+`Finish(1)`. Seven failure and five recovery captures matched across lanes.
+
+The [Unix multi-output test](../../tools/nsdb/src/provider_worker_lease_tests.rs)
+also seals the primary result and fails the audit write on a reused worker.
+With `carrier-probes` enabled, it requires both output handles to be
+discarded together. This is not evidence of GPU memory reclamation.
+
+#### Changed Pixels After Sealing
+
+On dispatch 1 the test runner now has a second, mutually exclusive fault.
+It writes the pixels and their hash, flushes `status=ready`, confirms the
+stored seal, then flips the low bit of the last pixel's red channel and
+exits successfully. It never changes the input or either hash. The
+[worker](../../tools/nuisc/src/aot_c_shim_provider_worker_process_adapter.rs)
+recomputes the hash before transferring any output rights. A mismatch is
+`process-adapter -7`, not the adapter write error `-5`. Both paths check
+the output close count; a discrepancy would instead report `-8`.
+
+Only bounded receipt fields and the mismatch details go to the worker's
+private diagnostic. The [checker](../../scripts/check-native-window-apply-close.py)
+derives the expected original and modified RGBA hashes from the source
+selection, not from the adapter. The physical clock must advance even
+though the client receives no frame or completion for this dispatch.
+
+**Focused M2 run, 2026-12-13.** Base `e62d911b` plus working-tree changes.
+Stage0 verified both cold builds (41 artifacts and seven metadata entries
+each). The handoff manifest, five stage files and LLVM matched.
+
+| Compiler | SHA-256 | Frame 0 → rejected draw → reopened frame |
+| --- | --- | --- |
+| Stage0 | `287c9ca35f20f09d284c1a99e2d40077bd3054ae96ecf99dd8897fc394a216e2` | `154612060106150 → 154612081025669 → 154612427098102` |
+| Component-seeded candidate | `76e2d91a815da5d3590dc99516c48890ee08b1e77654da5d1a01ade599de1f7b` | `154612843379482 → 154612864745283 → 154613206626252` |
+
+Both lanes read `0x41343781bd95dabf` from the receipt and the header, but
+computed `0xf1f3617bd7f5342e` over the 76800 bytes. The worker discarded
+one output and exited 5. The selected 3072-byte upload was released before
+the dispatch rejection. Both windows retained frame 0, exited 83 and did
+not retry, drain, acknowledge close, send Finish or publish a result stream.
+Each original bundle reopened with no selection, installed and saved the
+new document once, and ended at `Finish(1)`. The seven failure and five
+reopen captures matched across lanes.
+
+The Unix two-output regression changes only the sealed audit payload and
+requires both handles to be discarded, including the valid primary.
+
+#### Changed Pixels After Transfer
+
+The worker now succeeds in this case. It transfers a valid `NUISPFD1`
+packet and a ready Metal receipt. Only the opt-in [receiving probe](../../tools/nsdb/src/provider_carrier_host_probe.rs)
+checks the original packet, payload and seal, then flips the low bit of the
+last payload byte without updating the seal. The ordinary host packet check
+must reject it before mapping the result. The [pixel checker](../../scripts/check-native-window-apply-close.py)
+reconstructs the header, page padding and both payloads from the selected
+source pixels. A worker error, a stale fence or an incorrect byte change
+cannot substitute for this observation.
+
+The [lease manager](../../tools/nsdb/src/provider_worker_lease.rs) drops
+the outputs as a set. The worker has advanced its wire sequence, so the
+host sends one internal `__close__` at the next sequence and reaps it.
+This does **not** acknowledge a window close or commit the failed draw.
+The probe checks that the received descriptors no longer refer to the
+original files. A separate Unix test changes only the second output after
+the first has been admitted locally. Neither escapes, the worker cannot be
+reused and the previous successful pair remains readable.
+
+**M2 run, 2026-12-13.** Two fresh cold builds with the compiler hashes
+above matched on the handoff manifest, five stage files and LLVM IR.
+Stage0 verified 41 artifacts and seven metadata entries in each bundle.
+Both lanes observed the same change in the 76800-byte payload
+(`0x41343781bd95dabf` to `0x41343681bd95d90c`) and the full packet
+(`0x5d2824d6459a8a1e` to `0x77fb08e79ede7bd1` on this page size).
+
+| Compiler | Frame 0 | Unpublished draw | Reopened frame |
+| --- | --- | --- | --- |
+| Stage0 | `154628787488682` | `154628792321138` | `154629189276977` |
+| Component-seeded candidate | `154629641846785` | `154629646104448` | `154629979885837` |
+
+Each window kept the first image installed once. Dispatch 1 returned
+`Rejected(Execution)` (exit 83) without retry, drain, window close ack,
+Finish or result stream. The unchanged bundle then opened a 197x119
+document without a selection, installed and saved once, and completed
+`Finish(1)`. Seven failure captures and five reopen captures matched
+between lanes. This tests a cooperating worker at retirement, not loss of
+the internal close reply or device memory reclamation.
+
+#### Lost Worker Close Reply
+
+In the `lost-close` case the host has already rejected draw 1 for a packet
+hash mismatch. The [test tap](../../tools/nsdb/src/provider_carrier_host_probe.rs)
+observes one internal `__close__` send at sequence 2. It verifies the real
+reply's lease, sequence, child PID, status and empty payload, then consumes
+it before the normal receiver can read it. No second request is sent.
+The host observes the child exiting successfully but never credits a close
+receipt. The local diagnostic appends the retirement failure to the hash
+mismatch; the client still sees `Rejected(Dispatch, 1, Execution)`.
+
+[Unix retirement](../../tools/nsdb/src/provider_worker_retirement.rs)
+uses a single two-second deadline for the terminal exchange and process
+exit, separate from the ordinary draw timeout. If the child stalls, the
+host requests termination and polls for at most another 250 ms. A child
+still unconfirmed then is handed to a background waiter, not marked reaped.
+[Transport tests](../../tools/nsdb/src/provider_worker_transport_unix_tests.rs)
+use a sleeping child with a shorter test deadline, both with and without
+a valid socket receipt. They verify forced exit, one close and no reuse.
+These tests do not simulate a process stuck beyond the kill grace period.
+
+**M2 focused rerun, 2026-12-13.** Fresh reload bundles from the compiler
+pair above, with the same selected pixels and packet hashes. Time to observe
+exit is measured from the worker close send, not from GPU submission.
+
+| Compiler | Frame 0 | Unpublished draw | Close to reap | Reopened frame |
+| --- | --- | --- | --- | --- |
+| Stage0 | `154649442395043` | `154649447054194` | 2 ms | `154649812479024` |
+| Component-seeded candidate | `154650302108491` | `154650306784229` | 2 ms | `154650722458428` |
+
+Both windows retained frame 0 once and exited 83 without a retry, drain,
+window close acknowledgement, Finish or result stream. Each unchanged
+bundle reopened in a **fresh session** with a 197x119 document, no old
+selection, one installation, one save and `Finish(1)`. The seven failure
+captures and five reopen captures matched byte for byte across lanes.
 
 #### Earlier close witnesses
 

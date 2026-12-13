@@ -180,6 +180,7 @@ pub(crate) fn run_compile_resolved(
         resolved.project_plan.as_ref(),
         cache_identity.as_deref(),
     )?;
+    let previous = aot::PublishedRenderAssets::capture(&output_dir);
     let cache_hit = match cache_policy {
         CompileCachePolicy::Reuse => cache::lookup_compile_cache(&cache_key)?,
         CompileCachePolicy::Bypass => None,
@@ -230,24 +231,25 @@ pub(crate) fn run_compile_resolved(
         Ok((written, checkpoint.loaded_nustar))
     };
     let (written, loaded_nustar, used_cache_restore) = if let Some(entry) = &cache_hit {
-        let restored = cache::restore_compile_cache(entry, &output_dir)
-            .and_then(|_| aot::verify_build_manifest(&output_dir.join("nuis.build.manifest.toml")))
-            .and_then(|manifest| {
-                if requested_packaging_mode.is_some_and(|mode| mode != manifest.packaging_mode)
+        let restored = cache::BuildOutputs::verified_entry(entry).and_then(
+            |(outputs, mode, loaded_nustar)| {
+                if requested_packaging_mode.is_some_and(|requested| requested != mode)
                     || (requested_packaging_mode.is_none()
-                        && crate::aot_session_profile::has_bound_inputs(&manifest.packaging_mode))
+                        && crate::aot_session_profile::has_bound_inputs(&mode))
                 {
                     return Err(
                         "cached AOT packaging does not match the requested host profile".to_owned(),
                     );
                 }
+                outputs.copy_to(&entry.entry_dir, &output_dir)?;
                 aot::compile_artifacts_for_output_dir_with_packaging_mode(
                     &resolved.effective_input_path,
                     &output_dir,
-                    &manifest.packaging_mode,
+                    &mode,
                 )
-                .map(|written| (written, manifest.loaded_nustar))
-            });
+                .map(|written| (written, loaded_nustar))
+            },
+        );
         match restored {
             Ok((written, loaded_nustar)) => (written, loaded_nustar, true),
             Err(_) => {
@@ -422,8 +424,16 @@ pub(crate) fn run_compile_resolved(
             cpu_target: cpu_target.clone(),
         },
     )?;
+    if used_cache_restore {
+        // Only the rebuilt manifest and embedded copy refer to this destination.
+        aot::verify_build_manifest(Path::new(&build_manifest))?;
+    }
+    let current = cache::BuildOutputs::read(&output_dir)?;
     if cache_policy == CompileCachePolicy::Reuse && !used_cache_restore {
-        cache::store_compile_cache(&cache_key, &output_dir)?;
+        current.store(&cache_key, &output_dir)?;
+    }
+    if let Some(previous) = previous {
+        previous.retire_replaced(&current.files)?;
     }
     if success_logs_enabled() {
         println!("compiled nuis source: {}", input.display());

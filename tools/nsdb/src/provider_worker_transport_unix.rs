@@ -21,6 +21,9 @@ use std::{
 const MAX_FRAME_BYTES: usize = 64 * 1024;
 const WORKER_IO_TIMEOUT: Duration = Duration::from_secs(120);
 
+#[path = "provider_worker_retirement.rs"]
+mod retirement;
+
 #[cfg(target_os = "linux")]
 fn set_message_control_len(
     message: &mut libc::msghdr,
@@ -48,7 +51,7 @@ enum WorkerState {
 }
 
 pub(crate) struct UnixWorkerProcessTransport {
-    child: Child,
+    child: Option<Child>,
     socket: UnixDatagram,
     lease_id: String,
     next_sequence: usize,
@@ -190,7 +193,7 @@ impl UnixWorkerProcessTransport {
             }
         };
         Ok(Self {
-            child,
+            child: Some(child),
             socket: parent_socket,
             lease_id: lease_id.to_owned(),
             next_sequence: 0,
@@ -207,9 +210,25 @@ impl UnixWorkerProcessTransport {
         payload: &[u8],
         descriptors: &[UnixWorkerDescriptor<'_>],
     ) -> Result<UnixWorkerProcessReply, String> {
+        self.request_until(
+            request_id,
+            payload,
+            descriptors,
+            Instant::now() + WORKER_IO_TIMEOUT,
+        )
+    }
+
+    fn request_until(
+        &mut self,
+        request_id: &str,
+        payload: &[u8],
+        descriptors: &[UnixWorkerDescriptor<'_>],
+        deadline: Instant,
+    ) -> Result<UnixWorkerProcessReply, String> {
         if !matches!(self.state, WorkerState::Running) {
             return Err("Unix provider worker is closed".to_owned());
         }
+        let child = self.child.as_mut().expect("running worker owns its child");
         let descriptor_roles = descriptors
             .iter()
             .map(|descriptor| descriptor.role)
@@ -225,8 +244,7 @@ impl UnixWorkerProcessTransport {
             payload,
             descriptors,
         ) {
-            let exited = self
-                .child
+            let exited = child
                 .try_wait()
                 .ok()
                 .flatten()
@@ -234,10 +252,30 @@ impl UnixWorkerProcessTransport {
                 .unwrap_or_default();
             return Err(format!("{error}{exited}"));
         }
-        wait_for_worker_reply(&self.socket, &mut self.child, request_id)?;
+        #[cfg(feature = "carrier-probes")]
+        if request_id != "__close__" {
+            crate::provider_carrier_channel_unix::watch::record_worker_dispatch();
+        }
+        #[cfg(feature = "carrier-probes")]
+        if request_id == "__close__"
+            && crate::provider_carrier_channel_unix::watch::record_close_send(sequence)
+        {
+            // Only the test tap sees this datagram. The normal receive below
+            // still uses the original deadline, without a second send.
+            wait_for_worker_reply(&self.socket, child, request_id, deadline)?;
+            let (packet, outputs) = receive_reply_packet(&self.socket)?;
+            crate::provider_carrier_channel_unix::watch::discard_close_reply(
+                &packet,
+                outputs.len(),
+                &self.lease_id,
+                sequence,
+                self.worker_pid,
+            )?;
+        }
+        wait_for_worker_reply(&self.socket, child, request_id, deadline)?;
         let (packet, outputs) = receive_reply_packet(&self.socket)?;
         if let Some((stage, status)) = decode_provider_worker_failure(&packet, outputs.len())? {
-            return Err(self.retire_failed_worker(stage, status));
+            return Err(self.retire_failed_worker(stage, status, deadline));
         }
         let reply = validate_process_reply(
             &packet,
@@ -253,8 +291,7 @@ impl UnixWorkerProcessTransport {
             self.output_descriptor_capability,
         )
         .map_err(|error| {
-            let exited = self
-                .child
+            let exited = child
                 .try_wait()
                 .ok()
                 .flatten()
@@ -266,8 +303,7 @@ impl UnixWorkerProcessTransport {
             return Err("Unix provider worker receipt descriptor count mismatch".to_owned());
         }
         if request_id != "__close__" {
-            if let Some(status) = self
-                .child
+            if let Some(status) = child
                 .try_wait()
                 .map_err(|error| format!("failed to inspect Unix provider worker: {error}"))?
             {
@@ -279,74 +315,14 @@ impl UnixWorkerProcessTransport {
         self.next_sequence += 1;
         Ok(reply)
     }
-
-    // The error datagram precedes host_provider_worker_close in the Nuis
-    // worker. It is terminal, but is not evidence of process exit or release.
-    fn retire_failed_worker(&mut self, stage: &str, status: i32) -> String {
-        self.state = WorkerState::Failing;
-        let error = format!("provider worker reported {stage}\t{status}");
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            match self.child.try_wait() {
-                Ok(Some(exit)) => {
-                    self.state = WorkerState::Reaped;
-                    #[cfg(feature = "carrier-probes")]
-                    crate::provider_carrier_channel_unix::watch::record_worker_exit(
-                        stage,
-                        status,
-                        exit,
-                        &mut self.child,
-                    );
-                    return format!("{error}; worker exited with status {exit}");
-                }
-                Err(e) => return format!("{error}; failed to wait for worker exit: {e}"),
-                Ok(None) if Instant::now() >= deadline => {
-                    return format!("{error}; timed out waiting for worker exit");
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(2)),
-            }
-        }
-    }
-
-    pub(crate) fn finish_lease(self) -> Result<(), String> {
-        match self.state {
-            WorkerState::Running => self.close().map(|_| ()),
-            // The dispatch already returned the failure. Do not request a
-            // second receipt from a retired worker or synthesize a close ack.
-            WorkerState::Reaped => Ok(()),
-            WorkerState::Failing => Err("failed worker requires forced cleanup".to_owned()),
-        }
-    }
-
-    pub(crate) fn close(mut self) -> Result<u32, String> {
-        let reply = self.request("__close__", &[], &[])?;
-        let status = self
-            .child
-            .wait()
-            .map_err(|error| format!("failed to wait for Unix provider worker: {error}"))?;
-        if !status.success() {
-            return Err(format!("Unix provider worker exited with status {status}"));
-        }
-        self.state = WorkerState::Reaped;
-        Ok(reply.worker_pid)
-    }
-}
-
-impl Drop for UnixWorkerProcessTransport {
-    fn drop(&mut self) {
-        if !matches!(self.state, WorkerState::Reaped) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
-    }
 }
 
 fn wait_for_worker_reply(
     socket: &UnixDatagram,
     child: &mut Child,
     request_id: &str,
+    deadline: Instant,
 ) -> Result<(), String> {
-    let deadline = Instant::now() + WORKER_IO_TIMEOUT;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -383,6 +359,13 @@ fn wait_for_worker_reply(
             .try_wait()
             .map_err(|error| format!("failed to inspect Unix provider worker: {error}"))?
         {
+            // An inherited stderr writer may outlive the worker. Do not let
+            // it extend a terminal exchange beyond the close deadline.
+            if request_id == "__close__" {
+                return Err(format!(
+                    "worker close reply missing; child exited with {status}"
+                ));
+            }
             let mut diagnostic = String::new();
             if let Some(mut stderr) = child.stderr.take() {
                 let _ = stderr.read_to_string(&mut diagnostic);

@@ -43,9 +43,12 @@ pub use crate::aot_manifest_writer::write_build_manifest;
 use crate::aot_network_sidecar::render_domain_build_unit_network_ir_sidecar;
 #[cfg(test)]
 use crate::aot_project_metadata_verify::project_metadata_summary_mismatch_error;
+#[path = "aot_render_assets.rs"]
+mod render_assets;
 #[cfg(test)]
 use crate::aot_shader_sidecar::render_domain_build_unit_shader_ir_sidecar;
 pub use crate::aot_verify_report::{BuildManifestVerifyReport, NuisCompiledArtifactVerifyReport};
+pub use render_assets::PublishedRenderAssets;
 
 pub use nuis_artifact::{
     BuildManifestDomainBuildUnit, DomainBuildUnitPayloadBlob, NuisCompiledArtifact,

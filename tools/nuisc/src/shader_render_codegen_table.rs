@@ -107,7 +107,7 @@ pub fn table_from_compiled_project_yir(
         let asset = ShaderRenderCodeAsset {
             contract: SHADER_RENDER_CODE_ASSET_CONTRACT,
             asset_id: asset_id.clone(),
-            file_name: format!("nuis.shader.project.{}.metal", &content_hash[2..]),
+            file_name: render_asset_filename(&content_hash),
             format: "metal-source",
             target: lowering_target.to_owned(),
             entries: vec![lowered.vertex_entry, lowered.fragment_entry],
@@ -241,6 +241,13 @@ pub fn validate_codegen_table(table: &ShaderRenderCodegenTable) -> Result<(), St
         }
     }
     Ok(())
+}
+
+pub(crate) fn render_asset_filename(content_hash: &str) -> String {
+    format!(
+        "nuis.shader.project.{}.metal",
+        content_hash.trim_start_matches("0x")
+    )
 }
 
 pub fn render_codegen_table(table: &ShaderRenderCodegenTable) -> Result<String, String> {

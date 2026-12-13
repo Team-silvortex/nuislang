@@ -23,8 +23,14 @@ pub(crate) fn build_application_bundle(
         ));
     }
     let mut command = Command::new("cargo");
+    command.arg("run");
+    // The caller's working directory selects its Galaxy tree, not the packager.
+    // Keep relative YIR and output paths anchored at that caller.
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    if manifest.is_file() {
+        command.arg("--manifest-path").arg(manifest);
+    }
     command
-        .arg("run")
         .arg("-p")
         .arg("yir-pack-aot")
         .arg("--")

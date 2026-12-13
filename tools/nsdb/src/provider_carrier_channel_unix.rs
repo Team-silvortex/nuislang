@@ -194,7 +194,10 @@ impl InheritedFdCarrier {
         {
             return Err("received inherited-fd carrier layout is invalid".to_owned());
         }
-        if hash_file_prefix(&file, packet_len)? != expected_packet_hash {
+        let packet_hash = hash_file_prefix(&file, packet_len)?;
+        if packet_hash != expected_packet_hash {
+            #[cfg(feature = "carrier-probes")]
+            watch::record_packet_mismatch(&file, expected_packet_hash, packet_hash);
             return Err("received inherited-fd carrier packet hash mismatch".to_owned());
         }
         Ok(Self {

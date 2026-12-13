@@ -11,8 +11,14 @@ pub(super) fn native_blob_runtime_source() -> String {
 }
 
 pub(super) fn ensure_runtime_host_staticlib_built() -> Result<PathBuf, String> {
-    let status = Command::new("cargo")
-        .arg("build")
+    // The application can live outside the toolchain's Cargo workspace.
+    let mut command = Command::new("cargo");
+    command.arg("build");
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    if manifest.is_file() {
+        command.arg("--manifest-path").arg(manifest);
+    }
+    let status = command
         .arg("-p")
         .arg("yir-runtime-host")
         .status()

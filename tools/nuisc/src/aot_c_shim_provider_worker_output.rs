@@ -3,7 +3,7 @@ pub(crate) fn append_provider_worker_output_helpers(out: &mut String) {
         r#"
 
 static int nuis_provider_worker_release_fds(void);
-static void nuis_provider_worker_release_output(void);
+static size_t nuis_provider_worker_release_output(void);
 static int64_t nuis_provider_worker_payload_scalar(
     const char* key,
     const char* value_prefix);

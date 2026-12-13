@@ -10,13 +10,15 @@ mod cpu Main {
 
   fn render_frame(state: FrameState, channel: i64) -> FrameState {
     if channel < 0 { return state; }
-    let pixels: ref Buffer = alloc_buffer(768, 0);
+    let grid_w: i64 = PixelMagicImageSurface.GRID_WIDTH;
+    let grid_h: i64 = PixelMagicImageSurface.GRID_HEIGHT;
+    let pixels: ref Buffer = alloc_buffer(grid_w * grid_h, 0);
     let phase: i64 = if channel == 3 { 2 } else { channel % 2 };
-    let filled: bool = PixelMagicPixels.fill_checkerboard(pixels, 32, 24, 4, phase);
+    let filled: bool = PixelMagicPixels.fill_checkerboard(pixels, grid_w, grid_h, 4, phase);
     // Exercise the same run validation as the showcase, including rejected edits.
     let start: i64 = if channel == 4 { 8 } else { if channel == 5 { 1 } else { 0 } };
     let green: i64 = if channel == 6 { 4278255361 } else { 4278255360 };
-    let marker: PixelRunStats = PixelMagicPixels.recolor_run(pixels, start, 32, pixels[0], green);
+    let marker: PixelRunStats = PixelMagicPixels.recolor_run(pixels, start, grid_w, pixels[0], green);
     let snapshot: Bytes = copy_bytes(pixels);
     pixels[0] = 0;
     free(pixels);
@@ -27,8 +29,8 @@ mod cpu Main {
     let pipe: Pipe<Window<TintPacket>> = data_output_pipe(window);
     let received: Window<TintPacket> = data_input_pipe(pipe);
     let pass: Pass = shader_profile_begin_pass("PixelMagicImageSurface");
-    let storage: Binding = shader_storage_binding(3, snapshot);
-    let uniform: Binding = shader_uniform_binding(2, received);
+    let storage: Binding = shader_storage_binding(PixelMagicImageSurface.STORAGE_SLOT, snapshot);
+    let uniform: Binding = shader_uniform_binding(PixelMagicImageSurface.UNIFORM_SLOT, received);
     let pipeline: Pipeline = shader_profile_pipeline("PixelMagicImageSurface");
     let set: BindingSet = shader_bind_set(pipeline, uniform, storage);
     let result: ShaderResult<Frame> = shader_result(shader_draw_instanced(pass, received, 3, 1, set));

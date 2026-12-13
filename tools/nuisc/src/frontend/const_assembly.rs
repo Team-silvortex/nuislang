@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use nuis_semantics::model::{AstModule, AstTypeAlias, NirConstItem, NirStructDef};
+use nuis_semantics::model::{
+    AstExpr, AstModule, AstTypeAlias, NirConstItem, NirStructDef, NirTypeRef,
+};
 
 use super::{
     ast_const_type_env, build_visible_type_alias_map, lower_module_const_items, FunctionSignature,
@@ -8,6 +10,24 @@ use super::{
 };
 
 pub(super) type HelperConstMaps = BTreeMap<String, BTreeMap<String, ModuleConstValue>>;
+
+// Slot arguments use the same lookup as ordinary reads, without evaluating an expression.
+pub(super) fn qualified_shader_literal(
+    expr: &AstExpr,
+    bindings: &BTreeMap<String, NirTypeRef>,
+    constants: &BTreeMap<String, ModuleConstValue>,
+) -> Option<i64> {
+    let AstExpr::FieldAccess { base, field } = expr else {
+        return None;
+    };
+    let AstExpr::Var(unit) = base.as_ref() else {
+        return None;
+    };
+    if bindings.contains_key(unit) || constants.contains_key(unit) {
+        return None;
+    }
+    constants.get(&format!("{unit}.{field}"))?.shader_literal()
+}
 
 pub(super) struct ConstAssembly {
     pub(super) lowered_consts: Vec<NirConstItem>,
@@ -19,6 +39,7 @@ pub(super) struct ConstAssembly {
 pub(super) fn assemble_module_consts(
     module: &AstModule,
     local_cpu_helpers: &[&AstModule],
+    local_modules: &[AstModule],
     visible_type_aliases: &BTreeMap<String, AstTypeAlias>,
     signatures: &BTreeMap<String, FunctionSignature>,
     struct_table: &BTreeMap<String, NirStructDef>,
@@ -36,13 +57,42 @@ pub(super) fn assemble_module_consts(
         )?;
         for (name, constant) in &helper_consts {
             if matches!(constant.visibility, NirVisibility::Public) {
-                visible_helper_consts.insert(format!("{}.{}", helper.unit, name), constant.clone());
+                // Inline constants must belong to this shader, never a transitive helper.
+                let mut imported = constant.clone();
+                imported.is_shader_literal = false;
+                visible_helper_consts.insert(format!("{}.{}", helper.unit, name), imported.clone());
                 visible_helper_consts
                     .entry(name.clone())
-                    .or_insert_with(|| constant.clone());
+                    .or_insert(imported);
             }
         }
         helper_const_maps.insert(helper.unit.clone(), helper_consts);
+    }
+    // Sharing constants does not make shader code a host execution surface.
+    if super::is_host_execution_domain(&module.domain) {
+        for shader in local_modules.iter().filter(|candidate| {
+            candidate.domain == "shader"
+                && module
+                    .uses
+                    .iter()
+                    .any(|item| item.domain == candidate.domain && item.unit == candidate.unit)
+        }) {
+            for (name, value) in crate::shader_source::shader_literals(shader)? {
+                let key = format!("{}.{}", shader.unit, name);
+                let constant = ModuleConstValue {
+                    visibility: NirVisibility::Public,
+                    ty: super::i64_type(),
+                    value: nuis_semantics::model::NirExpr::Int(value),
+                    is_shader_literal: true,
+                };
+                if visible_helper_consts
+                    .insert(key.clone(), constant)
+                    .is_some()
+                {
+                    return Err(format!("ambiguous imported constant `{key}`"));
+                }
+            }
+        }
     }
     let (lowered_consts, module_local_consts) = lower_module_const_items(
         module,

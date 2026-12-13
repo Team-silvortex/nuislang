@@ -166,8 +166,29 @@ fn mixed_packet_set_requires_an_ordered_bounded_snapshot() {
         }
     }
     assert!(emit_registered(&borrowed, "frame").is_err());
+    let max = yir_core::native_scalar_session::MAX_PACKET_STORAGE_ELEMENTS;
+    for count in [0, max, max + 1] {
+        let mut resized = graph.clone();
+        resized
+            .nodes
+            .iter_mut()
+            .find(|n| n.name == alloc.op.args[0])
+            .unwrap()
+            .op
+            .args[0] = count.to_string();
+        let result = emit_registered(&resized, "frame");
+        if count == max {
+            assert!(result
+                .unwrap()
+                .llvm_ir
+                .contains(&format!("alloca [{max} x i64]")));
+        } else {
+            let error = result.unwrap_err();
+            assert!(error.contains(&format!("1..={max} elements")), "{error}");
+            assert!(error.contains(&format!("requested {count}")), "{error}");
+        }
+    }
     for (constant, value) in [
-        (&alloc.op.args[0], "1025"),
         (&graph.nodes[index("cpu.store_at")].op.args[1], "768"),
         (&graph.nodes[index("cpu.load_at")].op.args[1], "768"),
         (&graph.nodes[index("cpu.load_at")].op.args[1], "-1"),

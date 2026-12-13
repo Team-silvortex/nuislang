@@ -396,12 +396,14 @@ pixels as the original selected view, on the same 160x120 output. On an
    step-before-break and unstepped continue remain outside the admitted subset.
 2. `copy_bytes` creates an owned snapshot. The app overwrites the original first
    pixel and frees the original Buffer before binding the snapshot.
-3. `shader_storage_binding(3, snapshot)` requests one immutable u32 array.
+3. `shader_storage_binding(PixelMagicImageSurface.STORAGE_SLOT, snapshot)`
+   requests one immutable u32 array at the shader's storage slot (default 3).
    Shader checks each snapshot element fits u32 and serializes little-endian
    words. Nuis `Bytes` currently stores i64 Buffer elements, so this is an
    explicit checked conversion, not a reinterpretation of host memory.
 4. The same window returned by the uplink is passed to the draw and bound by
-   `shader_uniform_binding(2, gpu_packet)`. Its three exact integer values
+   `shader_uniform_binding(PixelMagicImageSurface.UNIFORM_SLOT, gpu_packet)`
+   (default 2). Its three exact integer values
    occupy the first three lanes of the fragment uniform; the fourth is zero.
    In the live headless bundle this conversion runs as a linked, site-specific
    LLVM routine. It holds the resulting uniform on the stack and calls the

@@ -38,9 +38,16 @@ fn serve_window_probe(
         }
         None => (delivery, None),
     };
+    let stale = matches!(delivery, "stale-uniform" | "stale-storage" | "stale-length");
+    let slots = delivery == "slots" || stale;
+    let capture = if slots {
+        uploads.as_ref()
+    } else {
+        barrier.as_ref()
+    };
     let mut next = 0;
     let mut read = |stream: &mut std::os::unix::net::UnixStream| {
-        let request = read(stream)?;
+        let mut request = read(stream)?;
         if let (
             Some(dir),
             Message::Dispatch {
@@ -48,7 +55,7 @@ fn serve_window_probe(
                 arguments,
                 target,
             },
-        ) = (&uploads, &request)
+        ) = (&uploads, &mut request)
         {
             use std::io::Write;
             if *sequence != next {
@@ -76,20 +83,72 @@ fn serve_window_probe(
                     )
                 })
                 .map_err(|e| e.to_string())?;
+            // Retain the inbound wire. Mutate one binding before real preflight.
+            if stale {
+                if *sequence != 0 {
+                    return Err("unexpected draw after stale binding".into());
+                }
+                if delivery == "stale-length" {
+                    // Rebuild a valid older upload (including its own hash), not
+                    // a malformed transport packet or a missing payload.
+                    let old =
+                        std::fs::read(dir.join("old-grid.rgba")).map_err(|e| e.to_string())?;
+                    if old.len() == bytes.len() || old.len() % 4 != 0 {
+                        return Err("expected a different u32 storage extent".into());
+                    }
+                    let upload = yir_core::provider_runtime_ipc::DispatchUpload::new(
+                        "u32",
+                        vec![old.len() / 4],
+                        old,
+                    )?;
+                    *arguments
+                        .uploads
+                        .values_mut()
+                        .next()
+                        .ok_or("missing upload")? = upload;
+                } else if delivery == "stale-uniform" {
+                    let (_, value) = arguments.resources.pop_first().ok_or("missing uniform")?;
+                    arguments
+                        .resources
+                        .insert("fragment.uniform.2".into(), value);
+                } else {
+                    let (_, value) = arguments.uploads.pop_first().ok_or("missing upload")?;
+                    arguments.uploads.insert("fragment.storage.3".into(), value);
+                }
+                let admitted = arguments.to_wire()?;
+                if admitted == wire {
+                    return Err("stale binding probe did not change a binding".into());
+                }
+                std::fs::File::create_new(dir.join("preflight.txt"))
+                    .and_then(|mut file| writeln!(file, "{admitted}"))
+                    .map_err(|e| e.to_string())?;
+            }
             next += 1;
         }
         // Publish the barrier only after the original dispatch and upload are on disk.
         if let Some(dir) = &barrier {
             hold_replacement(&request, dir)?;
-            if delivery == "adapter" && matches!(request, Message::Dispatch { sequence: 1, .. }) {
-                nsdb::fail_next_metal_entry()?;
+            if matches!(request, Message::Dispatch { sequence: 1, .. }) {
+                match delivery {
+                    "adapter" => nsdb::fail_next_metal_entry()?,
+                    "output" => nsdb::fail_next_metal_output_seal()?,
+                    "sealed" => nsdb::change_next_metal_sealed_pixel()?,
+                    "host" => nsdb::change_next_received_output(0)?,
+                    "lost-close" => nsdb::change_next_received_output_and_lose_close(0)?,
+                    _ => {}
+                }
             }
         }
         Ok(request)
     };
     let fault = match delivery {
+        _ if slots && uploads.is_some() && barrier.is_none() => Fault::Observe,
         "dispatch" if barrier.is_some() => return serve(output, socket, read),
-        "upload" | "adapter" if uploads.is_some() && barrier.is_some() => Fault::Observe,
+        "upload" | "adapter" | "output" | "sealed" | "host" | "lost-close"
+            if uploads.is_some() && barrier.is_some() =>
+        {
+            Fault::Observe
+        }
         "upload" if uploads.is_some() => return serve(output, socket, read),
         "truncated" if barrier.is_some() => Fault::Truncated,
         "disconnect" if barrier.is_none() => {
@@ -128,7 +187,7 @@ fn serve_window_probe(
             Ok(())
         },
     );
-    if let Some(dir) = &barrier {
+    if let Some(dir) = capture {
         tap.replies = Some(
             std::fs::File::create_new(dir.join("provider-replies.tsv"))
                 .map_err(|e| e.to_string())?,
@@ -151,7 +210,18 @@ fn serve_window_probe(
             Ok(request)
         })
     };
-    if uploads.is_some() && barrier.is_some() {
+    if slots {
+        let dir = capture.ok_or("missing slot capture directory")?;
+        nsdb::with_carrier_probe(|| {
+            use std::io::Write;
+            let outcome = run();
+            let sent = nsdb::worker_dispatch_count().ok_or("missing worker dispatch probe")?;
+            std::fs::File::create_new(dir.join("worker-sends"))
+                .and_then(|mut file| writeln!(file, "{sent}"))
+                .map_err(|e| e.to_string())?;
+            outcome
+        })
+    } else if uploads.is_some() && barrier.is_some() {
         nsdb::with_carrier_probe(run)
     } else {
         run()

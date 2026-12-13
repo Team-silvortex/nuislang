@@ -85,14 +85,10 @@ pub(crate) fn prepare_build_manifest_artifacts(
             ),
         ]);
     }
-    let kernel_codegen_table = load_project_kernel_codegen_table(written, domain_build_units)?;
-    let shader_render_codegen_table =
-        load_project_shader_render_codegen_table(written, domain_build_units)?;
-    artifacts.extend(write_domain_build_unit_stubs_with_kernel_codegen_table(
+    artifacts.extend(write_project_domain_artifacts(
         output_dir,
+        Some(Path::new(&written.yir_path)),
         domain_build_units,
-        kernel_codegen_table.as_ref(),
-        shader_render_codegen_table.as_ref(),
         required_code_assets,
     )?);
 
@@ -168,8 +164,30 @@ pub(crate) fn prepare_build_manifest_artifacts(
     })
 }
 
+pub(crate) fn write_project_domain_artifacts(
+    output_dir: &Path,
+    yir_path: Option<&Path>,
+    units: &mut [BuildManifestDomainBuildUnit],
+    required_code_assets: &[String],
+) -> Result<Vec<(String, PathBuf)>, String> {
+    let (kernel, shader) = match yir_path {
+        Some(path) => (
+            load_project_kernel_codegen_table(path, units)?,
+            load_project_shader_render_codegen_table(path, units)?,
+        ),
+        None => (None, None),
+    };
+    write_domain_build_unit_stubs_with_kernel_codegen_table(
+        output_dir,
+        units,
+        kernel.as_ref(),
+        shader.as_ref(),
+        required_code_assets,
+    )
+}
+
 fn load_project_kernel_codegen_table(
-    written: &CompileArtifacts,
+    yir_path: &Path,
     domain_build_units: &[BuildManifestDomainBuildUnit],
 ) -> Result<Option<KernelYirCodegenTable>, String> {
     let Some(lowering_target) = domain_build_units
@@ -182,13 +200,13 @@ fn load_project_kernel_codegen_table(
     else {
         return Ok(None);
     };
-    let source = std::fs::read_to_string(&written.yir_path)
-        .map_err(|error| format!("failed to read `{}`: {error}", written.yir_path))?;
+    let source = std::fs::read_to_string(yir_path)
+        .map_err(|error| format!("failed to read `{}`: {error}", yir_path.display()))?;
     table_from_compiled_project_yir(&source, lowering_target).map(Some)
 }
 
 fn load_project_shader_render_codegen_table(
-    written: &CompileArtifacts,
+    yir_path: &Path,
     domain_build_units: &[BuildManifestDomainBuildUnit],
 ) -> Result<Option<ShaderRenderCodegenTable>, String> {
     let Some(lowering_target) = domain_build_units
@@ -204,8 +222,8 @@ fn load_project_shader_render_codegen_table(
     else {
         return Ok(None);
     };
-    let source = std::fs::read_to_string(&written.yir_path)
-        .map_err(|error| format!("failed to read `{}`: {error}", written.yir_path))?;
+    let source = std::fs::read_to_string(yir_path)
+        .map_err(|error| format!("failed to read `{}`: {error}", yir_path.display()))?;
     shader_render_table_from_compiled_project_yir(&source, lowering_target)
 }
 
@@ -259,7 +277,7 @@ fn render_hetero_calculate_plan(
     Ok(Some(linker::render_hetero_calculate_plan_toml(&plan)))
 }
 
-fn write_hetero_calculate_plan(
+pub(crate) fn write_hetero_calculate_plan(
     output_dir: &Path,
     source: Option<&str>,
 ) -> Result<Option<PathBuf>, String> {
@@ -272,7 +290,7 @@ fn write_hetero_calculate_plan(
     Ok(Some(path))
 }
 
-fn write_clock_protocol(
+pub(crate) fn write_clock_protocol(
     output_dir: &Path,
     source: Option<&str>,
 ) -> Result<Option<PathBuf>, String> {

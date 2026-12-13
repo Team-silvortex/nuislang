@@ -10,6 +10,16 @@ pub(crate) struct ModuleConstValue {
     pub(crate) visibility: NirVisibility,
     pub(crate) ty: NirTypeRef,
     pub(crate) value: NirExpr,
+    pub(crate) is_shader_literal: bool,
+}
+
+impl ModuleConstValue {
+    pub(crate) fn shader_literal(&self) -> Option<i64> {
+        match self.value {
+            NirExpr::Int(value) if self.is_shader_literal => Some(value),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn lower_ast_attributes(attributes: &[AstAttribute]) -> Vec<NirAnnotation> {

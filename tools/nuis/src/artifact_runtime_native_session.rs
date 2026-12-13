@@ -12,22 +12,38 @@ pub(crate) fn handle_run_artifact_with_native_session(
     input: PathBuf,
     mut arguments: Vec<String>,
 ) -> Result<std::process::ExitCode, String> {
-    let doctor = super::probe_artifact_doctor(&input);
-    let manifest = doctor.manifest_path.as_deref().ok_or(
-        "native session launch requires a verified build manifest; unpack standalone artifacts first",
-    )?;
+    let directory = input.is_dir();
+    let root = if directory {
+        input.as_path()
+    } else {
+        input
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+    };
+    let manifest_path = root.join("nuis.build.manifest.toml");
+    let manifest = manifest_path.as_path();
+    if !manifest.is_file() || (!directory && input.ends_with("nuis.compiled.artifact")) {
+        return Err("native session launch requires a verified build manifest; unpack standalone artifacts first".to_owned());
+    }
     let report = nuisc::aot::verify_build_manifest(manifest)?;
+    // Bind both execution and provider writes to the caller's bundle. A copied
+    // manifest can still verify successfully against the original build.
+    let output = Path::new(&report.output_dir);
+    let canonical = |path: &Path| fs::canonicalize(path).map_err(|e| e.to_string());
+    if canonical(root)? != canonical(output)? {
+        return Err("native session manifest points outside the requested bundle; rebuild or unpack the artifact here".to_owned());
+    }
     let resource = nuisc::aot::resource_session::registration_id(&report.packaging_mode)?;
     let scalar = nuisc::aot::native_session::registration_id(&report.packaging_mode)?;
     if resource.is_none() && scalar.is_none() {
         return Err("native launch requires a matching native-session or native-resource-session packaging profile".to_owned());
     }
     nuisc::aot::verify_nuis_compiled_artifact(Path::new(&report.artifact_path))?;
-    let binary = super::resolve_run_artifact_binary_path(&input)?;
-    let output = Path::new(&report.output_dir);
-    let expected = output.join(&report.artifact_binary_name);
-    if fs::canonicalize(&binary).map_err(|e| e.to_string())?
-        != fs::canonicalize(&expected).map_err(|e| e.to_string())?
+    let binary = output.join(&report.artifact_binary_name);
+    if !directory
+        && !input.ends_with("nuis.build.manifest.toml")
+        && canonical(&input)? != canonical(&binary)?
     {
         return Err(
             "native launch binary does not match the verified manifest identity".to_owned(),

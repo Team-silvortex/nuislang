@@ -159,6 +159,29 @@ fn adapter_control_carries_ordered_output_role_and_length_manifests() {
 #[cfg(unix)]
 #[test]
 fn process_adapter_materializes_and_validates_two_output_carriers() {
+    check_multi_output_adapter(Some(("fail-audit", -5)), false);
+}
+
+#[cfg(unix)]
+#[test]
+fn process_adapter_rejects_the_whole_pair_when_the_sealed_audit_changes() {
+    check_multi_output_adapter(Some(("change-audit", -7)), false);
+}
+
+#[cfg(all(unix, feature = "carrier-probes"))]
+#[test]
+fn process_adapter_host_rejects_both_received_outputs_and_retires_the_worker() {
+    check_multi_output_adapter(None, false);
+}
+
+#[cfg(all(unix, feature = "carrier-probes"))]
+#[test]
+fn process_adapter_lost_close_reply_preserves_the_host_rejection() {
+    check_multi_output_adapter(None, true);
+}
+
+#[cfg(unix)]
+fn check_multi_output_adapter(worker_error: Option<(&str, i32)>, lose_close: bool) {
     let paths = LeaseFanOutPaths::new();
     fs::create_dir_all(&paths.root).expect("root");
     let adapter = compile_multi_output_adapter(&paths.root);
@@ -205,7 +228,7 @@ fn process_adapter_materializes_and_validates_two_output_carriers() {
                 sequence: 0,
             },
             &request,
-            &[prepared],
+            std::slice::from_ref(&prepared),
             Some(&launch),
         )
         .expect("multi-output process adapter");
@@ -242,6 +265,108 @@ fn process_adapter_materializes_and_validates_two_output_carriers() {
         receipt.additional_worker_outputs[0].retention_status(),
         "transferable-carrier"
     );
+    // Reuse the worker: a valid primary must never escape a failed pair.
+    let reject = || {
+        let fault = worker_error.map_or("probe", |(fault, _)| fault);
+        let arguments = [format!("literal:{fault}")];
+        let failed = ProviderWorkerAdapterLaunch {
+            arguments: &arguments,
+            ..launch
+        };
+        let error = manager
+            .dispatch(
+                "data.host.multi-output-process-adapter",
+                "data:host",
+                ProviderWorkerDispatchIdentity {
+                    lease_id: "lease:process-fan-out",
+                    sequence: 1,
+                },
+                &request,
+                &[prepared],
+                Some(&failed),
+            )
+            .err()
+            .expect("a sealed primary cannot be delivered without the audit output");
+        if let Some((_, expected_status)) = worker_error {
+            assert!(
+                error.contains(&format!("process-adapter\t{expected_status}")),
+                "{error}"
+            );
+        } else if lose_close {
+            assert!(error.starts_with("received inherited-fd carrier packet hash mismatch; worker retirement failed: "), "{error}");
+            assert_eq!(error.matches("worker retirement failed").count(), 1);
+        } else {
+            assert_eq!(error, "received inherited-fd carrier packet hash mismatch");
+        }
+    };
+    #[cfg(not(feature = "carrier-probes"))]
+    reject();
+    #[cfg(feature = "carrier-probes")]
+    crate::with_carrier_probe(|| {
+        let Some((_, expected_status)) = worker_error else {
+            use crate::provider_carrier_channel::fnv1a64;
+            if lose_close {
+                crate::change_next_received_output_and_lose_close(1)?;
+            } else {
+                crate::change_next_received_output(1)?;
+            }
+            reject();
+            let host = crate::take_host_output_rejection()?.expect("missing receiver rejection");
+            assert!(crate::take_worker_exit().is_none());
+            assert_eq!((host.sequence, host.output_index, host.length), (1, 1, 24));
+            let mut changed = audit.to_vec();
+            changed[23] ^= 1;
+            assert_eq!(
+                (host.original, host.changed),
+                (fnv1a64(audit), fnv1a64(&changed))
+            );
+            assert_ne!(host.expected_packet, host.observed_packet);
+            assert_eq!(host.lost_close.is_some(), lose_close);
+            if let Some((wire_sequence, elapsed)) = host.lost_close {
+                assert_eq!(wire_sequence, 2);
+                assert!(elapsed < 3000, "close took {elapsed}ms");
+            }
+            assert_eq!(primary, (1u8..=24).collect::<Vec<_>>());
+            assert_eq!(audit, (31u8..=54).collect::<Vec<_>>());
+            return Ok(());
+        };
+        reject();
+        let exit = crate::take_worker_exit().expect("worker must retire without a close request");
+        assert_eq!(exit.stage, "process-adapter");
+        assert_eq!((exit.status, exit.exit_code), (expected_status, Some(5)));
+        let diagnostic = String::from_utf8(exit.diagnostic).unwrap();
+        let expected = if expected_status == -7 {
+            use crate::provider_carrier_channel::fnv1a64;
+            let hash = fnv1a64(audit);
+            let mut changed = audit.to_vec();
+            changed[23] ^= 1;
+            let actual = fnv1a64(&changed);
+            assert!(!diagnostic.contains("output_hex="));
+            format!("provider worker output mismatch=1:24:{hash}:{hash}:{actual}")
+        } else {
+            "audit write failed after sealing primary".to_owned()
+        };
+        for marker in [
+            expected.as_str(),
+            "provider worker discarded adapter outputs=2",
+        ] {
+            assert_eq!(
+                diagnostic.lines().filter(|s| *s == marker).count(),
+                1,
+                "{diagnostic}"
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+    let lease = manager
+        .leases
+        .get_mut("data.host.multi-output-process-adapter")
+        .unwrap();
+    assert_eq!(
+        lease.transport.request("draw", &[], &[]).err().as_deref(),
+        Some("Unix provider worker is closed")
+    );
     manager.close().expect("close");
 }
 
@@ -271,6 +396,7 @@ const MULTI_OUTPUT_ADAPTER_SOURCE: &str = r#"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 static uint64_t fnv1a64(const unsigned char* bytes, size_t length) {
@@ -297,7 +423,7 @@ static int write_output(
             == (ssize_t)sizeof(*hash);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     const char* manifest = getenv("NUIS_PROVIDER_OUTPUT_FDS");
     int primary_fd = -1;
     int audit_fd = -1;
@@ -336,18 +462,30 @@ int main(void) {
             primary_length,
             primary_hash_offset,
             primary,
-            &primary_hash)
-        || !write_output(
+            &primary_hash)) return 3;
+    if (argc == 2 && strcmp(argv[1], "fail-audit") == 0) {
+        if (close(audit_fd) != 0) return 3;
+        audit_fd = -1;
+    }
+    if (!write_output(
             audit_fd,
             audit_offset,
             audit_length,
             audit_hash_offset,
             audit,
-            &audit_hash)) return 3;
+            &audit_hash)) {
+        fprintf(stderr, "audit write failed after sealing primary\n");
+        return 3;
+    }
     printf(
         "output_channel=inherited-fds\noutput_hashes=%" PRIu64 ",%" PRIu64 "\n",
         primary_hash,
         audit_hash);
+    if (argc == 2 && strcmp(argv[1], "change-audit") == 0) {
+        printf("output_hex=not-receipt-metadata\n");
+        uint8_t changed = audit[23] ^ 1;
+        if (pwrite(audit_fd, &changed, 1, (off_t)(audit_offset + 23)) != 1) return 4;
+    }
     return fflush(stdout) == 0 ? 0 : 4;
 }
 "#;

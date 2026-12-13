@@ -564,6 +564,27 @@ fn check_workflow(source: &str) {
     assert!(run.stdout.is_empty(), "unrelated main must not execute");
     let expected = states(&run);
     assert_eq!(expected.len(), 5);
+    if source == SOURCE {
+        let binary = output.join(stem);
+        for original in [&manifest_path, &binary] {
+            let run = success(project.command("run-artifact", original, SCRIPT));
+            assert_eq!(states(&run), expected);
+        }
+        let copy = project.0.join("copied");
+        fs::create_dir(&copy).unwrap();
+        let copied_manifest = copy.join("nuis.build.manifest.toml");
+        fs::copy(&manifest_path, &copied_manifest).unwrap();
+        // Even with the original build still intact, neither path may run it.
+        for path in [&copy, &copied_manifest] {
+            let run = project.command("run-artifact", path, SCRIPT);
+            let error = String::from_utf8_lossy(&run.stderr);
+            assert!(error.contains("outside the requested bundle"), "{error}");
+            rejected_before_open(run);
+        }
+        let wrong = output.join("other-binary");
+        fs::copy(binary, &wrong).unwrap();
+        rejected_before_open(project.command("run-artifact", &wrong, SCRIPT));
+    }
     for (state, total) in expected.iter().zip([10, 13, 13, 11, 16]) {
         for field in [
             format!("total: {total}"),

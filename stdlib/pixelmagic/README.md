@@ -40,7 +40,13 @@ Current source-asset status:
   uses the original row stride for a source-pixel rectangle (80x60 by
   default). `crop_size` builds its bounded canonical P6 prefix;
   `saved_ppm_sized_crop` validates the rectangle and `fill_sized_preview`
-  samples its two axes independently into the unchanged 32x24 RGBA8 storage.
+  keeps the default 32x24 RGBA8 storage. Use
+  `fill_preview_grid(pixels, zoom, x, y, size, flip_x, grid_w, grid_h)`
+  for a different destination. Each axis must be in 1..2048 and the buffer
+  must hold exactly `grid_w * grid_h` elements. Invalid inputs return false
+  before any writes. Mirroring reverses sampled columns, not source rows.
+  This CPU limit does not override the [strict draw budget](../../docs/reference/nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings)
+  of 1024 elements for a frame-local snapshot.
   If a callback already read the current snapshot with `saved_ppm_header`,
   it can pass that header to `sized_crop_rows` to compute the same descriptor
   without parsing the file again. Do not reuse a header across input changes.
@@ -113,8 +119,23 @@ Current source-asset status:
   pixels, window, keyboard bindings or renderer. The
   [native CPU client](../../scripts/bootstrap/fixtures/preview_edits/main.ns)
   exercises the same threshold and undo sequence as the showcase.
-* [lib/image_surface.ns](lib/image_surface.ns) consumes one immutable 768-element
-  u32 snapshot at fragment slot 3 and inverts RGB in inline WGSL. Use
+* [lib/image_surface.ns](lib/image_surface.ns) declares the default 32x24
+  grid once. With `use shader PixelMagicImageSurface;`, the CPU reads
+  `PixelMagicImageSurface.GRID_WIDTH` and `PixelMagicImageSurface.GRID_HEIGHT`
+  for allocation and sampling. These must be public module-level
+  `const NAME: i64` literals, not profile locals or computed expressions.
+  In inline WGSL, `nuis_const(GRID_WIDTH * GRID_HEIGHT)` emits the array count;
+  `nuis_const(GRID_WIDTH, u32)` emits the row stride and the `f32` form
+  scales UVs. Only a single name or a product of two names is accepted.
+  Grid values must fit a positive u32 and float conversions must be exact.
+  For bindings use a single name: `binding(0, nuis_const(UNIFORM_SLOT, slot))`
+  and `shader_uniform_binding(PixelMagicImageSurface.UNIFORM_SLOT, gpu_packet)`
+  refer to the same declaration. The `slot` form permits zero, not products.
+  The same rule applies to `STORAGE_SLOT`. The strict fragment path still
+  requires distinct slots in 0..30 inclusive. These forms disappear before
+  YIR. Changing the dimensions or slots requires a rebuild.
+  The default shader consumes one immutable 768-element u32 snapshot at
+  fragment slot 3 and inverts RGB in inline WGSL. Use
   `PixelMagicContracts.image_preview_color_word(seed, grayscale)` for the
   packet's color field (fragment uniform 2, x). Bits 0..15 hold the seed;
   bit 16 selects grayscale on the inverted RGB; the alpha stamp is unchanged.

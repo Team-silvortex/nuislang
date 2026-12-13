@@ -57,12 +57,12 @@ fn packaged_headless_session_finishes_or_drains_without_a_window_backend() {
     fs::write(&input, &source).unwrap();
     let bundle = output.0.join("bundle");
     let log = output.0.join("process.log");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Package by relative path from a directory outside the toolchain workspace.
+    fs::write(output.0.join("Cargo.toml"), "[workspace]\n").unwrap();
     let status = bounded(
         Command::new(env!("CARGO_BIN_EXE_yir-pack-aot"))
-            .current_dir(root)
-            .arg(&input)
-            .arg(&bundle)
+            .current_dir(&output.0)
+            .args(["counter.yir", "bundle"])
             .arg("--headless")
             .env("CARGO_INCREMENTAL", "0")
             .env("CARGO_BUILD_JOBS", "1"),

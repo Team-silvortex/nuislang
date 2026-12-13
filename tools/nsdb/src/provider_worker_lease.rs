@@ -19,7 +19,9 @@ use crate::{
         ProviderWorkerDescriptorCapability, ProviderWorkerOutputDescriptorCapability,
     },
     provider_worker_image::resolve_provider_worker_image,
-    provider_worker_transport_unix::{UnixWorkerDescriptor, UnixWorkerProcessTransport},
+    provider_worker_transport_unix::{
+        UnixWorkerDescriptor, UnixWorkerProcessReply, UnixWorkerProcessTransport,
+    },
 };
 use std::{
     collections::BTreeMap,
@@ -289,7 +291,7 @@ impl ProviderWorkerLeaseManager {
                 descriptor: carrier.file().as_fd(),
             });
         }
-        let reply = lease
+        let mut reply = lease
             .transport
             .request(
                 &request.kernel.id,
@@ -302,75 +304,28 @@ impl ProviderWorkerLeaseManager {
                     request.kernel.id
                 )
             })?;
-        if reply.sequence != expected_sequence {
-            return Err(format!(
-                "provider worker sequence {} does not match session sequence {expected_sequence}",
-                reply.sequence
-            ));
-        }
-        if reply.output_descriptor_roles != capsule.output_roles
-            || reply.output_descriptors.len() != capsule.output_roles.len()
-        {
-            return Err("provider worker output descriptor roles do not match capsule".to_owned());
-        }
-        if reply.output_descriptor_modes.len() != capsule.output_roles.len()
-            || reply.output_descriptor_byte_lengths.len() != capsule.output_roles.len()
-            || reply.output_descriptor_hashes.len() != capsule.output_roles.len()
-            || reply.output_descriptor_payloads.len() != capsule.output_roles.len()
-        {
-            return Err("provider worker output descriptor evidence count mismatch".to_owned());
-        }
-        let adapter_protocol = reply.adapter_protocol;
-        let mut worker_outputs = reply
-            .output_descriptors
-            .into_iter()
-            .zip(reply.output_descriptor_roles)
-            .zip(reply.output_descriptor_byte_lengths)
-            .zip(reply.output_descriptor_hashes)
-            .zip(reply.output_descriptor_modes)
-            .zip(reply.output_descriptor_payloads)
-            .enumerate()
-            .map(
-                |(
-                    output_index,
-                    (((((descriptor, role), byte_length), payload_hash), mode), payload),
-                )| {
-                    let result = crate::provider_worker_result::consume_worker_result_descriptor(
-                        descriptor,
-                        output_index,
-                        &mode,
-                        byte_length,
-                        &payload_hash,
-                        &adapter_protocol,
-                    )?;
-                    Ok(ProviderWorkerOutput {
-                        role,
-                        byte_length,
-                        payload_hash,
-                        payload: if result.is_some() {
-                            adapter_protocol.clone()
-                        } else {
-                            payload
-                        },
-                        result,
-                    })
-                },
-            )
-            .collect::<Result<Vec<_>, String>>()?;
-        for (output, binding) in worker_outputs.iter().zip(&request.output_bindings) {
-            let semantic_byte_length = output
-                .result
-                .as_ref()
-                .and_then(|result| result.payload.as_ref())
-                .map(|payload| payload.as_bytes().len())
-                .unwrap_or(output.payload.len());
-            if output.role != binding.role || semantic_byte_length != binding.byte_length {
-                return Err(format!(
-                    "provider worker output `{}` semantic length {semantic_byte_length} does not match registered binding `{}` length {}",
-                    output.role, binding.role, binding.byte_length
-                ));
+        let mut worker_outputs = match consume_worker_outputs(
+            &mut reply,
+            expected_sequence,
+            &capsule.output_roles,
+            request,
+        ) {
+            Ok(outputs) => outputs,
+            Err(error) => {
+                // The wire sequence has advanced, but the session cannot commit
+                // any part of this reply. Drop the entire batch before retiring.
+                drop(reply);
+                let retirement = lease.transport.close();
+                #[cfg(feature = "carrier-probes")]
+                crate::provider_carrier_channel_unix::watch::record_host_retirement(
+                    expected_sequence,
+                );
+                return Err(match retirement {
+                    Ok(_) => error,
+                    Err(close) => format!("{error}; worker retirement failed: {close}"),
+                });
             }
-        }
+        };
         let primary_output = worker_outputs.remove(0);
         Ok(ProviderWorkerDispatchReceipt {
             lease_contract: PROVIDER_WORKER_LEASE_CONTRACT,
@@ -430,6 +385,84 @@ impl Drop for ProviderWorkerLeaseManager {
         self.leases.clear();
         let _ = remove_image_dir(&self.image_dir);
     }
+}
+
+fn consume_worker_outputs(
+    reply: &mut UnixWorkerProcessReply,
+    expected_sequence: usize,
+    expected_roles: &[String],
+    request: &ProviderRequest,
+) -> Result<Vec<ProviderWorkerOutput>, String> {
+    if reply.sequence != expected_sequence {
+        return Err(format!(
+            "provider worker sequence {} does not match session sequence {expected_sequence}",
+            reply.sequence
+        ));
+    }
+    if reply.output_descriptor_roles != expected_roles
+        || reply.output_descriptors.len() != expected_roles.len()
+    {
+        return Err("provider worker output descriptor roles do not match capsule".to_owned());
+    }
+    if reply.output_descriptor_modes.len() != expected_roles.len()
+        || reply.output_descriptor_byte_lengths.len() != expected_roles.len()
+        || reply.output_descriptor_hashes.len() != expected_roles.len()
+        || reply.output_descriptor_payloads.len() != expected_roles.len()
+    {
+        return Err("provider worker output descriptor evidence count mismatch".to_owned());
+    }
+    let adapter_protocol = &reply.adapter_protocol;
+    let worker_outputs = reply
+        .output_descriptors
+        .drain(..)
+        .zip(reply.output_descriptor_roles.drain(..))
+        .zip(reply.output_descriptor_byte_lengths.drain(..))
+        .zip(reply.output_descriptor_hashes.drain(..))
+        .zip(reply.output_descriptor_modes.drain(..))
+        .zip(reply.output_descriptor_payloads.drain(..))
+        .enumerate()
+        .map(
+            |(
+                output_index,
+                (((((descriptor, role), byte_length), payload_hash), mode), payload),
+            )| {
+                let result = crate::provider_worker_result::consume_worker_result_descriptor(
+                    descriptor,
+                    output_index,
+                    &mode,
+                    byte_length,
+                    &payload_hash,
+                    adapter_protocol,
+                )?;
+                Ok(ProviderWorkerOutput {
+                    role,
+                    byte_length,
+                    payload_hash,
+                    payload: if result.is_some() {
+                        adapter_protocol.clone()
+                    } else {
+                        payload
+                    },
+                    result,
+                })
+            },
+        )
+        .collect::<Result<Vec<_>, String>>()?;
+    for (output, binding) in worker_outputs.iter().zip(&request.output_bindings) {
+        let semantic_byte_length = output
+            .result
+            .as_ref()
+            .and_then(|result| result.payload.as_ref())
+            .map(|payload| payload.as_bytes().len())
+            .unwrap_or(output.payload.len());
+        if output.role != binding.role || semantic_byte_length != binding.byte_length {
+            return Err(format!(
+                "provider worker output `{}` semantic length {semantic_byte_length} does not match registered binding `{}` length {}",
+                output.role, binding.role, binding.byte_length
+            ));
+        }
+    }
+    Ok(worker_outputs)
 }
 
 fn render_dispatch_payload(

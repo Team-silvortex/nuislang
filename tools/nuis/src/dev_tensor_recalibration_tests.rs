@@ -199,6 +199,70 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
     assert!(shader.evidence.contains("ShaderFragmentLayout"));
     assert!(shader.evidence.contains("Unix upload reference"));
     assert!(shader
+        .evidence
+        .contains("failed output seal after Metal completion"));
+    assert!(shader.evidence.contains("process-adapter -7"));
+    assert!(shader.evidence.contains("packet hash mismatch"));
+    assert!(shader.evidence.contains("retired the worker"));
+    assert!(shader.evidence.contains("worker close reply lost"));
+    assert!(shader.evidence.contains("uniform 11 and storage 7"));
+    assert!(shader.evidence.contains("zero worker sends"));
+    assert!(shader
+        .evidence
+        .contains("40x20 sampling (800 u32, 3200 bytes)"));
+    assert!(shader
+        .evidence
+        .contains("768-element upload failed before dispatch"));
+    assert!(shader.evidence.contains("40x20 and 20x40"));
+    assert!(shader.evidence.contains("equal lengths and uniforms"));
+    assert!(shader.evidence.contains("byte-identical host source"));
+    assert!(shader.evidence.contains("miss/hit/miss/hit"));
+    assert!(shader.evidence.contains("restored YIR, LLVM and Metal"));
+    assert!(shader
+        .evidence
+        .contains("2/3 -> 11/7 -> 2/3 -> 11/7 in place"));
+    assert!(shader.evidence.contains("edited note survived"));
+    assert!(shader.evidence.contains("equal-size LLVM change"));
+    assert!(shader.evidence.contains("one-bit Metal change"));
+    assert!(shader.evidence.contains("kept only nuis.compiled.artifact"));
+    assert!(shader.evidence.contains("both 3072-byte uploads"));
+    assert!(shader
+        .evidence
+        .contains("render-table edits before provider contact"));
+    assert!(shader.evidence.contains("In-place repair"));
+    assert!(shader.evidence.contains("Standalone 11/7 -> 2/3 -> 11/7"));
+    assert!(shader
+        .evidence
+        .contains("excluded both from the 44-file reports"));
+    assert!(shader
+        .next_action
+        .contains("inconsistent 2/3 render inventory"));
+    assert!(shader
+        .validation_command
+        .contains("aot_application_bundle::tests::render_assets"));
+    assert!(shader.validation_command.contains("aot_manifest_relocate"));
+    assert!(shader
+        .validation_command
+        .contains("scripts/check-compile-cache-relocation.py"));
+    assert!(shader
+        .validation_command
+        .contains("cache::cache_build_outputs"));
+    assert!(shader
+        .validation_command
+        .contains("cache::cache_restore_native_tests"));
+    assert!(shader
+        .validation_command
+        .contains("reload_binding_slots_match"));
+    assert!(shader
+        .validation_command
+        .contains("reload_grid_is_resolved"));
+    assert!(shader
+        .validation_command
+        .contains("--showcase-reload-grid-live"));
+    assert!(shader
+        .validation_command
+        .contains("--showcase-reload-slots-live"));
+    assert!(shader
         .validation_command
         .contains("provider_worker_transport_unix"));
     assert!(shader

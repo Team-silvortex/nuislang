@@ -1,7 +1,9 @@
 # Strict packet and image storage
 
-The native callback binds its received packet at fragment slot 2 and an
-immutable snapshot of 768 packed pixels at slot 3 of PixelMagic's image shader.
+The native callback reads its grid and binding slots from the public constants
+in [PixelMagicImageSurface](../../../../stdlib/pixelmagic/lib/image_surface.ns).
+By default it binds the received packet at fragment slot 2 and an immutable
+snapshot of 768 packed pixels at slot 3.
 PixelMagic's Nuis `fill_checkerboard` borrows the callback's buffer and writes
 the 32x24 image through its row and pixel loops; no host code generates it.
 Nuis reads the first pixel and calls `recolor_run` on the first row. It

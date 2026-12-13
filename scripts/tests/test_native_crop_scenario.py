@@ -206,7 +206,7 @@ class CropScenarioTests(unittest.TestCase):
 
     def test_close_does_not_prove_completion_or_allow_a_different_binding(self):
         rows, check = self.held_draw()
-        self.assertEqual(len(check(rows, "complete")), 2)
+        self.assertEqual(len(check(rows, "complete")[0]), 2)
         first = rows[2]
         for col, replacement in ((1, "0"), (2, "draw.b"), (4, first[4]), (6, first[6])):
             changed = [r.copy() for r in rows]
@@ -219,10 +219,10 @@ class CropScenarioTests(unittest.TestCase):
         for fault, record in (("interrupt", ["Truncated", "1"]), ("malformed", ["Malformed"]),
                               ("stale", ["Stale"])):
             injected = rows[:-1] + [["fault", "1", *record]]
-            self.assertEqual(len(check(injected, fault)), 2)
+            self.assertEqual(len(check(injected, fault)[0]), 2)
             exchange = (["rejected", "1", "Dispatch", "Exchange"] if fault == "interrupt"
                         else ["rejected", "2", "Receive", "Exchange"])
-            self.assertEqual(len(check(injected + [exchange], fault)), 2)
+            self.assertEqual(len(check(injected + [exchange], fault)[0]), 2)
             for invalid in (rows, rows[:-1], injected + [injected[-1]], injected + [rows[-1]],
                             injected + [["rejected", "1", "Dispatch", "Execution"]]):
                 with self.assertRaises(AssertionError):
@@ -246,7 +246,7 @@ class CropScenarioTests(unittest.TestCase):
         reject = ["rejected", "1", "Dispatch", "Execution"]
         prefix = [hello, original, first]
         tail = [exit_row, release, reject]
-        self.assertEqual(len(check(prefix + tail, "adapter")), 1)
+        self.assertEqual(check(prefix + tail, "adapter"), ([(first[2], first[-1])], 100))
         for col, value in enumerate(("other", "0", "capsule-metadata", "-2", "0", "not-launched")):
             changed = exit_row.copy()
             changed[col] = value
@@ -260,9 +260,131 @@ class CropScenarioTests(unittest.TestCase):
             with self.subTest(tail=invalid), self.assertRaises(AssertionError):
                 check(prefix + invalid, "adapter")
 
+    def test_output_seal_failure_advances_device_clock_but_never_publishes_a_frame(self):
+        rows, check = self.held_draw()
+        hello, original, first, release, frame, closed = rows
+        prefix = [hello, original, first]
+        unpublished = ["unpublished", "1", "16", frame[-2], frame[-1]]
+        discarded = ["discarded-output", "1", "1"]
+        exit_row = ["worker-exit", "1", "process-adapter", "-5", "5", "output-seal"]
+        reject = ["rejected", "1", "Dispatch", "Execution"]
+        tail = [unpublished, discarded, exit_row, release, reject]
+        self.assertEqual(check(prefix + tail, "output"), ([(first[2], first[-1])], 101))
+        for i in range(len(tail)):
+            for copies in (0, 2):
+                with self.subTest(row=i, copies=copies), self.assertRaises(AssertionError):
+                    check(prefix + tail[:i] + [tail[i]] * copies + tail[i + 1:], "output")
+        for row, column, value in (
+            (0, 1, "0"), (0, 2, "15"), (0, 3, release[-1]), (0, 4, first[-1]),
+            (0, 4, frame[-1].replace("metal.", "other.")), (1, 2, "0"), (1, 2, "2"),
+            (2, 5, "missing-entry"), (2, 4, "0"), (3, 3, original[-1]), (4, 3, "Exchange"),
+        ):
+            changed = [r.copy() for r in tail]
+            changed[row][column] = value
+            with self.subTest(row=row, column=column, value=value), self.assertRaises(AssertionError):
+                check(prefix + changed, "output")
+        for invalid in (tail + [closed], tail + [frame], tail + [first], tail[:-1] + [frame, reject],
+                        [unpublished, exit_row, discarded, release, reject]):
+            with self.assertRaises(AssertionError):
+                check(prefix + invalid, "output")
+        with self.assertRaises(AssertionError):
+            check(prefix + tail, "adapter")
+
+    def test_sealed_rejection_requires_the_exact_changed_pixel_and_no_publication(self):
+        rows, check = self.held_draw()
+        hello, original, first, release, frame, closed = rows
+        prefix = [hello, original, first]
+        expected = frame[-2]
+        actual = fnv1a64(bytes(12) + bytes([1, 0, 0, 0]))
+        mismatch = ["sealed-mismatch", "1", expected, actual]
+        unpublished = ["unpublished", "1", "16", expected, frame[-1]]
+        discarded = ["discarded-output", "1", "1"]
+        exit_row = ["worker-exit", "1", "process-adapter", "-7", "5", "sealed-pixel"]
+        reject = ["rejected", "1", "Dispatch", "Execution"]
+        tail = [mismatch, unpublished, discarded, exit_row, release, reject]
+        self.assertEqual(check(prefix + tail, "sealed"), ([(first[2], first[-1])], 101))
+        for i in range(len(tail)):
+            for copies in (0, 2):
+                with self.subTest(row=i, copies=copies), self.assertRaises(AssertionError):
+                    check(prefix + tail[:i] + [tail[i]] * copies + tail[i + 1:], "sealed")
+        for row, column, value in (
+            (0, 1, "0"), (0, 2, actual), (0, 3, expected),
+            (0, 3, fnv1a64(bytes(15) + b"\x01")),  # Wrong channel.
+            (1, 3, actual), (1, 4, first[-1]), (2, 2, "0"), (3, 3, "-5"),
+            (3, 5, "output-seal"), (4, 3, original[-1]), (5, 3, "Exchange"),
+        ):
+            changed = [r.copy() for r in tail]
+            changed[row][column] = value
+            with self.subTest(row=row, column=column, value=value), self.assertRaises(AssertionError):
+                check(prefix + changed, "sealed")
+        for invalid in (tail + [closed], tail + [first], tail[:-1] + [frame, reject]):
+            with self.assertRaises(AssertionError):
+                check(prefix + invalid, "sealed")
+        with self.assertRaises(AssertionError):
+            check(prefix + tail, "output")
+
+    def test_host_rejection_requires_both_packet_hashes_and_retirement_before_reply(self):
+        rows, check = self.held_draw()
+        hello, original, first, release, frame, closed = rows
+        prefix = [hello, original, first]
+        hashes = close["received_hashes"](bytes(16))
+        self.assertEqual(hashes[:2], [frame[-2], fnv1a64(bytes(15) + b"\x01")])
+        self.assertNotEqual(hashes[2], hashes[3])
+        mismatch = ["received-mismatch", "1", *hashes]
+        unpublished = ["unpublished", "1", "16", frame[-2], frame[-1]]
+        retired = ["host-retired", "1", "packet-hash"]
+        reject = ["rejected", "1", "Dispatch", "Execution"]
+        tail = [mismatch, unpublished, retired, release, reject]
+        self.assertEqual(check(prefix + tail, "host"), ([(first[2], first[-1])], 101))
+        for i, row in enumerate(tail):
+            for copies in (0, 2):
+                with self.subTest(row=i, copies=copies), self.assertRaises(AssertionError):
+                    check(prefix + tail[:i] + [row] * copies + tail[i + 1:], "host")
+        for i, column, value in (
+            (0, 1, "0"), (0, 2, hashes[1]), (0, 3, hashes[0]), (0, 4, hashes[3]), (0, 5, hashes[2]),
+            (1, 3, hashes[1]), (1, 4, first[-1]), (2, 1, "0"), (2, 2, "output-seal"),
+            (3, 3, original[-1]), (4, 3, "Exchange"),
+        ):
+            modified = [row.copy() for row in tail]
+            modified[i][column] = value
+            with self.subTest(row=i, column=column), self.assertRaises(AssertionError):
+                check(prefix + modified, "host")
+        worker = ["worker-exit", "1", "process-adapter", "-7", "5", "sealed-pixel"]
+        for invalid in (tail + [closed], tail + [first], tail + [frame],
+                        [mismatch, unpublished, worker, release, reject],
+                        [mismatch, unpublished, release, reject, retired]):
+            with self.assertRaises(AssertionError):
+                check(prefix + invalid, "host")
+        with self.assertRaises(AssertionError):
+            check(prefix + tail, "sealed")
+
+    def test_lost_worker_close_is_not_a_window_ack_or_a_second_rejection(self):
+        rows, check = self.held_draw()
+        hello, upload, first, release, frame, closed = rows
+        prefix = [hello, upload, first,
+                  ["received-mismatch", "1", *close["received_hashes"](bytes(16))],
+                  ["unpublished", "1", "16", frame[-2], frame[-1]]]
+        lost = ["lost-close", "2", "reaped", "251"]
+        retired = ["host-retired", "1", "packet-hash"]
+        reject = ["rejected", "1", "Dispatch", "Execution"]
+        tail = [retired, release, reject]
+        self.assertEqual(check(prefix + [lost] + tail, "lost-close"), ([(first[2], first[-1])], 101))
+        for evidence in ([], [closed], [lost, lost], [["lost-close", "1", "reaped", "251"]],
+                         [["lost-close", "2", "pending", "251"]], [lost[:-1]],
+                         [lost[:-1] + ["3000"]], [lost[:-1] + ["-1"]], [lost[:-1] + ["unknown"]]):
+            with self.subTest(evidence=evidence), self.assertRaises(AssertionError):
+                check(prefix + evidence + tail, "lost-close")
+        for invalid in (tail + [closed], tail + [reject], tail + [first], tail + [frame],
+                        tail[:-1] + [["rejected", "2", "Finish", "Finalization"]],
+                        tail[:-1] + [["rejected", "1", "Dispatch", "Exchange"]]):
+            with self.assertRaises(AssertionError):
+                check(prefix + [lost] + invalid, "lost-close")
+        with self.assertRaises(AssertionError):
+            check(prefix + [lost] + tail, "host")
+
     def test_held_rejection_requires_original_binding_and_exact_dispatch_without_a_fence(self):
         rows, check = self.held_draw(refused=True)
-        self.assertEqual(len(check(rows, "refuse")), 1)
+        self.assertEqual(len(check(rows, "refuse")[0]), 1)
         for tail in ([], [rows[-1], rows[-1]], [rows[2], rows[-1]], [rows[-1], ["closed", "2"]],
                      [["rejected", "0", "Dispatch", "Execution"]],
                      [["rejected", "1", "Dispatch", "Exchange"]],

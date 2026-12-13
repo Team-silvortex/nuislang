@@ -48,12 +48,16 @@ mod cpu Main {
     return PpmView { zoom: zoom, x: 0, y: 0, size: PixelMagicPixels.default_crop(), filter: filter };
   }
 
-  fn fill_source(pixels: ref Buffer, phase: i64, top: i64, bottom: i64, view: PpmView) -> bool {
+  fn fill_source(
+    pixels: ref Buffer, phase: i64, top: i64, bottom: i64, view: PpmView, grid_w: i64, grid_h: i64
+  ) -> bool {
     let file: bool = view.zoom != 0;
-    let end: i64 = if top < 0 && !file { 768 } else { 0 };
-    let generated: bool = PixelMagicPixels.fill_checkerboard_region(pixels, 0, end, 32, 4, phase);
-    let imported: bool = PixelMagicPixels.fill_rgb24_tile(pixels, 32, 24, top, bottom);
-    let loaded: bool = PixelMagicPixels.fill_sized_preview(pixels, view.zoom, view.x, view.y, view.size, view.filter.flip_x);
+    let end: i64 = if top < 0 && !file { grid_w * grid_h } else { 0 };
+    let generated: bool = PixelMagicPixels.fill_checkerboard_region(pixels, 0, end, grid_w, 4, phase);
+    let imported: bool = PixelMagicPixels.fill_rgb24_tile(pixels, grid_w, grid_h, top, bottom);
+    let loaded: bool = PixelMagicPixels.fill_preview_grid(
+      pixels, view.zoom, view.x, view.y, view.size, view.filter.flip_x, grid_w, grid_h
+    );
     let other: bool = if top < 0 { generated } else { imported };
     return if file { loaded } else { other };
   }
@@ -65,11 +69,13 @@ mod cpu Main {
   ) -> NovaAppState {
     let frame: NovaFrameTransaction =
       NovaAppRuntime.begin_frame(state, state.timeline_tick + 1);
-    let pixels: ref Buffer = alloc_buffer(768, 0);
+    let grid_w: i64 = PixelMagicImageSurface.GRID_WIDTH;
+    let grid_h: i64 = PixelMagicImageSurface.GRID_HEIGHT;
+    let pixels: ref Buffer = alloc_buffer(grid_w * grid_h, 0);
     let file: bool = view.zoom != 0;
-    let filled: bool = fill_source(pixels, frame_index / 2, top, bottom, view);
+    let filled: bool = fill_source(pixels, frame_index / 2, top, bottom, view, grid_w, grid_h);
     // Imported pixels are never marked: an empty run must report zero writes.
-    let limit: i64 = if top < 0 && !file { 32 } else { 0 };
+    let limit: i64 = if top < 0 && !file { grid_w } else { 0 };
     let expected: i64 = if top < 0 && !file { 4 } else { 0 };
     let marker: PixelRunStats = PixelMagicPixels.recolor_run(pixels, 0, limit, pixels[0], marker_word);
     let snapshot: Bytes = copy_bytes(pixels);
@@ -88,8 +94,8 @@ mod cpu Main {
       shader_profile_vertex_count("PixelMagicImageSurface") - 1 - frame_index % 2;
     let instance_count: i64 =
       shader_profile_instance_count("PixelMagicImageSurface") + frame_index;
-    let storage: Binding = shader_storage_binding(3, snapshot);
-    let packet_uniform: Binding = shader_uniform_binding(2, gpu_packet);
+    let storage: Binding = shader_storage_binding(PixelMagicImageSurface.STORAGE_SLOT, snapshot);
+    let packet_uniform: Binding = shader_uniform_binding(PixelMagicImageSurface.UNIFORM_SLOT, gpu_packet);
     let pipeline: Pipeline = shader_profile_pipeline("PixelMagicImageSurface");
     let bindings: BindingSet = shader_bind_set(pipeline, packet_uniform, storage);
     let render_result: FrameStatus =

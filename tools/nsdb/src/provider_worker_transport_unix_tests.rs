@@ -176,6 +176,89 @@ fn nuis_worker_negotiates_three_inputs_control_and_two_output_fan_out() {
     assert_eq!(worker.close().expect("close"), reply.worker_pid);
 }
 
+#[test]
+fn close_deadline_reaps_an_unresponsive_worker_with_or_without_a_receipt() {
+    use crate::provider_worker_request::{
+        encode_provider_worker_reply, ProviderWorkerReplyIdentity,
+    };
+    for reply in [false, true] {
+        let (socket, peer) = worker_socket_pair().unwrap();
+        let child = Command::new("sleep").arg("10").spawn().unwrap();
+        let pid = child.id();
+        let mut worker = UnixWorkerProcessTransport {
+            child: Some(child),
+            socket,
+            lease_id: "lease:stuck".into(),
+            next_sequence: 2,
+            worker_pid: pid,
+            descriptor_capability: ProviderWorkerDescriptorCapability {
+                contract: PROVIDER_WORKER_DESCRIPTOR_CAPABILITY_CONTRACT,
+                max_semantic_descriptors: 1,
+                max_control_descriptors: 1,
+            },
+            output_descriptor_capability: ProviderWorkerOutputDescriptorCapability {
+                contract: PROVIDER_WORKER_OUTPUT_DESCRIPTOR_CAPABILITY_CONTRACT,
+                max_output_descriptors: 1,
+            },
+            state: WorkerState::Running,
+        };
+        // Keep the peer open and the process alive independently. A valid
+        // receipt alone must not be sufficient to declare the child reaped.
+        if reply {
+            let packet = encode_provider_worker_reply(
+                ProviderWorkerReplyIdentity {
+                    lease_id: "lease:stuck",
+                    sequence: 2,
+                    request_id: "__close__",
+                    worker_pid: pid,
+                    descriptor_count: 0,
+                    first_byte_sum: 0,
+                    dispatch_status: 1,
+                    request_payload_hash: &crate::provider_sample_artifact::fnv1a64_hex(&[]),
+                    descriptor_roles: &[],
+                    output_descriptor_count: 0,
+                    output_descriptor_roles: &[],
+                    output_descriptor_byte_lengths: &[],
+                    output_descriptor_hashes: &[],
+                    output_descriptor_modes: &[],
+                },
+                &[],
+                &[],
+            )
+            .unwrap();
+            peer.send(&packet).unwrap();
+        }
+        let start = Instant::now();
+        let error = worker
+            .close_by(start + Duration::from_millis(100))
+            .unwrap_err();
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert!(
+            error.contains("timed out waiting for worker exit"),
+            "{error}"
+        );
+        assert_eq!(error.contains("before replying"), !reply, "{error}");
+        assert_eq!(worker.next_sequence, if reply { 3 } else { 2 });
+        assert!(matches!(worker.state, WorkerState::Reaped));
+        assert!(!worker
+            .child
+            .as_mut()
+            .unwrap()
+            .try_wait()
+            .unwrap()
+            .unwrap()
+            .success());
+        assert!(worker.close().is_err());
+        peer.set_nonblocking(true).unwrap();
+        receive_worker_request(&peer, "lease:stuck", 2, "__close__").unwrap();
+        assert_eq!(
+            peer.recv(&mut [0; 8]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        worker.finish_lease().unwrap();
+    }
+}
+
 struct WorkerProbePaths {
     output_dir: PathBuf,
     cache_output_dir: PathBuf,

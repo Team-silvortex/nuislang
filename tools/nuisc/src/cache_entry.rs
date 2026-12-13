@@ -19,6 +19,15 @@ pub fn store_compile_cache(
     key: &CompileCacheKey,
     output_dir: &Path,
 ) -> Result<CompileCacheEntry, String> {
+    store_entry(key, |temp_dir| {
+        copy_directory_recursive(output_dir, temp_dir)
+    })
+}
+
+pub(super) fn store_entry(
+    key: &CompileCacheKey,
+    populate: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<CompileCacheEntry, String> {
     fs::create_dir_all(&key.root)
         .map_err(|error| format!("failed to create `{}`: {error}", key.root.display()))?;
     let entry_dir = key.root.join(&key.key);
@@ -52,7 +61,15 @@ pub fn store_compile_cache(
         fs::remove_dir_all(&temp_dir)
             .map_err(|error| format!("failed to reset `{}`: {error}", temp_dir.display()))?;
     }
-    copy_directory_recursive(output_dir, &temp_dir)?;
+    if let Err(error) = populate(&temp_dir) {
+        remove_dir_all_if_present(&temp_dir).map_err(|cleanup| {
+            format!(
+                "{error}; failed to clean `{}`: {cleanup}",
+                temp_dir.display()
+            )
+        })?;
+        return Err(error);
+    }
     match fs::rename(&temp_dir, &entry_dir) {
         Ok(()) => {}
         Err(_) if entry_dir.is_dir() => {

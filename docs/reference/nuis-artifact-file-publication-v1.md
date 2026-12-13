@@ -43,7 +43,11 @@ the local filesystem rejects invalid UTF-8 names.
 
 Cache storage and restoration use streaming atomic file copies, preserving
 bytes and source permissions without mutating a previously launched inode.
-Cache keys and admission checks are unchanged; no execution retry is added.
+This file-level mechanism does not change cache keys or add execution retries.
+Separately, [compile-cache admission](nuis-bootstrap-token-hex.md#detached-cache-restoration)
+checks the selected files in the entry before copying them and verifies the
+regenerated manifest against the new destination. A damaged entry triggers
+compilation, not a retry of a running application.
 
 `nuis materialize-artifact` uses the same publisher for its embedded host binary.
 On Unix the new file is private and non-executable, regardless of previous
@@ -51,6 +55,42 @@ destination permissions. The complete restored manifest is verified before
 native/session executable permissions are enabled. `nuis-self-contained-image`
 remains non-executable data here. Other support files do not acquire a whole
 bundle atomicity guarantee.
+
+## Standalone Image Replacement
+
+Compilation and `nuis materialize-artifact` share one retirement rule for
+content-addressed project Metal files. Before publishing, capture the old
+manifest's render records only if the manifest is a regular file for the
+destination and the records name direct children with the expected hashed
+filenames. Missing or unusable ownership information disables cleanup.
+Never scan for files to delete by wildcard.
+
+After successful publication, keep every name still in the new output set.
+Remove a superseded file only if it is still a regular file with the old
+length and FNV-1a. Preserve edits, symlinks and unlisted lookalikes. The
+materialization JSON lists the files written by this invocation, not
+everything that happens to be in the directory. None of this makes a
+multi-file upgrade transactional.
+
+The [strict reload check](nuis-bootstrap-token-hex.md#standalone-slot-delivery)
+keeps one `nuis.compiled.artifact` per revision per compiler. In each lane,
+restore 11/7, repair the two drift cases, roll back to 2/3 and install 11/7
+again without clearing the destination. Check the draw bindings, render
+table, active Metal file and exact published file list at each step. A
+handwritten Metal file named by its own hash and a nested note edited after
+rollback must survive and stay outside that list. The final Metal window
+must match the original 11/7 control, including uploads and installed RGBA.
+
+**M2, 2026-12-13, focused run.** The previous materializer reported 44
+files but left both project shaders after a 2/3 to 11/7 replacement.
+Using fresh builds of both revisions from stage0 and the candidate,
+the two lanes ran the window controls and discarded the project trees,
+builds and caches. Each lane then passed both drift repairs and the
+11/7 to 2/3 to 11/7 sequence. Each final 44-file report excluded both
+user files. Stale bindings failed before worker dispatch. The valid
+windows matched their respective controls (SHA-256 receipt prefixes
+`5db2762c2d622044`, `acfa695a94ba9add`) with two draws and `Finish(2)`.
+This focused run did not repeat the compile-cache switching sequence.
 
 ## Regression Coverage
 
@@ -83,7 +123,7 @@ Run sequentially from the repository root:
 
 ```sh
 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked -j1 -p nuis-artifact --lib -- --test-threads=1 --quiet
-CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked -j1 -p nuisc --lib -- cache:: --test-threads=1 --quiet
+CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked -j1 -p nuisc --lib -- cache:: aot_application_bundle::tests::render_assets --test-threads=1 --quiet
 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked -j1 -p nuis --test native_session_workflow -- native_cache_and_repeated_materialization native_scalar_alias_copies native_post_loop_snapshots native_full_width_nested_returns --test-threads=1 --quiet
 ```
 

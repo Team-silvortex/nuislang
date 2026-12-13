@@ -362,6 +362,7 @@ pub fn lower_project_ast_to_nir(
     let const_assembly = assemble_module_consts(
         module,
         &local_cpu_helpers,
+        &expanded_local_modules,
         &visible_type_aliases,
         &signatures,
         &struct_table,

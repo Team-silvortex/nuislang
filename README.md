@@ -109,18 +109,18 @@ The selected prerequisite is `heterogeneous-runtime/shader/shader-resource-bindi
 Use the [mainline map](docs/current-mainline-map.md#selected-prerequisite) to read
 `mainline_actionable_frontier` and the next acceptance step from `nuis dev-tensor --json`.
 The [paired window checks](docs/reference/nuis-bootstrap-token-hex.md#live-window-comparison)
-compare stage0 and a compiler with selected Nuis frontend components. Both
-build the same strict `native-session-aot-bundle:reload` registration independently.
-On Apple Silicon the checks compare Metal uploads, installed pixels, saves and
-raw selections across edits, undo and document replacement.
+build strict `native-session-aot-bundle:reload` with stage0 and a candidate using Nuis
+frontend components. On Apple Silicon they compare uploads, installed pixels, saves
+and raw selections across edits, undo and document replacement.
 The [window-to-batch check](docs/reference/nuis-bootstrap-token-hex.md#window-to-batch-handoff)
 opens the raw selection in a new strict session. Both builds verify the
 unmirrored samples and a fresh Metal frame, including after a refused Open.
-The [binding check](docs/reference/nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings)
-compares request declarations and live uploads with the compiled layout
-before dispatch. During [close with a draw outstanding](docs/reference/nuis-bootstrap-token-hex.md#held-draw-binding-identity),
-the checks distinguish a drained frame, preflight refusal, a launched adapter
-failing after upload validation and failed delivery after device completion.
+Both builds check [reflected bindings](docs/reference/nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings),
+[render with relocated slots](docs/reference/nuis-bootstrap-token-hex.md#relocated-fragment-slots)
+and reject either stale slot before worker dispatch.
+During [close with a draw outstanding](docs/reference/nuis-bootstrap-token-hex.md#held-draw-binding-identity),
+the checks distinguish a drained frame, preflight refusal, failure before GPU submission,
+[failed writes and changed pixels](docs/reference/nuis-bootstrap-token-hex.md#completed-draw-without-publication) and damaged delivery.
 The [Unix upload check](docs/reference/nuis-bootstrap-token-hex.md#unix-upload-carriers)
 independently observes release of the original file references, not device memory.
 

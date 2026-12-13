@@ -42,32 +42,175 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> ReplyTap<F> {
     }
 }
 
+#[cfg(nuis_window_wire_probe)]
+fn diagnostic_field<'a>(text: &'a str, prefix: &str) -> io::Result<&'a str> {
+    let mut values = text.lines().filter_map(|line| line.strip_prefix(prefix));
+    match (values.next(), values.next()) {
+        (Some(value), None) => Ok(value),
+        _ => Err(io::Error::other(format!(
+            "expected one {prefix} diagnostic"
+        ))),
+    }
+}
+
+#[cfg(nuis_window_wire_probe)]
+fn metal_completion(text: &str) -> io::Result<ProviderPhysicalCompletion> {
+    let field = |prefix: &str| diagnostic_field(text, prefix);
+    if field("protocol=")? != "nuis-metal-rgba8-render-provider-runner-v4"
+        || field("completion_status=")? != "fence-observed"
+    {
+        return Err(io::Error::other("invalid Metal completion evidence"));
+    }
+    ProviderPhysicalCompletion::parse(&format!(
+        "{}|{}|{}|{}|{}",
+        field("completion_contract=")?,
+        field("completion_target_clock_domain=")?,
+        field("completion_source_clock_domain=")?,
+        field("completion_fence_source=")?,
+        field("completion_source_clock=")?,
+    ))
+    .map_err(io::Error::other)
+}
+
+// A successful adapter receipt reached the host, unlike the private worker
+// diagnostics below. Neither path may publish its fence as a client frame.
+#[cfg(nuis_window_wire_probe)]
+fn host_rejection(
+    out: &mut impl Write,
+    sequence: usize,
+    detail: &str,
+    host: nsdb::HostOutputRejectionProbe,
+) -> io::Result<()> {
+    let text = std::str::from_utf8(&host.protocol).map_err(io::Error::other)?;
+    let field = |prefix: &str| diagnostic_field(text, prefix);
+    let completion = metal_completion(text)?;
+    if host.sequence != sequence
+        || host.output_index != 0
+        || !detail.starts_with("received inherited-fd carrier packet hash mismatch")
+        || field("status=")? != "ready"
+        || field("output_channel=")? != "inherited-fd"
+        || field("output_hash=")? != host.original.to_string()
+        || field("output_bytes=")? != host.length.to_string()
+        || host.original == host.changed
+        || host.expected_packet == host.observed_packet
+    {
+        return Err(io::Error::other("invalid received output evidence"));
+    }
+    writeln!(
+        out,
+        "received-mismatch\t{sequence}\t0x{:016x}\t0x{:016x}\t0x{:016x}\t0x{:016x}",
+        host.original, host.changed, host.expected_packet, host.observed_packet
+    )?;
+    writeln!(
+        out,
+        "unpublished\t{sequence}\t{}\t0x{:016x}\t{}",
+        host.length,
+        host.original,
+        completion.to_wire()
+    )?;
+    if let Some((close, elapsed)) = host.lost_close {
+        writeln!(out, "lost-close\t{close}\treaped\t{elapsed}")?;
+    }
+    writeln!(out, "host-retired\t{sequence}\tpacket-hash")
+}
+
+#[cfg(nuis_window_wire_probe)]
+fn adapter_failure(
+    out: &mut impl Write,
+    sequence: usize,
+    worker: &nsdb::WorkerExitProbe,
+) -> io::Result<&'static str> {
+    let text = std::str::from_utf8(&worker.diagnostic).map_err(io::Error::other)?;
+    let field = |prefix: &str| diagnostic_field(text, prefix);
+    let missing = "Metal render stage entry unavailable";
+    let failed = "Metal RGBA8 output carrier write failed";
+    let invalid = "provider worker multi-output direct-result validation failed";
+    let mismatch = "provider worker output mismatch=";
+    let count = |msg: &str| text.lines().filter(|line| *line == msg).count();
+    let has = |prefix: &str| text.lines().any(|line| line.starts_with(prefix));
+    if field("provider worker discarded adapter outputs=")? != "1" {
+        return Err(io::Error::other("missing worker output cleanup"));
+    }
+    let reason = match (worker.status, count(missing), count(failed), count(invalid)) {
+        (-5, 1, 0, 0) => "missing-entry",
+        (-5, 0, 1, 0) => "output-seal",
+        (-7, 0, 0, 1) => "sealed-pixel",
+        _ => return Err(io::Error::other("ambiguous Metal adapter failure")),
+    };
+    if worker.status == -5 {
+        if has("status=") || has("output_channel=") || has("output_hash=") || has(mismatch) {
+            return Err(io::Error::other("unexpected ready output on adapter error"));
+        }
+        if reason == "missing-entry" {
+            if has("completion_") || has("probe_output_unsealed=") {
+                return Err(io::Error::other("unexpected completion before submission"));
+            }
+            return Ok(reason);
+        }
+    }
+    let completion = metal_completion(text)?;
+    let number = |s: &str| s.parse::<u64>().map_err(io::Error::other);
+    let length = number(field("output_bytes=")?)?;
+    let hash = if worker.status == -7 {
+        if field("status=")? != "ready"
+            || field("output_channel=")? != "inherited-fd"
+            || has("probe_output_unsealed=")
+        {
+            return Err(io::Error::other("missing successful adapter receipt"));
+        }
+        let declared = number(field("output_hash=")?)?;
+        let values = field(mismatch)?
+            .split(':')
+            .map(number)
+            .collect::<io::Result<Vec<_>>>()?;
+        let [slot, bytes, reported, stored, actual] = values.as_slice() else {
+            return Err(io::Error::other("invalid worker hash diagnostic"));
+        };
+        if *slot != 0
+            || *bytes != length
+            || *reported != declared
+            || *stored != declared
+            || *actual == declared
+        {
+            return Err(io::Error::other("not a sealed payload mismatch"));
+        }
+        writeln!(
+            out,
+            "sealed-mismatch\t{sequence}\t0x{stored:016x}\t0x{actual:016x}"
+        )?;
+        declared
+    } else {
+        number(field("probe_output_unsealed=")?)?
+    };
+    writeln!(
+        out,
+        "unpublished\t{sequence}\t{length}\t0x{hash:016x}\t{}",
+        completion.to_wire()
+    )?;
+    writeln!(out, "discarded-output\t{sequence}\t1")?;
+    Ok(reason)
+}
+
 // Capture what the provider encoded, not what the host accepted. In particular,
 // a rejected dispatch carries a sequence but no argument echo or device fence.
 #[cfg(nuis_window_wire_probe)]
 fn record_reply(out: &mut std::fs::File, message: &Message) -> io::Result<()> {
     if let Some(releases) = nsdb::take_carrier_releases().map_err(io::Error::other)? {
         let exit = nsdb::take_worker_exit();
+        let host = nsdb::take_host_output_rejection().map_err(io::Error::other)?;
+        if host.is_some() && exit.is_some() {
+            return Err(io::Error::other("conflicting host and worker rejections"));
+        }
         let sequence = match message {
-            Message::Frame(frame) if exit.is_none() => Some(frame.sequence),
+            Message::Frame(frame) if exit.is_none() && host.is_none() => Some(frame.sequence),
             Message::Rejected(error)
                 if error.code == yir_core::provider_runtime_ipc::RejectionCode::Execution =>
             {
                 if let Some(worker) = exit {
-                    let diagnostic = String::from_utf8_lossy(&worker.diagnostic);
-                    if diagnostic
-                        .lines()
-                        .filter(|line| *line == "Metal render stage entry unavailable")
-                        .count()
-                        != 1
-                    {
-                        return Err(io::Error::other(
-                            "missing unique Metal stage lookup failure",
-                        ));
-                    }
+                    let reason = adapter_failure(out, error.sequence, &worker)?;
                     writeln!(
                         out,
-                        "worker-exit\t{}\t{}\t{}\t{}\tmissing-entry",
+                        "worker-exit\t{}\t{}\t{}\t{}\t{reason}",
                         error.sequence,
                         worker.stage,
                         worker.status,
@@ -75,12 +218,14 @@ fn record_reply(out: &mut std::fs::File, message: &Message) -> io::Result<()> {
                             .exit_code
                             .ok_or_else(|| io::Error::other("worker was killed"))?
                     )?;
+                } else if let Some(host) = host {
+                    host_rejection(out, error.sequence, &error.detail, host)?;
                 } else if releases.is_empty() {
                     writeln!(out, "unprepared\t{}", error.sequence)?;
                 }
                 Some(error.sequence)
             }
-            _ if !releases.is_empty() || exit.is_some() => {
+            _ if !releases.is_empty() || exit.is_some() || host.is_some() => {
                 return Err(io::Error::other("unexpected carrier or worker exit"));
             }
             _ => None,

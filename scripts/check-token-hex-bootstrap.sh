@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compare two built compilers without sharing project caches or rebuilding Cargo.
 set -euo pipefail
-if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window && $3 != --showcase-window-live && $3 != --showcase-window-reject-live && $3 != --showcase-window-disconnect-live && $3 != --showcase-window-completion-live && $3 != --showcase-image && $3 != --showcase-image-live && $3 != --showcase-crop && $3 != --showcase-crop-live && $3 != --showcase-batch-live && $3 != --showcase-batch-full-live && $3 != --showcase-tile-live && $3 != --showcase-reload-live && $3 != --showcase-reload-size-live && $3 != --showcase-reload-gray-live && $3 != --showcase-reload-close-live && $3 != --showcase-reload-reject-live ) ]]; then
-    echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-crop|--showcase-crop-live|--showcase-batch-live|--showcase-batch-full-live|--showcase-tile-live|--showcase-reload-live|--showcase-reload-size-live|--showcase-reload-gray-live|--showcase-reload-close-live|--showcase-reload-reject-live]" >&2
+if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window && $3 != --showcase-window-live && $3 != --showcase-window-reject-live && $3 != --showcase-window-disconnect-live && $3 != --showcase-window-completion-live && $3 != --showcase-image && $3 != --showcase-image-live && $3 != --showcase-crop && $3 != --showcase-crop-live && $3 != --showcase-batch-live && $3 != --showcase-batch-full-live && $3 != --showcase-tile-live && $3 != --showcase-reload-live && $3 != --showcase-reload-grid-live && $3 != --showcase-reload-slots-live && $3 != --showcase-reload-size-live && $3 != --showcase-reload-gray-live && $3 != --showcase-reload-close-live && $3 != --showcase-reload-reject-live ) ]]; then
+    echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-crop|--showcase-crop-live|--showcase-batch-live|--showcase-batch-full-live|--showcase-tile-live|--showcase-reload-live|--showcase-reload-grid-live|--showcase-reload-slots-live|--showcase-reload-size-live|--showcase-reload-gray-live|--showcase-reload-close-live|--showcase-reload-reject-live]" >&2
     exit 2
 fi
 if [[ ${3:-} == *-live && $(uname -s)/$(uname -m) != Darwin/arm64 ]]; then
@@ -244,6 +244,45 @@ if [[ $# == 2 || $3 == --showcase-reload-gray-live || $3 == --showcase-reload-li
     echo "preview-edits: both native CPU clients passed the same imported edit/undo sequence without a window"
 fi
 
+build_showcase() (
+    local compiler=$1 dir=$2
+    if [[ $3 == --showcase-reload-slots-live || $3 == --showcase-reload-grid-live ]]; then
+        # Both the application and the imported PixelMagic shader must be private to this lane.
+        local prepare=--prepare
+        if [[ $3 == --showcase-reload-grid-live ]]; then prepare=--prepare-grid; fi
+        python3 -B "$root/scripts/check-native-window-slots.py" "${4:-$prepare}" "$dir"
+        if [[ $compiler == */* && $compiler != /* ]]; then compiler="$PWD/$compiler"; fi
+        cd "$dir"
+        dir=$PWD
+    else
+        mkdir -p "$dir/project"
+        cp "$demo"/*.ns "$demo"/*.toml "$dir/project/"
+    fi
+    cold_compile "$compiler" "$dir" --packaging-mode "native-session-aot-bundle:$registration"
+    if [[ $3 == --showcase-reload-slots-live || $3 == --showcase-reload-grid-live ]]; then
+        cmp "$demo/main.ns" "$dir/project/main.ns"
+    fi
+)
+
+compare_showcase_pair() {
+    local reference=$4 dir=$5 expected
+    build_showcase "$2" "$dir" "$3" "${6:-}"
+    require_native "$dir"
+    grep -Fxq "$quote_marker" "$dir/log" || { echo "no native quote scan in showcase build" >&2; exit 1; }
+    grep -Fxq "$single_comparison" "$dir/log" || { echo "no native comparison recognized in showcase build" >&2; exit 1; }
+    for expected in "$equal_marker" "$unequal_marker" "$and_marker" "$or_marker"; do
+        grep -Fxq "$expected" "$dir/log" || { echo "missing in showcase build: $expected" >&2; exit 1; }
+    done
+    "$1" verify-build-manifest "$dir/out/nuis.build.manifest.toml" >/dev/null
+    build_showcase "$1" "$reference" "$3" "${6:-}"
+    if grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$reference/log"; then
+        echo "showcase stage0 unexpectedly used Nuis frontend components" >&2; exit 1
+    fi
+    "$1" verify-build-manifest "$reference/out/nuis.build.manifest.toml" >/dev/null
+    compare_handoffs "$reference/out" "$dir/out" ns_nova_image_showcase
+    cmp "$reference/out/ns_nova_image_showcase.ll" "$dir/out/ns_nova_image_showcase.ll"
+}
+
 if [[ $# == 3 ]]; then
     registration=${3#--showcase-}
     registration=${registration%-live}
@@ -252,6 +291,8 @@ if [[ $# == 3 ]]; then
     registration=${registration%-close}
     registration=${registration%-gray}
     registration=${registration%-size}
+    registration=${registration%-slots}
+    registration=${registration%-grid}
     if [[ $registration == batch-full ]]; then registration=batch; fi
     demo="$root/examples/projects/domains/ns_nova_image_showcase"
     if [[ $registration == window-reject || $registration == reload-reject ]]; then
@@ -271,26 +312,8 @@ if [[ $# == 3 ]]; then
         demo="$variant"
     fi
     dir="$work/showcase-$registration"
-    mkdir -p "$dir/project"
-    cp "$demo"/*.ns "$demo"/*.toml "$dir/project/"
-    cold_compile "$2" "$dir" --packaging-mode "native-session-aot-bundle:$registration"
-    require_native "$dir"
-    grep -Fxq "$quote_marker" "$dir/log" || { echo "no native quote scan in showcase build" >&2; exit 1; }
-    grep -Fxq "$single_comparison" "$dir/log" || { echo "no native comparison recognized in showcase build" >&2; exit 1; }
-    for expected in "$equal_marker" "$unequal_marker" "$and_marker" "$or_marker"; do
-        grep -Fxq "$expected" "$dir/log" || { echo "missing in showcase build: $expected" >&2; exit 1; }
-    done
-    "$1" verify-build-manifest "$dir/out/nuis.build.manifest.toml" >/dev/null
     reference="$work/showcase-stage0"
-    mkdir -p "$reference/project"
-    cp "$demo"/*.ns "$demo"/*.toml "$reference/project/"
-    cold_compile "$1" "$reference" --packaging-mode "native-session-aot-bundle:$registration"
-    if grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$reference/log"; then
-        echo "showcase stage0 unexpectedly used Nuis frontend components" >&2; exit 1
-    fi
-    "$1" verify-build-manifest "$reference/out/nuis.build.manifest.toml" >/dev/null
-    compare_handoffs "$reference/out" "$dir/out" ns_nova_image_showcase
-    cmp "$reference/out/ns_nova_image_showcase.ll" "$dir/out/ns_nova_image_showcase.ll"
+    compare_showcase_pair "$1" "$2" "$3" "$reference" "$dir"
     if [[ $registration == image ]]; then
         for lane in "$reference" "$dir"; do
             if (cd "$lane/out" && unset NUIS_YIR_PROVIDER_DISPATCH_SOCKET NUIS_YIR_PROVIDER_RESULT_STREAM &&
@@ -350,6 +373,33 @@ if [[ $# == 3 ]]; then
             bash "$root/scripts/check-native-window-presentation.sh" --batch-pair "$reference/out" "$dir/out" \
                 "$work/batch-stage0/out" "$work/batch-candidate/out"
         fi
+    elif [[ $3 == --showcase-reload-grid-live ]]; then
+        compare_showcase_pair "$1" "$2" "$3" "$reference-tall" "$dir-tall" --prepare-transposed
+        bash "$root/scripts/check-native-window-presentation.sh" --reload-grid-pair \
+            "$reference/out" "$dir/out" "$reference-tall/out" "$dir-tall/out"
+    elif [[ $3 == --showcase-reload-slots-live ]]; then
+        python3 -B "$root/scripts/check-native-window-slots.py" --warm-pair "$1" "$2" "$reference" "$dir"
+        bash "$root/scripts/check-native-window-presentation.sh" --reload-slots-pair "$reference/restored" "$dir/restored" \
+            | tee "$work/before.log"
+        # Only these two compiler-owned trees under this gate's mktemp root are discarded.
+        mkdir "$work/deliver-stage0" "$work/deliver-candidate"
+        cp "$reference/restored/nuis.compiled.artifact" "$work/deliver-stage0/"
+        cp "$dir/restored/nuis.compiled.artifact" "$work/deliver-candidate/"
+        mv "$reference/previous" "$work/previous-stage0"
+        mv "$dir/previous" "$work/previous-candidate"
+        rm -rf "$work/showcase-stage0" "$work/showcase-reload"
+        [[ ! -e "$reference" && ! -e "$dir" ]]
+        nuis=${CARGO_TARGET_DIR:-$root/target}/debug/nuis
+        python3 -B "$root/scripts/check-native-window-slots.py" --materialize "$nuis" "$1" "$work/deliver-stage0" "$work/previous-stage0"
+        python3 -B "$root/scripts/check-native-window-slots.py" --materialize "$nuis" "$2" "$work/deliver-candidate" "$work/previous-candidate"
+        bash "$root/scripts/check-native-window-presentation.sh" --reload-slots-pair \
+            "$work/deliver-stage0/image" "$work/deliver-candidate/image" | tee "$work/after.log"
+        for phase in before after; do
+            grep '^slot-delivery ' "$work/$phase.log" >"$work/$phase.digests"
+            [[ $(wc -l <"$work/$phase.digests") -eq 2 ]]
+        done
+        cmp "$work/before.digests" "$work/after.digests"
+        echo "strict reload: standalone materialization preserved both 11/7 shaders, uploads and installed frames"
     elif [[ $3 == --showcase-reload-size-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --reload-size-pair "$reference/out" "$dir/out"
     elif [[ $3 == --showcase-reload-live ]]; then

@@ -175,6 +175,38 @@ fn native_binding_normalization_is_idempotent_before_resource_reflection() {
 }
 
 #[test]
+fn mixed_fragment_slots_follow_their_declarations_not_position_or_sort_order() {
+    let source = RASTER_WGSL.replace(
+        "vec4<f32>(luma, luma + glow, luma, 1.0)",
+        "vec4<f32>(luma * tint.x, glow, f32(pixels[0u] & 255u), tint.w)",
+    );
+    for (uniform, storage) in [(11, 7), (0, 30), (30, 0)] {
+        let bindings = format!(
+            "binding(0, {storage}) var<storage, read> pixels: array<u32, 768>;\n\
+             binding(0, {uniform}) var<uniform> tint: vec4<f32>;\n"
+        );
+        let lower = |bindings: &str| {
+            lower_canonical_inline_wgsl_render_for_profile(
+                &format!("{bindings}{source}"),
+                "image",
+                "metal.apple-silicon-gpu",
+            )
+        };
+        let msl = lower(&bindings).unwrap().source;
+        let layout = yir_domain_shader::ShaderFragmentLayout::from_reflection(&msl).unwrap();
+        assert_eq!(layout.uniform_slot(), Some(uniform));
+        assert_eq!(layout.storage().unwrap().slot, storage);
+        assert_eq!(layout.storage().unwrap().element_count, 768);
+        assert!(msl.contains(&format!("constant float4& tint [[buffer({uniform})]]")));
+        assert!(msl.contains(&format!(
+            "const device NuisFragmentStorage& pixels [[buffer({storage})]]"
+        )));
+        let aliased = bindings.replace(&format!("(0, {storage})"), &format!("(0, {uniform})"));
+        assert!(lower(&aliased).is_err());
+    }
+}
+
+#[test]
 fn lowers_read_only_storage_with_checked_gpu_indexing_and_fixed_layout_reflection() {
     let source = format!("binding(0, 3) var<storage, read> pixels: array<u32, 768>;\n{RASTER_WGSL}")
         .replace("let luma: f32 = 0.18 + uv.x * 0.37 + uv.y * 0.23;",

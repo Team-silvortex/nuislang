@@ -19,6 +19,15 @@ pub(crate) fn consume_worker_result_descriptor(
     let packet_hash = parse_hex_hash(packet_hash, "packet")?;
     let output_hash = parse_protocol_hash(adapter_protocol, output_index)?;
     let file = File::from(descriptor);
+    #[cfg(feature = "carrier-probes")]
+    crate::provider_carrier_channel_unix::watch::change_if_armed(
+        &file,
+        output_index,
+        packet_len,
+        packet_hash,
+        output_hash,
+        adapter_protocol,
+    )?;
     let carrier = InheritedFdCarrier::from_received_single_frame(file, packet_len, packet_hash)?;
     let (frame, carrier) = carrier.verify_written_output(output_hash)?;
     Ok(Some(ProviderOutputCarrierConsumption {
