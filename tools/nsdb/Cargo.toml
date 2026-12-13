@@ -12,6 +12,7 @@ description = "Nsdb YIR-layer debugger front-door prototype for the Nuis toolcha
 carrier-probes = []
 
 [dependencies]
+nuis-artifact = { path = "../../crates/nuis-artifact" }
 nuisc = { path = "../nuisc" }
 ed25519-dalek.workspace = true
 libc.workspace = true

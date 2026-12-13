@@ -269,7 +269,14 @@ final class NativeWindowSession {
             if case .pendingCloseProbe(let probe) = mode, probe.needsFirstFrame {
                 guard retainedFirstImage() else { finish(false); return }
             }
-            finish(!missingInitialFrame && child.terminationReason == .exit && child.terminationStatus == 0)
+            // The callback can acknowledge close before the provider replies to Finish.
+            let code = child.terminationReason == .exit ? child.terminationStatus : 1
+            guard code == 0 else {
+                print("native-window-failed after-close-ack child-status=\(code) assignments=\(sink.assignments)")
+                finish(false, failureCode: code)
+                return
+            }
+            finish(!missingInitialFrame)
             return
         }
         guard child.isRunning else { finish(false); return }

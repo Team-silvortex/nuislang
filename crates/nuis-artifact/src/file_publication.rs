@@ -10,6 +10,70 @@ use crate::ArtifactError;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+#[path = "file_replacement.rs"]
+mod replacement;
+pub use replacement::{ArtifactPublication, PublicationJournal};
+
+/// Check the paths a staged tree would publish, without creating or replacing
+/// anything. This is a preflight, not a reservation or a replacement for the
+/// checks at publication time.
+pub fn preflight_artifact_tree(
+    staged: &Path,
+    destination: &Path,
+) -> Result<ArtifactPublication, ArtifactError> {
+    let mut plan = ArtifactPublication::replacement(destination);
+    collect_destinations(staged, destination, &mut plan)?;
+    Ok(plan)
+}
+
+fn collect_destinations(
+    staged: &Path,
+    destination: &Path,
+    plan: &mut ArtifactPublication,
+) -> Result<(), ArtifactError> {
+    match fs::symlink_metadata(destination) {
+        Ok(meta) if meta.is_dir() => (),
+        Ok(_) => {
+            return Err(ArtifactError::new(format!(
+                "artifact publication needs a directory: `{}`",
+                destination.display()
+            )))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            plan.missing_dirs.push(destination.to_owned());
+        }
+        Err(error) => return Err(failure("inspect publication directory", destination, error)),
+    }
+    let mut entries = fs::read_dir(staged)
+        .and_then(|entries| entries.collect::<io::Result<Vec<_>>>())
+        .map_err(|error| failure("list staged artifacts", staged, error))?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let target = destination.join(entry.file_name());
+        if entry.file_name() == replacement::JOURNAL_DIR {
+            return Err(ArtifactError::new(format!(
+                "reserved publication path: `{}`",
+                target.display()
+            )));
+        }
+        let kind = entry
+            .file_type()
+            .map_err(|error| failure("inspect staged artifact", &entry.path(), error))?;
+        if kind.is_file() {
+            validate_target(&target)?;
+            plan.files.push(target);
+        } else if kind.is_dir() {
+            collect_destinations(&entry.path(), &target, plan)?;
+        } else {
+            return Err(ArtifactError::new(format!(
+                "unexpected staged artifact type: `{}`",
+                entry.path().display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Publish complete bytes on a fresh file identity, without executing or signing them.
 /// On Unix, newly written files are private and non-executable until admitted.
 pub fn atomic_write_artifact_file(path: &Path, bytes: &[u8]) -> Result<(), ArtifactError> {

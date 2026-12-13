@@ -20,8 +20,9 @@ pub(super) fn reverse_network_data_bridge_module() -> &'static str {
           data_profile_handle_table("FabricPlane");
         let uplink: Window<i64> =
           data_profile_send_uplink("FabricPlane", value);
-        let downlink: Window<Window<i64>> =
-          data_profile_send_downlink("FabricPlane", uplink);
+        let received: i64 = data_read_window(uplink, 0);
+        let downlink: Window<i64> =
+          data_profile_send_downlink("FabricPlane", received);
         print(handles);
         print(downlink);
         return value;
@@ -66,8 +67,9 @@ pub(super) fn reverse_kernel_data_bridge_module() -> &'static str {
           data_profile_handle_table("FabricPlane");
         let uplink: Window<i64> =
           data_profile_send_uplink("FabricPlane", value);
-        let downlink: Window<Window<i64>> =
-          data_profile_send_downlink("FabricPlane", uplink);
+        let received: i64 = data_read_window(uplink, 0);
+        let downlink: Window<i64> =
+          data_profile_send_downlink("FabricPlane", received);
         print(handles);
         print(downlink);
         return value;

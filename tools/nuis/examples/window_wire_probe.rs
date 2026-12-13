@@ -6,6 +6,98 @@ include!("../src/main.rs");
 mod completion_tap;
 
 #[cfg(nuis_window_wire_probe)]
+fn capture_published_pair(
+    output: &std::path::Path,
+    capture: &std::path::Path,
+    checkpoint: &str,
+) -> std::io::Result<()> {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    let mut record = std::fs::File::create_new(capture.join(format!("{checkpoint}.sha256")))?;
+    for name in [
+        "nuis.runtime.provider-result.0000.bin",
+        "nuis.runtime.provider-result.0001.bin",
+        nsdb::PROVIDER_RUNTIME_RESULT_STREAM_FILE_NAME,
+    ] {
+        let digest = Sha256::digest(std::fs::read(output.join(name))?);
+        writeln!(record, "{digest:x}  {name}")?;
+    }
+    Ok(())
+}
+
+#[cfg(nuis_window_wire_probe)]
+fn inspect_partial_receipt(path: &std::path::Path, total: usize) -> std::io::Result<()> {
+    use std::{fs, io::Write};
+    let controls = std::env::var_os("NUIS_TEST_WINDOW_CONTROLS")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| std::io::Error::other("missing capture directory"))?;
+    let stage = path.parent().unwrap();
+    let live = stage.parent().unwrap();
+    let name = path.file_name().unwrap();
+    capture_published_pair(live, &controls, "during-write")?;
+    fs::copy(live.join(name), controls.join("live-receipt"))?;
+    let copy = controls.join("partial");
+    fs::create_dir(&copy)?;
+    for entry in fs::read_dir(stage)? {
+        let entry = entry?;
+        fs::copy(entry.path(), copy.join(entry.file_name()))?;
+    }
+    writeln!(
+        fs::File::create_new(controls.join("receipt-size"))?,
+        "{total}"
+    )
+}
+
+#[cfg(nuis_window_wire_probe)]
+fn inspect_pending_stream(stream: &std::path::Path) -> std::io::Result<()> {
+    use std::{fs, io};
+    let controls = std::env::var_os("NUIS_TEST_WINDOW_CONTROLS")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| io::Error::other("missing capture directory"))?;
+    let stage = stream.parent().unwrap();
+    let live = stage.parent().unwrap();
+    let manifest = nsdb::PROVIDER_RUNTIME_RESULT_STREAM_FILE_NAME;
+    // The journal has already reserved the old stream. No stream may reference
+    // the new files until the final rename, and nothing else remains staged.
+    if stream != stage.join(manifest)
+        || fs::read_dir(stage)?.count() != 1
+        || !matches!(live.join(manifest).symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
+    {
+        return Err(io::Error::other(
+            "not at the provider stream commit boundary",
+        ));
+    }
+    let previous = controls.join("journal");
+    let replacement = controls.join("replacement");
+    fs::create_dir(&previous)?;
+    fs::create_dir(&replacement)?;
+    for entry in fs::read_dir(live.join(".nuis-rollback"))? {
+        let entry = entry?;
+        fs::copy(entry.path(), previous.join(entry.file_name()))?;
+    }
+    // Enumerate independently: a new tail has no journal file, while a retired
+    // one exists only in the journal. Never infer either set from the other.
+    for entry in fs::read_dir(live)? {
+        let entry = entry?;
+        let file = entry.file_name();
+        let Some(name) = file.to_str() else { continue };
+        let payload = name
+            .strip_prefix("nuis.runtime.provider-result.")
+            .and_then(|s| s.strip_suffix(".bin"))
+            .is_some_and(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()));
+        if payload || (name.starts_with("nuis.nsdb.provider-output.") && name.ends_with(".toml")) {
+            if !entry.file_type()?.is_file() {
+                return Err(io::Error::other("non-file provider result"));
+            }
+            fs::copy(entry.path(), replacement.join(name))?;
+        }
+    }
+    fs::copy(stream, replacement.join(manifest))?;
+    Ok(())
+}
+
+#[cfg(nuis_window_wire_probe)]
 fn serve_window_probe(
     output: &std::path::Path,
     socket: &mut std::os::unix::net::UnixStream,
@@ -39,7 +131,17 @@ fn serve_window_probe(
         None => (delivery, None),
     };
     let stale = matches!(delivery, "stale-uniform" | "stale-storage" | "stale-length");
-    let slots = delivery == "slots" || stale;
+    let interrupt = delivery == "disconnect-first" && uploads.is_some() && barrier.is_none();
+    let reply_loss = match delivery {
+        "drop-first-frame" => Some(Fault::LostFirstFrame),
+        "drop-second-frame" | "drop-restart-gray" => Some(Fault::LostSecondFrame),
+        "drop-window-finish" => Some(Fault::LostFinish(2)),
+        _ => None,
+    };
+    let write_fault = matches!(delivery, "partial-receipt" | "stream-install")
+        && uploads.is_some()
+        && barrier.is_none();
+    let slots = delivery == "slots" || stale || interrupt || reply_loss.is_some() || write_fault;
     let capture = if slots {
         uploads.as_ref()
     } else {
@@ -83,6 +185,14 @@ fn serve_window_probe(
                     )
                 })
                 .map_err(|e| e.to_string())?;
+            // Preserve the refreshed registration but stop before the worker can
+            // replace the previous session's receipt.
+            if interrupt && *sequence == 0 {
+                stream
+                    .shutdown(std::net::Shutdown::Write)
+                    .map_err(|e| e.to_string())?;
+                return Err("window probe disconnected before dispatch 0 reply".into());
+            }
             // Retain the inbound wire. Mutate one binding before real preflight.
             if stale {
                 if *sequence != 0 {
@@ -106,14 +216,23 @@ fn serve_window_probe(
                         .values_mut()
                         .next()
                         .ok_or("missing upload")? = upload;
-                } else if delivery == "stale-uniform" {
-                    let (_, value) = arguments.resources.pop_first().ok_or("missing uniform")?;
-                    arguments
-                        .resources
-                        .insert("fragment.uniform.2".into(), value);
                 } else {
-                    let (_, value) = arguments.uploads.pop_first().ok_or("missing upload")?;
-                    arguments.uploads.insert("fragment.storage.3".into(), value);
+                    let previous = std::env::var("NUIS_TEST_STALE_SLOT")
+                        .ok()
+                        .and_then(|slot| slot.parse::<u32>().ok())
+                        .ok_or("missing or invalid previous slot")?;
+                    if delivery == "stale-uniform" {
+                        let (_, value) =
+                            arguments.resources.pop_first().ok_or("missing uniform")?;
+                        arguments
+                            .resources
+                            .insert(format!("fragment.uniform.{previous}"), value);
+                    } else {
+                        let (_, value) = arguments.uploads.pop_first().ok_or("missing upload")?;
+                        arguments
+                            .uploads
+                            .insert(format!("fragment.storage.{previous}"), value);
+                    }
                 }
                 let admitted = arguments.to_wire()?;
                 if admitted == wire {
@@ -142,7 +261,9 @@ fn serve_window_probe(
         Ok(request)
     };
     let fault = match delivery {
-        _ if slots && uploads.is_some() && barrier.is_none() => Fault::Observe,
+        _ if slots && uploads.is_some() && barrier.is_none() => {
+            reply_loss.unwrap_or(Fault::Observe)
+        }
         "dispatch" if barrier.is_some() => return serve(output, socket, read),
         "upload" | "adapter" | "output" | "sealed" | "host" | "lost-close"
             if uploads.is_some() && barrier.is_some() =>
@@ -165,7 +286,7 @@ fn serve_window_probe(
         }
         "malformed" => Fault::Malformed,
         "stale" => Fault::Stale,
-        "drop-finish" if barrier.is_none() => Fault::LostFinish,
+        "drop-finish" if barrier.is_none() => Fault::LostFinish(1),
         _ => return Err("expected an explicit window probe case".into()),
     };
     let controls = std::env::var_os("NUIS_TEST_WINDOW_CONTROLS")
@@ -175,6 +296,21 @@ fn serve_window_probe(
         socket.try_clone().map_err(|e| e.to_string())?,
         fault,
         |sequence, pixels| {
+            if delivery == "drop-restart-gray" && sequence == 1 {
+                capture_published_pair(output, &controls, "before-gray-drop")?;
+            }
+            if write_fault
+                || matches!(
+                    fault,
+                    Fault::LostFirstFrame | Fault::LostSecondFrame | Fault::LostFinish(2)
+                )
+            {
+                use std::io::Write;
+                return std::fs::File::create_new(
+                    controls.join(format!("completed-{sequence}.rgba")),
+                )?
+                .write_all(pixels);
+            }
             if matches!(fault, Fault::Observe) {
                 return Ok(());
             }
@@ -196,7 +332,14 @@ fn serve_window_probe(
     let mut run = || {
         serve(output, &mut tap, |stream| {
             let request = read(&mut stream.socket)?;
-            if matches!(fault, Fault::LostFinish) && matches!(request, Message::Finish(1)) {
+            // The scripted window only requests gray after installing color.
+            if delivery == "drop-restart-gray"
+                && matches!(request, Message::Dispatch { sequence: 1, .. })
+            {
+                capture_published_pair(output, &controls, "after-color")
+                    .map_err(|e| e.to_string())?;
+            }
+            if matches!(fault, Fault::LostFinish(1)) && matches!(request, Message::Finish(1)) {
                 for name in ["source.ppm", "preview.ppm"] {
                     if controls
                         .join(name)
@@ -214,7 +357,15 @@ fn serve_window_probe(
         let dir = capture.ok_or("missing slot capture directory")?;
         nsdb::with_carrier_probe(|| {
             use std::io::Write;
-            let outcome = run();
+            let outcome = match delivery {
+                "partial-receipt" => {
+                    nsdb::with_partial_provider_receipt(inspect_partial_receipt, run)
+                }
+                "stream-install" => {
+                    nsdb::with_provider_stream_install_failure(inspect_pending_stream, run)
+                }
+                _ => run(),
+            };
             let sent = nsdb::worker_dispatch_count().ok_or("missing worker dispatch probe")?;
             std::fs::File::create_new(dir.join("worker-sends"))
                 .and_then(|mut file| writeln!(file, "{sent}"))

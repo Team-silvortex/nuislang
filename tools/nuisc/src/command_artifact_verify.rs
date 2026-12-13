@@ -167,28 +167,50 @@ pub(crate) fn run_verify_artifact(input: PathBuf, json: bool) -> Result<(), Stri
 }
 pub(crate) fn run_unpack_artifact(input: PathBuf, output_dir: PathBuf) -> Result<(), String> {
     let artifact = load_nuis_compiled_artifact(&input)?;
+    let plan = aot::preflight_artifact_installation(&input, &artifact, &output_dir)?;
     std::fs::create_dir_all(&output_dir)
         .map_err(|error| format!("failed to create `{}`: {error}", output_dir.display()))?;
     let envelope_path = output_dir.join("nuis.executable.envelope.toml");
     let manifest_path = output_dir.join("nuis.build.manifest.toml");
     let artifact_path = output_dir.join("nuis.compiled.artifact");
     let binary_path = output_dir.join(&artifact.binary_name);
-    aot::write_nuis_executable_envelope(&envelope_path, &artifact.envelope)?;
-    std::fs::write(&binary_path, &artifact.binary_blob)
-        .map_err(|error| format!("failed to write `{}`: {error}", binary_path.display()))?;
-    let relocated_manifest = aot::render_relocated_unpacked_build_manifest(
-        &artifact,
-        &output_dir,
-        &envelope_path,
-        &artifact_path,
-        &binary_path,
-    )?;
-    let mut relocated_artifact = artifact.clone();
-    relocated_artifact.build_manifest_source = relocated_manifest.clone();
-    relocated_artifact.build_manifest_bytes = relocated_manifest.len();
-    aot::write_nuis_compiled_artifact(&artifact_path, &relocated_artifact)?;
-    std::fs::write(&manifest_path, relocated_manifest)
-        .map_err(|error| format!("failed to write `{}`: {error}", manifest_path.display()))?;
+    #[cfg(unix)]
+    let previous = binary_path.symlink_metadata().ok().filter(|m| m.is_file());
+    plan.publish(|journal| {
+        aot::write_nuis_executable_envelope(&envelope_path, &artifact.envelope)?;
+        std::fs::write(&binary_path, &artifact.binary_blob)
+            .map_err(|error| format!("failed to write `{}`: {error}", binary_path.display()))?;
+        let relocated_manifest = aot::render_relocated_unpacked_build_manifest(
+            &artifact,
+            &output_dir,
+            &envelope_path,
+            &artifact_path,
+            &binary_path,
+        )?;
+        let mut relocated_artifact = artifact.clone();
+        relocated_artifact.build_manifest_source = relocated_manifest.clone();
+        relocated_artifact.build_manifest_bytes = relocated_manifest.len();
+        aot::write_nuis_compiled_artifact(&artifact_path, &relocated_artifact)?;
+        aot::write_installation_manifest(journal, &manifest_path, &relocated_manifest)?;
+        if journal.is_replacement() {
+            aot::verify_build_manifest(&manifest_path)?;
+            // A replacement now has a fresh inode. Keep the original access bits
+            // without granting execution to a freshly unpacked binary.
+            #[cfg(unix)]
+            if let Some(meta) = previous {
+                use std::os::unix::fs::PermissionsExt;
+                let permissions =
+                    std::fs::Permissions::from_mode(meta.permissions().mode() & 0o777);
+                std::fs::set_permissions(&binary_path, permissions).map_err(|e| {
+                    format!(
+                        "failed to restore `{}` permissions: {e}",
+                        binary_path.display()
+                    )
+                })?;
+            }
+        }
+        Ok(())
+    })?;
     println!("unpacked nuis artifact: {}", output_dir.display());
     println!("  source: {}", input.display());
     println!("  manifest: {}", manifest_path.display());

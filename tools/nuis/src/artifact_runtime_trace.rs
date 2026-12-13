@@ -442,7 +442,7 @@ impl HeteroRuntimeTraceSummary {
         out
     }
 
-    fn render_device_provider_sample_manifest_toml(
+    pub(crate) fn render_device_provider_sample_manifest_toml(
         &self,
         output_dir: &Path,
     ) -> Result<(String, usize), String> {

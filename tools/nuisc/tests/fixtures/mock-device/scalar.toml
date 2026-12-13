@@ -1,0 +1,23 @@
+package_id = "lab.scalar-device"
+domain_family = "mock"
+frontend = "nustar-mock"
+entry_crate = "tools/nuisc"
+yir_lowering_entry = "lab.scalar-device.yir.v1"
+implementation_kinds = ["static-reference"]
+abi_profiles = ["mock.scalar.v1"]
+abi_capabilities = ["mock.scalar.v1:surface:mock.profile.*|op:mock.*"]
+abi_targets = ["mock.scalar.v1:arch=host|os=host|object=host|calling=host|clang=host"]
+clock_domain_id = "lab.scalar.clock.v1"
+clock_kind = "logical"
+clock_epoch_kind = "invocation"
+clock_resolution = "operation"
+clock_bridge_default = "global->scalar:bridge"
+support_surface = ["mock.profile.scale.v1"]
+support_profile_slots = ["scale"]
+capability_tags = ["scalar-multiply"]
+default_lanes = ["mock.param_i64=main", "mock.scale=scalar"]
+profiles = ["reference"]
+resource_families = ["mock"]
+unit_types = ["ScalarDevice"]
+lowering_targets = ["reference"]
+ops = ["mock.param_i64", "mock.scale"]

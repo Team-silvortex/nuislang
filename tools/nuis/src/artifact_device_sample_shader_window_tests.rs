@@ -20,6 +20,10 @@ fn compiled_window_routes_appkit_events_through_registered_nuis_and_live_metal()
         None,
     )
     .expect("build compiled window artifact");
+    assert!(
+        output.0.join("bundle.txt").is_file(),
+        "cold and cached windows both require the session capability file"
+    );
     let prepared =
         crate::artifact_runtime_provider_results::prepare_runtime_provider_results(&output.0)
             .unwrap()

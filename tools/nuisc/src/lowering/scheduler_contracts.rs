@@ -15,8 +15,26 @@ use scheduler_contracts_render::{
     render_summary_capability_contract, render_summary_class_contract,
 };
 
-pub(crate) fn assign_default_lanes(module: &mut YirModule) {
-    let lane_policy = load_declared_lane_policy(module);
+pub(crate) fn apply_registered_scheduler_contracts(module: &mut YirModule) {
+    apply_scheduler_contracts_from(module, Path::new(crate::NUSTAR_REGISTRY_ROOT));
+}
+
+pub(super) fn apply_scheduler_contracts_from(module: &mut YirModule, root: &Path) {
+    // Lane selection and the serialized clock/lane contracts must see the same manifests.
+    let manifests = module
+        .resources
+        .iter()
+        .map(|resource| resource.kind.family().to_owned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|family| {
+            crate::registry::load_manifest_for_domain(root, &family)
+                .ok()
+                .map(|manifest| (family, manifest))
+        })
+        .collect::<BTreeMap<_, _>>();
+    materialize_registered_scheduler_contract_nodes(module, &manifests);
+    let lane_policy = declared_lane_policy(&manifests);
     let resource_families = module
         .resources
         .iter()
@@ -77,7 +95,10 @@ fn project_profile_lane_for_node<'a>(family: &str, node: &'a Node) -> Option<&'a
     }
 }
 
-pub(crate) fn materialize_registered_scheduler_contract_nodes(module: &mut YirModule) {
+fn materialize_registered_scheduler_contract_nodes(
+    module: &mut YirModule,
+    manifests: &BTreeMap<String, NustarPackageManifest>,
+) {
     let resource_families = module
         .resources
         .iter()
@@ -100,9 +121,7 @@ pub(crate) fn materialize_registered_scheduler_contract_nodes(module: &mut YirMo
         .unwrap_or_else(|| "cpu0".to_owned());
 
     for (family, target) in representative_by_family {
-        let Ok(manifest) =
-            crate::registry::load_manifest_for_domain(Path::new("nustar-packages"), &family)
-        else {
+        let Some(manifest) = manifests.get(&family) else {
             continue;
         };
         let lane_contract_name = format!("scheduler_contract_{family}_lane_policy_type");
@@ -130,9 +149,8 @@ pub(crate) fn materialize_registered_scheduler_contract_nodes(module: &mut YirMo
         let lane_contract_value = render_lane_policy_contract(&family, &manifest.default_lanes);
         let lane_capability_contract_value =
             render_lane_capability_contract(&family, &manifest.default_lanes);
-        let bridge_capability_contract_value =
-            render_bridge_capability_contract(&family, &manifest);
-        let clock_contract_value = render_clock_contract(&family, &manifest);
+        let bridge_capability_contract_value = render_bridge_capability_contract(&family, manifest);
+        let clock_contract_value = render_clock_contract(&family, manifest);
         let result_lane_contract_value = render_result_lane_contract(&family);
         let result_capability_contract_value = render_result_capability_contract(&family);
         let observer_role_variant_contract_value = render_observer_role_variant_contract(&family);
@@ -298,20 +316,12 @@ fn push_scheduler_contract_edge_if_missing(module: &mut YirModule, from: &str, t
     }
 }
 
-fn load_declared_lane_policy(module: &YirModule) -> BTreeMap<String, String> {
+fn declared_lane_policy(
+    manifests: &BTreeMap<String, NustarPackageManifest>,
+) -> BTreeMap<String, String> {
     let mut policy = BTreeMap::<String, String>::new();
-    for family in module
-        .resources
-        .iter()
-        .map(|resource| resource.kind.family().to_owned())
-        .collect::<std::collections::BTreeSet<_>>()
-    {
-        let Ok(manifest) =
-            crate::registry::load_manifest_for_domain(Path::new("nustar-packages"), &family)
-        else {
-            continue;
-        };
-        for entry in manifest.default_lanes {
+    for manifest in manifests.values() {
+        for entry in &manifest.default_lanes {
             let Some((pattern, lane)) = entry.split_once('=') else {
                 continue;
             };

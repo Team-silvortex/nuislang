@@ -162,6 +162,7 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "libc",
+ "nuis-artifact",
  "nuisc",
  "yir-core",
  "yir-domain-shader",

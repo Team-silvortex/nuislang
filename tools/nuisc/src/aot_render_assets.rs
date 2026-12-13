@@ -45,6 +45,14 @@ impl PublishedRenderAssets {
         self,
         published: impl IntoIterator<Item = &'a PathBuf>,
     ) -> Result<(), String> {
+        self.retire_with_journal(published, &mut nuis_artifact::PublicationJournal::default())
+    }
+
+    pub fn retire_with_journal<'a>(
+        self,
+        published: impl IntoIterator<Item = &'a PathBuf>,
+        journal: &mut nuis_artifact::PublicationJournal,
+    ) -> Result<(), String> {
         let retained: BTreeSet<_> = published
             .into_iter()
             .filter_map(|path| path.file_name())
@@ -65,8 +73,7 @@ impl PublishedRenderAssets {
             let bytes =
                 fs::read(&path).map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
             if fnv1a64_hex(&bytes) == *hash {
-                fs::remove_file(&path)
-                    .map_err(|e| format!("failed to retire `{}`: {e}", path.display()))?;
+                journal.retire(&path)?;
             }
         }
         Ok(())

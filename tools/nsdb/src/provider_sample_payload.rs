@@ -160,7 +160,7 @@ fn existing_provider_output_payload(
     })
 }
 
-fn validate_provider_output_payload(
+pub(crate) fn validate_provider_output_payload(
     record: &NsdbDeviceProviderSampleRecordInfo,
     content: &[u8],
 ) -> Result<(), String> {
@@ -188,8 +188,13 @@ fn validate_provider_output_payload(
             format!("input_evidence_hash = \"{expected_hash}\""),
         ),
     ] {
-        if !text.contains(&needle) {
-            return Err(format!("missing-{field}"));
+        let prefix = format!("{field} = ");
+        let mut rows = text.lines().filter(|row| row.starts_with(&prefix));
+        match (rows.next(), rows.next()) {
+            (None, _) => return Err(format!("missing-{field}")),
+            (_, Some(_)) => return Err(format!("duplicate-{field}")),
+            (Some(row), None) if row != needle => return Err(format!("mismatched-{field}")),
+            _ => {}
         }
     }
     Ok(())

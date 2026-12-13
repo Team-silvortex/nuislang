@@ -119,7 +119,9 @@ fn compiles_async_loop_owned_network_http_session_project() {
             let recv_result: NetworkResult<i64> =
               network_result(host_network_recv_owned(handle, stream_window, recv_window));
             let close_value: i64 = host_network_close_owned(handle);
-            if network_send_ready(send_result) || network_recv_ready(recv_result) {
+            let sent: bool = network_send_ready(send_result);
+            let received: bool = network_recv_ready(recv_result);
+            if sent || received {
               return value
                 + network_value(send_result)
                 + network_value(status_result)

@@ -11,11 +11,15 @@ pub(crate) enum Fault {
     Stale,
     Truncated,
     #[cfg(nuis_window_wire_probe)]
-    LostFinish,
+    LostFinish(usize),
+    #[cfg(nuis_window_wire_probe)]
+    LostFirstFrame,
+    #[cfg(nuis_window_wire_probe)]
+    LostSecondFrame,
 }
 
 // nsdb flushes one whole IPC message at a time. Pass the real device output to
-// the oracle before changing the second frame's completion evidence.
+// the oracle before changing or withholding completion evidence.
 pub(crate) struct ReplyTap<F> {
     pub(crate) socket: UnixStream,
     #[cfg(nuis_window_wire_probe)]
@@ -291,14 +295,18 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
         }
         let mut changed = false;
         #[cfg(nuis_window_wire_probe)]
-        if matches!(self.fault, Fault::LostFinish) && matches!(message, Message::Closed(_)) {
-            if !matches!(message, Message::Closed(1)) || self.frames != 1 {
+        if let (Fault::LostFinish(expected), Message::Closed(count)) = (self.fault, &message) {
+            if *count != expected || self.frames != expected {
                 return Err(io::Error::other("unexpected Finish receipt or frame count"));
             }
             // The real provider finalized and encoded Closed. Neither this
             // receipt nor its best-effort error reply may reach the client.
             self.socket.shutdown(Shutdown::Write)?;
-            eprintln!("batch probe: dropped Closed(1) after verified Metal frame");
+            if let Some(out) = &mut self.replies {
+                writeln!(out, "fault\t{expected}\tLostFinish")?;
+            } else {
+                eprintln!("batch probe: dropped Closed(1) after verified Metal frame");
+            }
             return Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "lost Finish receipt",
@@ -315,11 +323,35 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
                 if fence.source_clock <= first.source_clock {
                     return Err(io::Error::other("second physical completion was not fresh"));
                 }
+            }
+            #[cfg(nuis_window_wire_probe)]
+            if matches!(
+                (self.fault, frame.sequence),
+                (Fault::LostFirstFrame, 0) | (Fault::LostSecondFrame, 1)
+            ) {
+                // This frame is complete, but not even its length prefix may
+                // reach the client. Block the subsequent error reply as well.
+                self.socket.shutdown(Shutdown::Write)?;
+                if let Some(out) = &mut self.replies {
+                    writeln!(out, "fault\t{}\t{:?}", frame.sequence, self.fault)?;
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    if frame.sequence == 0 {
+                        "lost first completed frame"
+                    } else {
+                        "lost second completed frame"
+                    },
+                ));
+            }
+            if let Some(first) = &self.first {
                 match self.fault {
                     #[cfg(nuis_window_wire_probe)]
-                    Fault::Observe => {}
+                    Fault::Observe | Fault::LostFinish(2) => {}
                     #[cfg(nuis_window_wire_probe)]
-                    Fault::LostFinish => return Err(io::Error::other("unexpected second draw")),
+                    Fault::LostFinish(_) | Fault::LostFirstFrame | Fault::LostSecondFrame => {
+                        return Err(io::Error::other("unexpected second draw"))
+                    }
                     Fault::Truncated => {
                         // Preserve the valid length and fence. EOF must not be
                         // followed by nsdb's best-effort rejection on this socket.

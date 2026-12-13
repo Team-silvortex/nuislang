@@ -12,8 +12,15 @@ pub(crate) fn read_device_provider_sample_manifest_info(
     let Ok(source) = fs::read_to_string(&path) else {
         return missing_manifest(path.display().to_string(), "manifest-not-found");
     };
-    let protocol = toml_string_value(&source, "protocol").unwrap_or_else(|| "none".to_owned());
-    let schema = toml_string_value(&source, "schema").unwrap_or_else(|| "none".to_owned());
+    parse_device_provider_sample_manifest(&path, &source)
+}
+
+pub(crate) fn parse_device_provider_sample_manifest(
+    path: &Path,
+    source: &str,
+) -> NsdbDeviceProviderSampleManifestInfo {
+    let protocol = toml_string_value(source, "protocol").unwrap_or_else(|| "none".to_owned());
+    let schema = toml_string_value(source, "schema").unwrap_or_else(|| "none".to_owned());
     let records = source
         .split("[[device_provider_samples]]")
         .skip(1)
@@ -35,11 +42,11 @@ pub(crate) fn read_device_provider_sample_manifest_info(
             &schema,
             summaries.is_empty(),
             invalid_record_count,
-            parse_usize_toml_field(&source, "pending_record_count").unwrap_or(0),
+            parse_usize_toml_field(source, "pending_record_count").unwrap_or(0),
         ),
         record_count: summaries.len(),
-        ready_record_count: parse_usize_toml_field(&source, "ready_record_count").unwrap_or(0),
-        pending_record_count: parse_usize_toml_field(&source, "pending_record_count")
+        ready_record_count: parse_usize_toml_field(source, "ready_record_count").unwrap_or(0),
+        pending_record_count: parse_usize_toml_field(source, "pending_record_count")
             .unwrap_or_else(|| {
                 summaries
                     .iter()

@@ -71,6 +71,7 @@ mod provider_runner_vulkan;
 mod provider_runtime_dispatch_session;
 #[cfg(unix)]
 mod provider_runtime_ipc;
+mod provider_runtime_registration;
 mod provider_runtime_result_stream;
 #[cfg(test)]
 mod provider_runtime_result_stream_tests;
@@ -133,6 +134,12 @@ pub use provider_conformance_capsule::{
 #[cfg(unix)]
 pub use provider_runtime_ipc::{
     serve_runtime_provider_session, serve_runtime_provider_session_with_request_reader,
+};
+pub use provider_runtime_registration::verify_runtime_registration_refresh;
+#[cfg(feature = "carrier-probes")]
+#[doc(hidden)]
+pub use provider_runtime_result_stream::publication::{
+    with_partial_provider_receipt, with_provider_stream_install_failure,
 };
 pub use provider_runtime_result_stream::{
     provider_runtime_result_stream_path, provider_runtime_result_targets,

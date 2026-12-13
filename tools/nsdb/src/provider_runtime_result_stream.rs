@@ -4,10 +4,12 @@ use crate::{
 };
 use std::{
     collections::BTreeSet,
-    fs,
     path::{Path, PathBuf},
 };
 use yir_core::provider_runtime_ipc::{ReplayBudget, MAX_DISPATCHES, MAX_REPLAY_MANIFEST_BYTES};
+
+#[path = "provider_runtime_publication.rs"]
+pub(crate) mod publication;
 
 pub const PROVIDER_RUNTIME_RESULT_STREAM_CONTRACT: &str = "nuis-provider-runtime-result-stream-v2";
 pub const PROVIDER_RUNTIME_RESULT_STREAM_FILE_NAME: &str =
@@ -35,6 +37,13 @@ pub fn provider_runtime_result_targets(
     provider_family_filter: Option<&str>,
 ) -> Result<Vec<ProviderRuntimeResultTarget>, String> {
     let manifest = crate::provider_sample::read_device_provider_sample_manifest_info(output_dir);
+    targets_from_manifest(&manifest, provider_family_filter)
+}
+
+pub(crate) fn targets_from_manifest(
+    manifest: &crate::model::NsdbDeviceProviderSampleManifestInfo,
+    provider_family_filter: Option<&str>,
+) -> Result<Vec<ProviderRuntimeResultTarget>, String> {
     if !manifest.available {
         return Ok(Vec::new());
     }
@@ -167,6 +176,7 @@ impl ProviderRuntimeResult {
 pub(crate) fn persist_provider_runtime_results(
     output_dir: &Path,
     results: &[ProviderRuntimeResult],
+    receipts: &[(String, String)],
 ) -> Result<PathBuf, String> {
     if results.is_empty() || results.len() > MAX_DISPATCHES {
         return Err("provider runtime result stream count is invalid".to_owned());
@@ -232,19 +242,8 @@ pub(crate) fn persist_provider_runtime_results(
     if manifest.len() > MAX_REPLAY_MANIFEST_BYTES {
         return Err("provider replay manifest byte budget exceeded".to_owned());
     }
-    // Invalid replacement evidence must not erase a previous valid stream.
-    clear_previous_stream(output_dir)?;
-    for record in &records {
-        fs::write(
-            output_dir.join(&record.payload_path),
-            &record.result.payload,
-        )
-        .map_err(|error| format!("failed to write provider runtime result payload: {error}"))?;
-    }
-    let path = provider_runtime_result_stream_path(output_dir);
-    fs::write(&path, manifest)
-        .map_err(|error| format!("failed to write provider runtime result stream: {error}"))?;
-    Ok(path)
+    publication::publish(output_dir, &records, &manifest, receipts)?;
+    Ok(provider_runtime_result_stream_path(output_dir))
 }
 
 struct RuntimeResultRecord<'a> {
@@ -315,22 +314,6 @@ fn validate_result(result: &ProviderRuntimeResult) -> Result<(), String> {
         return Err("provider runtime result is invalid".to_owned());
     }
     yir_core::ProviderPhysicalCompletion::parse(&result.completion_wire)?;
-    Ok(())
-}
-
-fn clear_previous_stream(output_dir: &Path) -> Result<(), String> {
-    let _ = fs::remove_file(provider_runtime_result_stream_path(output_dir));
-    let entries = fs::read_dir(output_dir)
-        .map_err(|error| format!("failed to enumerate provider runtime results: {error}"))?;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(PAYLOAD_PREFIX) && name.ends_with(PAYLOAD_SUFFIX) {
-            fs::remove_file(entry.path()).map_err(|error| {
-                format!("failed to remove stale provider runtime result `{name}`: {error}")
-            })?;
-        }
-    }
     Ok(())
 }
 

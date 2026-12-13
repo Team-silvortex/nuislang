@@ -2,6 +2,28 @@
 # Opt-in desktop witness: opens a window and needs a live Apple Metal provider.
 set -euo pipefail
 registration=window
+slot_mode=
+if [[ $# == 3 && $1 == --reload-retry-pair ]]; then
+  slot_mode=--retry-pair
+  set -- --reload-slots-pair "$2" "$3"
+elif [[ $# == 3 && $1 == --reload-return-pair ]]; then
+  slot_mode=--return-pair
+  set -- --reload-slots-pair "$2" "$3"
+elif [[ $# == 3 && $1 == --reload-recovery-pair ]]; then
+  slot_mode=--recovery-pair
+  set -- --reload-slots-pair "$2" "$3"
+elif [[ $# == 3 && $1 == --reload-mismatch-pair ]]; then
+  slot_mode=--mismatch-pair
+  set -- --reload-slots-pair "$2" "$3"
+elif [[ $# == 3 && ( $1 == --reload-grow-stream-install-pair || $1 == --reload-short-stream-install-pair ||
+                     $1 == --reload-stream-install-pair ||
+                     $1 == --reload-partial-receipt-pair ||
+                     $1 == --reload-interrupt-pair || $1 == --reload-lost-frame-pair ||
+                     $1 == --reload-lost-gray-pair || $1 == --reload-lost-finish-pair ||
+                     $1 == --reload-lost-finish-restart-pair || $1 == --reload-lost-finish-restart-gray-pair ) ]]; then
+  slot_mode=--${1#--reload-}
+  set -- --reload-slots-pair "$2" "$3"
+fi
 if [[ $# == 5 && $1 == --reload-grid-pair ]]; then
   tall0=$(cd "$4" && pwd -P)
   tall1=$(cd "$5" && pwd -P)
@@ -27,6 +49,10 @@ elif [[ $# -gt 1 || ( $# -eq 1 && $1 != --interactive ) ]]; then
   echo "usage: bash scripts/check-native-window-presentation.sh [--interactive | --ppm FILE | --reload FILE | {--bundle-pair|--tile-pair|--reload-pair|--reload-size-pair|--reload-gray-pair|--crop-filter-pair|--reload-close-pair|--reload-grid-pair|--reload-slots-pair|--reload-output-pair|--reload-reject-pair|--rejection-pair|--disconnect-pair|--completion-pair} STAGE0_OUT CANDIDATE_OUT]" >&2
   echo "       {--batch-pair|--crop-filter-pair} RELOAD_STAGE0 RELOAD_CANDIDATE BATCH_STAGE0 BATCH_CANDIDATE" >&2
   echo "       --reload-grid-pair WIDE_STAGE0 WIDE_CANDIDATE [TALL_STAGE0 TALL_CANDIDATE]" >&2
+  echo "       --reload-retry-pair STAGE0_DELIVERY CANDIDATE_DELIVERY" >&2
+  echo "       --reload-return-pair STAGE0_INSTALL CANDIDATE_INSTALL" >&2
+  echo "       {--reload-partial-receipt-pair|--reload-stream-install-pair|--reload-short-stream-install-pair|--reload-grow-stream-install-pair} STAGE0_RETRY CANDIDATE_RETRY" >&2
+  echo "       {--reload-recovery-pair|--reload-mismatch-pair|--reload-interrupt-pair|--reload-lost-frame-pair|--reload-lost-gray-pair|--reload-lost-finish-pair|--reload-lost-finish-restart-pair|--reload-lost-finish-restart-gray-pair} STAGE0_RETRY CANDIDATE_RETRY" >&2
   exit 2
 fi
 if [[ $(uname -s) != Darwin ]]; then
@@ -62,9 +88,20 @@ build_wire_probe() {
   cargo rustc --locked -j1 -p nuis --example window_wire_probe --features live-window-probes -- --cfg nuis_window_wire_probe
 }
 if [[ ${1:-} == --reload-slots-pair || ${1:-} == --reload-grid-pair ]]; then
+  if [[ $slot_mode == --recovery-pair || $slot_mode == --mismatch-pair ]]; then
+    # Use the actual CLI for both attempts, with no provider wire probe.
+    python3 -B scripts/check-native-window-slots.py "$slot_mode" "$scratch" "$target/debug/nuis" "$stage0" "$candidate"
+    exit
+  fi
   build_wire_probe
   args=("$scratch" "$target/debug/examples/window_wire_probe" "$stage0" "$candidate")
-  if [[ $1 == --reload-grid-pair ]]; then
+  if [[ $slot_mode == --interrupt-pair || $slot_mode == --lost-*-pair ||
+        $slot_mode == --partial-receipt-pair || $slot_mode == --stream-install-pair ||
+        $slot_mode == --short-stream-install-pair || $slot_mode == --grow-stream-install-pair ]]; then
+    args=("$slot_mode" "$target/debug/nuis" "${args[@]}")
+  elif [[ -n $slot_mode ]]; then
+    args=("$slot_mode" "${args[@]}")
+  elif [[ $1 == --reload-grid-pair ]]; then
     if [[ -n ${tall0:-} ]]; then
       args=(--grids "${args[@]}" "$tall0" "$tall1")
     else

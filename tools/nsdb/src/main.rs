@@ -76,6 +76,8 @@ mod provider_runner_registry;
 mod provider_runner_vulkan;
 mod provider_runtime_dispatch_session;
 mod provider_runtime_result_stream;
+#[cfg(test)]
+mod provider_runtime_result_stream_tests;
 mod provider_sample;
 mod provider_sample_artifact;
 mod provider_sample_execute;

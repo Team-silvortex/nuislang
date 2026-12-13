@@ -16,7 +16,8 @@ use crate::aot_artifact::{
 use crate::aot_encoding::fnv1a64_hex;
 use crate::aot_lifecycle::build_nuis_lifecycle_contract;
 use crate::aot_manifest_verify::verify_build_manifest;
-use crate::aot_verify_report::NuisCompiledArtifactVerifyReport;
+use crate::aot_verify_report::{BuildManifestVerifyReport, NuisCompiledArtifactVerifyReport};
+use nuis_artifact::NuisCompiledArtifact;
 
 static VERIFY_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -28,12 +29,54 @@ impl Drop for VerificationDirectory {
     }
 }
 
-pub(crate) fn verify_nuis_compiled_artifact_impl(
+/// Fully verify a bound image before replacing an existing installation.
+/// Fresh destinations retain the normal layout check and publication path.
+pub fn preflight_artifact_installation(
     path: &Path,
-) -> Result<NuisCompiledArtifactVerifyReport, String> {
-    let container = inspect_nuis_compiled_artifact_container(path)?;
-    let artifact = parse_nuis_compiled_artifact(path)?;
-    validate_nuis_compiled_artifact_layout(path, &artifact)?;
+    artifact: &NuisCompiledArtifact,
+    output_dir: &Path,
+) -> Result<nuis_artifact::ArtifactPublication, String> {
+    nuis_artifact::ArtifactPublication::ensure_available(output_dir)?;
+    let manifest = output_dir.join("nuis.build.manifest.toml");
+    if crate::aot_session_profile::has_bound_inputs(&artifact.packaging_mode)
+        && manifest
+            .try_exists()
+            .map_err(|e| format!("cannot inspect `{}`: {e}", manifest.display()))?
+    {
+        let (_, staged) = verify_loaded_artifact(path, artifact)?;
+        nuis_artifact::preflight_artifact_tree(&staged.0, output_dir)
+            .map_err(|error| error.to_string())
+    } else {
+        validate_nuis_compiled_artifact_layout(path, artifact)?;
+        Ok(nuis_artifact::ArtifactPublication::default())
+    }
+}
+
+/// Both installers reach this write after the host, domain files and artifact.
+pub fn write_installation_manifest(
+    _journal: &nuis_artifact::PublicationJournal,
+    path: &Path,
+    manifest: &str,
+) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if _journal.is_replacement()
+        && std::env::var_os("NUIS_TEST_PARTIAL_UPGRADE_MANIFEST").as_deref()
+            == Some(path.as_os_str())
+    {
+        let prefix = &manifest.as_bytes()[..manifest.len() / 2];
+        fs::write(path, prefix)
+            .map_err(|error| format!("failed to write `{}`: {error}", path.display()))?;
+        return Err("injected upgrade failure after partial manifest write".into());
+    }
+    fs::write(path, manifest)
+        .map_err(|error| format!("failed to write `{}`: {error}", path.display()))
+}
+
+fn verify_loaded_artifact(
+    path: &Path,
+    artifact: &NuisCompiledArtifact,
+) -> Result<(BuildManifestVerifyReport, VerificationDirectory), String> {
+    validate_nuis_compiled_artifact_layout(path, artifact)?;
     if artifact.schema != "nuis-compiled-artifact-v1" {
         return Err(format!(
             "`{}` has unsupported nuis artifact schema `{}`; expected `nuis-compiled-artifact-v1`",
@@ -79,7 +122,7 @@ pub(crate) fn verify_nuis_compiled_artifact_impl(
     ));
     fs::create_dir(&temp_root)
         .map_err(|error| format!("failed to create `{}`: {error}", temp_root.display()))?;
-    let _cleanup = VerificationDirectory(temp_root.clone());
+    let staged = VerificationDirectory(temp_root.clone());
 
     let manifest_path = temp_root.join("nuis.build.manifest.toml");
     let envelope_path = temp_root.join("nuis.executable.envelope.toml");
@@ -91,7 +134,7 @@ pub(crate) fn verify_nuis_compiled_artifact_impl(
     write_nuis_executable_envelope(&envelope_path, &artifact.envelope)?;
 
     let relocated_manifest = render_relocated_unpacked_build_manifest(
-        &artifact,
+        artifact,
         &temp_root,
         &envelope_path,
         &artifact_path,
@@ -104,7 +147,15 @@ pub(crate) fn verify_nuis_compiled_artifact_impl(
     fs::write(&manifest_path, &relocated_manifest)
         .map_err(|error| format!("failed to write `{}`: {error}", manifest_path.display()))?;
 
-    let manifest_report = verify_build_manifest(&manifest_path)?;
+    Ok((verify_build_manifest(&manifest_path)?, staged))
+}
+
+pub(crate) fn verify_nuis_compiled_artifact_impl(
+    path: &Path,
+) -> Result<NuisCompiledArtifactVerifyReport, String> {
+    let container = inspect_nuis_compiled_artifact_container(path)?;
+    let artifact = parse_nuis_compiled_artifact(path)?;
+    let (manifest_report, _) = verify_loaded_artifact(path, &artifact)?;
 
     let host_object_ids = artifact
         .host_objects

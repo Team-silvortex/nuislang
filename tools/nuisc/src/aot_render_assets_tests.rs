@@ -52,6 +52,44 @@ fn retirement_requires_an_unmodified_unreferenced_record() {
 }
 
 #[test]
+fn rollback_after_render_retirement_restores_only_the_owned_shader() {
+    let fixture = super::fixture();
+    let dir = &fixture.0;
+    let old = shader(dir, b"old");
+    let edited = shader(dir, b"generated");
+    let handwritten = shader(dir, b"handwritten");
+    declare(dir, &[&old, &edited]);
+    fs::write(&edited, b"user edit").unwrap();
+    let previous = PublishedRenderAssets::capture(dir).unwrap();
+    let manifest = dir.join("nuis.build.manifest.toml");
+    let before = fs::read(&manifest).unwrap();
+    let stage = dir.join("staged");
+    fs::create_dir(&stage).unwrap();
+    fs::write(stage.join("nuis.build.manifest.toml"), b"new manifest").unwrap();
+    let incoming = shader(&stage, b"new");
+    let new = dir.join(incoming.file_name().unwrap());
+    let plan = nuis_artifact::preflight_artifact_tree(&stage, dir).unwrap();
+    let result: Result<(), String> = plan.publish(|journal| {
+        fs::write(&manifest, b"new manifest").unwrap();
+        fs::copy(&incoming, &new).unwrap();
+        previous.retire_with_journal([&new], journal)?;
+        assert!(!old.exists());
+        let retired = dir.join(".nuis-rollback").join(old.file_name().unwrap());
+        assert_eq!(fs::read(retired).unwrap(), b"old");
+        assert_eq!(fs::read(&edited).unwrap(), b"user edit");
+        assert_eq!(fs::read(&handwritten).unwrap(), b"handwritten");
+        Err("after retirement".into())
+    });
+    assert_eq!(result.unwrap_err(), "after retirement");
+    assert_eq!(fs::read(manifest).unwrap(), before);
+    assert_eq!(fs::read(old).unwrap(), b"old");
+    assert_eq!(fs::read(edited).unwrap(), b"user edit");
+    assert_eq!(fs::read(handwritten).unwrap(), b"handwritten");
+    assert!(!new.exists());
+    assert!(!dir.join(".nuis-rollback").exists());
+}
+
+#[test]
 fn copied_manifest_and_nonlocal_paths_do_not_confer_ownership() {
     let fixture = super::fixture();
     let dir = &fixture.0;

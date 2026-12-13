@@ -249,19 +249,17 @@ fn compiles_reverse_kernel_project_via_data_bridge() {
 
 #[test]
 fn rejects_reverse_network_project_via_data_bridge_when_network_to_data_xfer_is_missing() {
+    let mut modules: Vec<(&str, &str)> = network_data_support_modules();
+    let plane = take_plane_without_marker(&mut modules, "network_to_cpu");
+    modules.push(("fabric_plane.ns", &plane));
+    modules.push((
+        "network_data_bridge.ns",
+        reverse_network_data_bridge_module(),
+    ));
     let root = write_temp_network_data_project(
         "reverse_network_via_data_bridge_missing_xfer",
         reverse_network_data_bridge_entry(),
-        {
-            let mut modules = network_data_support_modules();
-            modules.push((
-                "network_data_bridge.ns",
-                reverse_network_data_bridge_module(),
-            ));
-            let fabric_plane = network_fabric_plane_module(false);
-            modules.push(("fabric_plane.ns", Box::leak(fabric_plane.into_boxed_str())));
-            modules
-        },
+        modules,
         &["network.NetworkUnit -> cpu.Main via data.FabricPlane"],
     );
     let err = match crate::pipeline::compile_source_path(&root) {
@@ -274,6 +272,10 @@ fn rejects_reverse_network_project_via_data_bridge_when_network_to_data_xfer_is_
 
 #[test]
 fn rejects_reverse_kernel_project_via_data_bridge_when_kernel_to_data_xfer_is_missing() {
+    let mut modules: Vec<(&str, &str)> = kernel_data_support_modules();
+    let plane = take_plane_without_marker(&mut modules, "kernel_to_cpu");
+    modules.push(("fabric_plane.ns", &plane));
+    modules.push(("kernel_data_bridge.ns", reverse_kernel_data_bridge_module()));
     let root = write_temp_kernel_data_project(
         "reverse_kernel_via_data_bridge_missing_xfer",
         r#"
@@ -287,13 +289,7 @@ fn rejects_reverse_kernel_project_via_data_bridge_when_kernel_to_data_xfer_is_mi
           }
         }
         "#,
-        {
-            let mut modules = kernel_data_support_modules();
-            modules.push(("kernel_data_bridge.ns", reverse_kernel_data_bridge_module()));
-            let fabric_plane = kernel_fabric_plane_module(false);
-            modules.push(("fabric_plane.ns", Box::leak(fabric_plane.into_boxed_str())));
-            modules
-        },
+        modules,
         &["kernel.KernelUnit -> cpu.Main via data.FabricPlane"],
     );
     let err = match crate::pipeline::compile_source_path(&root) {

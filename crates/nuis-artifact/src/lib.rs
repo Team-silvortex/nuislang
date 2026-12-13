@@ -437,7 +437,10 @@ pub use envelope::{
     render_nuis_executable_envelope, write_nuis_executable_envelope, NuisExecutableEnvelope,
 };
 pub use error::ArtifactError;
-pub use file_publication::{atomic_copy_artifact_file, atomic_write_artifact_file};
+pub use file_publication::{
+    atomic_copy_artifact_file, atomic_write_artifact_file, preflight_artifact_tree,
+    ArtifactPublication, PublicationJournal,
+};
 pub use host_bridge_plan::{
     parse_host_bridge_plan_index, parse_host_bridge_plan_index_from_source, HostBridgePlanEntry,
     HostBridgePlanIndex,

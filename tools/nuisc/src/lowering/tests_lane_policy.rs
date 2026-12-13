@@ -1,4 +1,4 @@
-use super::assign_default_lanes;
+use super::apply_registered_scheduler_contracts;
 use yir_core::{Node, Operation, Resource, ResourceKind, YirModule};
 
 fn push_node(module: &mut YirModule, name: &str, resource: &str, op: Operation) {
@@ -120,7 +120,7 @@ fn classifies_contract_metadata_and_project_profile_nodes_into_stable_lanes() {
         .unwrap(),
     );
 
-    assign_default_lanes(&mut module);
+    apply_registered_scheduler_contracts(&mut module);
 
     assert_eq!(
         module

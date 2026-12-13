@@ -120,6 +120,7 @@ pub struct ResolvedCompileInput {
 }
 
 struct PreparedPipeline {
+    registry_root: PathBuf,
     ast: AstModule,
     nir: NirModule,
     lowering_manifest: crate::registry::NustarPackageManifest,
@@ -256,6 +257,7 @@ fn compile_project_plan_to_verified_yir(
             .and_then(|target| target)
     });
     let prepared = prepare_pipeline(
+        Path::new(NUSTAR_REGISTRY_ROOT),
         ast,
         nir,
         &local_units,
@@ -316,8 +318,17 @@ fn compile_ast_to_verified_yir(
     ast: AstModule,
     options: &PipelineCompileOptions,
 ) -> Result<VerifiedYirArtifacts, String> {
+    compile_ast_in_registry(ast, options, Path::new(NUSTAR_REGISTRY_ROOT))
+}
+
+pub(crate) fn compile_ast_in_registry(
+    ast: AstModule,
+    options: &PipelineCompileOptions,
+    registry_root: &Path,
+) -> Result<VerifiedYirArtifacts, String> {
     let nir = crate::frontend::lower_ast_to_nir(&ast)?;
     let prepared = prepare_pipeline(
+        registry_root,
         ast,
         nir,
         &BTreeSet::new(),
@@ -330,6 +341,7 @@ fn compile_ast_to_verified_yir(
 pub fn compile_benchmark_harness_ast(ast: AstModule) -> Result<PipelineArtifacts, String> {
     let nir = crate::frontend::lower_ast_to_nir(&ast)?;
     let prepared = prepare_pipeline(
+        Path::new(NUSTAR_REGISTRY_ROOT),
         ast,
         nir,
         &BTreeSet::new(),
@@ -350,6 +362,7 @@ fn compile_ast_with_helper_modules(
         .collect::<BTreeSet<_>>();
     let nir = crate::frontend::lower_project_ast_to_nir(&ast, helper_modules)?;
     let prepared = prepare_pipeline(
+        Path::new(NUSTAR_REGISTRY_ROOT),
         ast,
         nir,
         &local_units,
@@ -479,6 +492,7 @@ fn prepare_project_nir(
 }
 
 fn prepare_pipeline<F>(
+    registry_root: &Path,
     ast: AstModule,
     mut nir: NirModule,
     local_units: &BTreeSet<(String, String)>,
@@ -495,8 +509,7 @@ where
     crate::optimize::simplify_nir_module(&mut nir);
     crate::owned_cleanup::insert_owned_bytes_cleanup(&mut nir);
     crate::nir_verify::verify_nir_module(&nir)?;
-    let lowering_manifest =
-        crate::registry::load_manifest_for_domain(Path::new(NUSTAR_REGISTRY_ROOT), &nir.domain)?;
+    let lowering_manifest = crate::registry::load_manifest_for_domain(registry_root, &nir.domain)?;
     match extern_validation_mode {
         ExternValidationMode::Source => validate_externs(&ast, &lowering_manifest)?,
         ExternValidationMode::BenchmarkHarness => {
@@ -508,10 +521,11 @@ where
         &ast.domain,
         &ast.unit,
     )?;
-    validate_used_units_with_local_units(&nir, local_units)?;
-    validate_instantiated_units(&nir)?;
+    validate_used_units_with_local_units(registry_root, &nir, local_units)?;
+    validate_instantiated_units(registry_root, &nir)?;
     validate_nir_hook(&ast, &nir, &lowering_manifest)?;
     Ok(PreparedPipeline {
+        registry_root: registry_root.to_owned(),
         ast,
         nir,
         lowering_manifest,
@@ -531,14 +545,20 @@ fn lower_prepared_pipeline_with_host_entries(
     host_entries: &BTreeSet<String>,
 ) -> Result<VerifiedYirArtifacts, String> {
     let yir = crate::lowering::lower_nir_to_yir_with_host_entries(
+        &prepared.registry_root,
         &prepared.nir,
         &prepared.lowering_manifest,
         lowering_target.as_ref(),
         host_entries,
     )?;
-    let loaded_nustar =
-        collect_loaded_nustar(&prepared.nir, &yir, &prepared.lowering_manifest.package_id)?;
+    let loaded_nustar = collect_loaded_nustar(
+        &prepared.registry_root,
+        &prepared.nir,
+        &yir,
+        &prepared.lowering_manifest.package_id,
+    )?;
     let artifacts = VerifiedYirArtifacts {
+        registry_root: prepared.registry_root,
         ast: prepared.ast,
         nir: prepared.nir,
         yir,
@@ -571,11 +591,10 @@ fn project_lowering_target_for_domain(
 }
 
 fn refresh_loaded_nustar(artifacts: &mut VerifiedYirArtifacts) -> Result<(), String> {
-    let lowering_manifest = crate::registry::load_manifest_for_domain(
-        Path::new(NUSTAR_REGISTRY_ROOT),
-        &artifacts.nir.domain,
-    )?;
+    let lowering_manifest =
+        crate::registry::load_manifest_for_domain(&artifacts.registry_root, &artifacts.nir.domain)?;
     artifacts.loaded_nustar = collect_loaded_nustar(
+        &artifacts.registry_root,
         &artifacts.nir,
         &artifacts.yir,
         &lowering_manifest.package_id,

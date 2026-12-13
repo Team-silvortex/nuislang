@@ -31,6 +31,8 @@ use crate::{
 mod recalibration;
 #[path = "dev_tensor_drift_data_resource_session.rs"]
 mod resource_session;
+#[path = "dev_tensor_drift_data_window_recovery.rs"]
+mod window_recovery;
 
 pub(crate) fn dev_tensor_drift_checks() -> impl Iterator<Item = &'static DevTensorDriftCheckSpec> {
     DEV_TENSOR_CORE_DRIFT_CHECKS
@@ -53,6 +55,7 @@ pub(crate) fn dev_tensor_drift_checks() -> impl Iterator<Item = &'static DevTens
         .chain(DEV_TENSOR_RUNTIME_OWNED_LAYOUT_DRIFT_CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_PROVIDER_DRIFT_CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_PROVIDER_COMPLETION_DRIFT_CHECKS.iter())
+        .chain(window_recovery::CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_VULKAN_DRIFT_CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_SHADER_GRAPH_DRIFT_CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_STD_DRIFT_CHECKS.iter())

@@ -133,7 +133,7 @@ pub(super) fn kernel_data_support_modules() -> Vec<(&'static str, &'static str)>
                   data_marker("downlink_payload_class");
                 let uplink_payload_shape: Marker<PayloadShapeWindowi64> =
                   data_marker("uplink_payload_shape");
-                let downlink_payload_shape: Marker<PayloadShapeWindowWindowi64> =
+                let downlink_payload_shape: Marker<PayloadShapeWindowi64> =
                   data_marker("downlink_payload_shape");
                 let uplink_window_policy: Marker<UplinkWindowPolicy> =
                   data_marker("uplink_window_policy");

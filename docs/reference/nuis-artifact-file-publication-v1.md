@@ -1,6 +1,6 @@
 # Artifact File Publication
 
-Status: local CPU regression and publication contract, 2026-10-03.
+Status: local CPU and Metal regressions and publication contract, 2026-12-13.
 This is current implementation evidence, not a version or ABI change.
 
 ## Reproduced Failure
@@ -49,6 +49,11 @@ checks the selected files in the entry before copying them and verifies the
 regenerated manifest against the new destination. A damaged entry triggers
 compilation, not a retry of a running application.
 
+For the embedded `window-aot-bundle`, the cache also fingerprints and
+restores `bundle.txt`. This file declares the window capabilities checked
+by `run-artifact`, even though that profile does not include it in its
+artifact hash list. A cache entry missing the file cannot produce a hit.
+
 `nuis materialize-artifact` uses the same publisher for its embedded host binary.
 On Unix the new file is private and non-executable, regardless of previous
 destination permissions. The complete restored manifest is verified before
@@ -92,6 +97,745 @@ windows matched their respective controls (SHA-256 receipt prefixes
 `5db2762c2d622044`, `acfa695a94ba9add`) with two draws and `Finish(2)`.
 This focused run did not repeat the compile-cache switching sequence.
 
+## Rejected Render Upgrade
+
+When replacing an installation with a build manifest, both
+`nuis materialize-artifact` and `nuisc unpack-artifact` preflight incoming
+applications with bound checkpoints. The verifier uses the already decoded
+input, restores it in a temporary directory and verifies the new manifest
+before either command can write to the installation. This adds a temporary
+round trip on replacement. [Write rollback](#failed-upgrade-rollback) starts
+only after this check passes.
+
+The strict slot check changes one hex digit of the older 2/3 image's embedded
+render-table hash without changing its YIR, host binary or section lengths.
+Both commands must exit 1 with a render inventory mismatch and no success
+report. Compare the file set, device, inode, mode, modification time and
+SHA-256 after each rejection, then verify and launch the installed 11/7
+image without repairing it. A non-GPU native-session regression also checks
+that the executable and manifest survive and the same five states run again.
+
+**Focused run, M2, 2026-12-13.** Before preflight, materialization reported
+the mismatch but changed or added 42 files and left the host non-executable.
+Stage0 and the component-seeded candidate each installed 11/7 from an isolated
+artifact and ran a window control. With preflight, both commands rejected
+the inconsistent 2/3 image in each lane without changing any of the 44
+installed files or four nsdb records. Relaunching without repair reproduced
+each lane's window receipt (SHA-256 prefixes `8eda4de8ac33a586` and
+`293ab9c801f9ac62` respectively), including the original uploads, one
+color frame and one gray frame, two Metal draws and `Finish(2)`.
+
+## Occupied Upgrade Destination
+
+After verifying the incoming image, both installation commands keep the
+temporary tree alive for one more check. Walk that tree, not the installed
+directory. For each staged file, its destination must be absent or a regular
+file. An existing directory needed for a subtree must be a real directory.
+Do not follow links at those paths or inspect unrelated user files. This
+uses the files regenerated from the verified image, not paths from the
+original build or a list of known backends.
+
+The [strict reload check](nuis-bootstrap-token-hex.md#standalone-slot-delivery)
+creates a directory with a marker at the project Metal filename observed
+in the successful 2/3 restore. Both commands must reject the **unmodified**
+2/3 artifact with that exact destination in the diagnostic. Leave the
+directory in place while relaunching the installed 11/7 image. A separate
+CPU regression occupies the incoming LLVM checkpoint and repeats the
+original session without a GPU.
+
+Preflight catches existing path conflicts. It neither reserves names nor
+rolls back writes after a concurrent change, disk error or process exit.
+
+**Focused run, M2, 2026-12-13.** On separate stage0 installations before
+the fix, each command changed 24 files before reporting the directory
+conflict. The materializer also changed the host mode from 0755 to 0600.
+After the fix, stage0 and the component-seeded candidate independently
+restored both valid images to empty directories. In each 11/7 installation,
+both commands rejected the 2/3 image before changing any of the 44 installed
+files, four nsdb records or the marker. With the directory still in place,
+both applications reproduced their respective window receipts (SHA-256
+prefixes `cd652abefb18be88` and `df9134f21f002dbf`). Each session uploaded
+the same 3,072 bytes twice, presented color and gray exactly once each and
+closed with `Finish(2)`. The host and manifest retained their identities,
+permissions and bytes after relaunch. This run did not repeat cache switching.
+
+## Failed Upgrade Rollback
+
+When replacing a bound application, both installers use the verified
+temporary tree to identify the exact destinations. Before writing, rename
+existing targets into a private `.nuis-rollback` directory on the same
+filesystem and record absent targets. A hard link alone would not protect
+an original against a truncating writer. Unrelated files stay in place.
+The materializer also journals the retirement of verified stale shaders.
+
+On a reported error, reverse the journal: move the originals back, remove
+new files and remove newly created directories only when empty. A failed
+restore retains the remaining originals and reports the recovery directory.
+Both installers refuse a pending journal even if the manifest is missing.
+On success, discard the journal after verification. A cleanup failure after
+commit reports a warning, not a rolled-back installation.
+
+This is single-writer error recovery, **not** atomic visibility for readers.
+Do not launch or update the installation concurrently. Power loss and process
+termination have no automatic recovery guarantee. Fresh installs and unbound
+images do not acquire this rollback behavior.
+
+With debug tools, set `NUIS_TEST_UPGRADE_ROLLBACK=1` for the
+[strict slot gate](nuis-bootstrap-token-hex.md#standalone-slot-delivery).
+The first probe selects only the temporary installation's manifest. The injected
+error follows real writes of the host, domain assets, compiled artifact and
+half the manifest. Require that exact error, no success output, identical
+file snapshots, no new Metal asset or journal, and a verified old manifest.
+Release binaries do not include the fault hooks.
+
+**Focused run, M2, 2026-12-13.** Stage0 and the component-seeded candidate
+independently built 11/7 and 2/3. After removing the build trees and caches,
+each installed 11/7 application ran a window control. Both commands failed
+halfway through the incoming 2/3 manifest in each lane (four exit codes of
+1, no success report). After each failure all 48 files matched by device,
+inode, mode, mtime and SHA-256. Neither the new shader nor the journal
+remained. With no repair, both windows repeated their respective receipts
+(SHA-256 prefixes `c7b1afddb739929f`, `562e4b99884c6e1f`), including two
+3,072-byte uploads, color and gray frames, two Metal draws and `Finish(2)`.
+Separate installations completed 11/7 to 2/3 and back and a successful
+2/3 unpack. This run did not repeat warm-cache switching.
+
+## Rollback After Shader Retirement
+
+The second debug probe targets `nuis materialize-artifact` only.
+`nuisc unpack-artifact` does not retire superseded project shaders. The
+materializer verifies the incoming application before retiring the previous
+asset. Select the exact 11/7 asset from the installed render table, not
+a wildcard. The fault requires both a saved regular file in the journal
+and an absent original path. A missing input or an earlier refusal cannot
+satisfy this check.
+
+After the failure, compare the file set and each file's device, inode, mode,
+modification time and SHA-256. Check the handwritten content-addressed
+Metal file and edited nested note separately. Require the same 11/7 YIR,
+render table and shader, no new 2/3 asset, no journal and a valid manifest
+before launching again without repair.
+
+**Focused run, M2, 2026-12-13.** Stage0 and the component-seeded candidate
+each built their own tools and both images. The project trees, builds and
+caches were removed before restoration. Both materializers exited 1 at
+retirement of the 11/7 asset (`0x9ce1fa445fb90c78`), without a success report.
+All 50 files in each installation matched: 44 application files, four nsdb
+records, the handwritten Metal file and the note. Neither the incoming
+2/3 shader (`0x17e2aa9bcee3e0f0`) nor the journal remained.
+
+On direct relaunch, each window matched its own control (SHA-256 receipt
+prefixes `4bf804b605afcc9a` and `8943d9ba6dd09977`, respectively) with a
+later completion tick. Each session made two 3,072-byte uploads
+(`0x6243173e17d201a9`), drew color and gray once each and ended at
+`Finish(2)`. After relaunch the executable, manifest, render table, shader
+and both user files still matched their original identities and bytes.
+This focused check did not repeat the warm-cache sequence.
+
+## Retry After Retirement Rollback
+
+With `NUIS_TEST_UPGRADE_ROLLBACK=1`, the strict slot gate preserves the
+occupied-path fixture and sets up two other directories per compiler:
+a clean 2/3 control and an 11/7 application with a handwritten Metal file
+and an edited note. In the latter, interrupt installation of 2/3 after
+retiring the 11/7 shader. Verify rollback, remove the fault settings and
+pass the same artifact to the same directory without clearing or repairing it.
+
+Check the directory identity, incoming file identity and hash, published
+inventory and both user files. Only the 2/3 project shader may remain in
+the manifest. Compare its YIR, bindings, Metal source, host, uploads,
+window pixels and saved P6 with the clean installation. Independently
+replace uniform 2 with 11 and storage 3 with 7 in the test adapter. Each
+stale request must fail before the worker receives a draw.
+
+**Focused run, M2, 2026-12-13.** Stage0 and the component-seeded candidate
+each built both layouts and their own installer. Both rollbacks preserved
+46 files (44 application files and two user files). Both retries reused
+the original 2/3 artifact and directory, replaced `0x9ce1fa445fb90c78` with
+`0x17e2aa9bcee3e0f0`, reported 44 files and left no rollback directory.
+The user files retained their identities and contents through launch.
+
+The retry receipts matched the respective clean 2/3 controls (SHA-256
+prefixes `270ec1c88887601f` and `252979f91a83b9a0`). Each retry used uniform
+2 and storage 3, uploaded 3,072 bytes twice (`0x6243173e17d201a9`), drew
+color and gray once each and closed at `Finish(2)`. All four individual
+stale bindings exited 83 with zero worker sends and no delivery. These
+fixtures first launched after the retry; the run did not replay warm-cache
+switching or replace an installation containing prior nsdb records.
+
+## Upgrade after a live session
+
+The debug slot gate continues from the two successful 2/3 retries. Keep
+each directory in place. The window harness collects the result stream
+and frame payloads separately; it leaves the nsdb trace, decoder manifest,
+device sample and Metal output in the installation. The next materialization
+must **not** claim or rewrite those four paths or either user file. Check
+device, inode, mode, modification time and SHA-256, not just the file count.
+The only name removed is the 2/3 project shader; the only new one is 11/7.
+Unknown files are not exempted by an nsdb filename prefix.
+
+Previously, launch reused the old device sample and failed looking for YIR
+`0x0001408f34baf34b` even though the new application verified. Now the strict
+native draw path compares the registration with the verified application's
+YIR. On a mismatch, it derives a new sample from the installed plan and
+verified assets. Nsdb requires a single matching target apart from the YIR
+identity, identical sample metadata outside the input evidence, and prior
+provider output matching both the original input and its hash. Missing or
+inconsistent evidence is not a reason to overwrite the registration.
+Only after those checks may launch replace the sample atomically. The old
+output is not frame input; the provider publishes its own new result.
+
+**M2, 2026-12-13, focused run.** Stage0 and the component-seeded candidate
+each upgraded 44 installed files, preserving four nsdb records and two
+user files. Each started directly without a negative probe first. The
+YIR changed to `0x901fb42be8b24c7b`, and the sample and output named
+`0x9ce1fa445fb90c78` instead of `0x17e2aa9bcee3e0f0`. The trace, decoder
+manifest, installed files and user files retained their identities.
+The 11/7 windows uploaded 3,072 bytes twice (`0x6243173e17d201a9`), installed
+color and gray once each and closed at `Finish(2)`. Each delivery matched
+its clean 11/7 control (SHA-256 prefixes `01a2d32bf378a5f8` for stage0 and
+`09049e8eaf6624e6` for the candidate). This run used standalone artifacts;
+it did not repeat the warm-cache matrix or test concurrent upgrades.
+
+## Missing prior provider output
+
+This case concerns a **stale registration after upgrade**, not a clean
+first launch. The old 2/3 sample is present, but the 11/7 application
+cannot confirm its origin without the matching provider output.
+
+To select the recovery variant of the debug slot gate on macOS, use:
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_WITHHOLD_RECEIPT=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+Use only the temporary installations created by the gate. After the
+successful 2/3 session and in-place upgrade, move the old Metal receipt
+out of each directory. The AppKit host invokes the regular
+`nuis run-artifact` command with `--native-session reload` on both attempts.
+The recovery variant uses the real CLI instead of the wire probe for
+this last pair of launches. It checks the dispatch arguments in the result
+stream and the actual displayed pixels, not an intercepted upload copy.
+
+**M2, 2026-12-13, focused stage0 and component-seeded candidate run.**
+Both exited 1 with zero assignments and the diagnostic:
+
+```text
+registration refresh requires prior provider output: missing `nuis.nsdb.provider-output.metal-apple-silicon-gpu.toml`
+```
+
+Neither session connected to a provider, submitted a draw, delivered a
+frame, saved an image or recreated the missing file. All 49 remaining file
+identities matched. Renaming just the original receipt back restored all
+50 identities, including modes, modification times and SHA-256. No
+reinstall, rebuild or registration repair ran between attempts.
+
+Both windows then reported one connect, dispatches 0 and 1, and
+`Finish(2)`. The Metal completions, 11/7 bindings, color and grayscale
+window captures and saved preview matched the pixel oracle. Only the
+sample and output records changed after collecting the frame stream.
+The 44 installed files and two user files were unchanged. The test did
+not substitute a different valid receipt at the window boundary, exercise
+concurrent launches, repeat the warm-cache matrix or cover other backends.
+
+## Mismatched prior provider output
+
+A receipt for the **incoming** shader is not evidence of the **previous**
+registration. In each compiler lane, keep the successful 11/7 control's
+Metal receipt. After the launched 2/3 application is upgraded in place,
+check both receipts against their own device samples, including the full
+input evidence and its FNV-1a hash. Check the two YIR and shader identities
+and require distinct input hashes. Copy the control receipt byte for byte
+over the held-out 2/3 receipt, without changing the installed sample.
+
+Select this case instead of the missing-file case:
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_MISMATCH_RECEIPT=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+**M2, 2026-12-13, focused run.** Both stage0 and the component-seeded
+candidate rendered the control and the 2/3 application before substitution.
+The AppKit window used the regular `nuis run-artifact --native-session reload`
+entry for refusal and recovery. Each refusal exited 1 with zero image
+assignments, no provider connection or dispatch, and this diagnostic:
+
+```text
+registration refresh rejected prior output: mismatched-input_evidence_hash
+```
+
+All 50 files matched the pre-launch snapshot, including the substituted
+receipt. The donor was unchanged. Restoring only the original receipt by
+rename recovered all original identities. The same command then submitted
+two 11/7 draws, presented color and grayscale once each, saved the expected
+preview and closed at `Finish(2)`. The result stream carried the new YIR,
+expected binding arguments and increasing Metal completion ticks. The
+44 installed files, two user files, trace and decoder manifest did not
+change. The sample and provider output were refreshed after recovery.
+
+This checks a registration mismatch, not receipt authenticity against a
+trust anchor. The focused run did not repeat the warm-cache matrix, test
+concurrent writers or cover a provider failure after registration refresh.
+
+## Interruption After Registration Refresh
+
+Refreshing the device sample is not a frame commit. A launched 2/3
+installation upgraded **in place** to 11/7 can have a new sample and an
+older Metal output at the same time. That output describes the last
+successful session. It must not be presented as a frame of the new one.
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_INTERRUPT_REFRESH=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+Use this instead of either prior-receipt fault. Keep the install path
+fixed: a moved manifest does not establish ownership of shaders at its
+new location. The test inverts the original 197x93 RGB input so neither
+expected view can match either previous frame.
+
+1. The test-only window probe captures the first decoded dispatch and its
+   32x24 upload, then closes the reply channel **before** forwarding it
+   to a worker. The provider encodes a best-effort `Receive/Exchange`
+   error. The window cannot receive that reply and must report transport
+   loss (87), not a delivered execution rejection (83). No retry, worker
+   send, frame, saved image, result stream or successful close is allowed.
+2. Check the new YIR and shader in the sample. Only this file may change;
+   compare file identities and contents, including the old output, before
+   starting another process. Do not clear records or reinstall.
+3. Reopen the same directory with the regular `nuis` CLI. The first draw
+   must match the captured request. Check the first physical Metal
+   completion against both the prior receipt's tick and the new stream.
+   Require two fresh views, the saved preview, and `Finish(2)`. The
+   refreshed sample must not be rewritten during recovery.
+
+**M2, 2026-12-13, focused run.** Both stage0 and the component-seeded
+candidate exited 87 with one decoded dispatch, zero worker sends and
+zero image assignments. In each directory the other 49 files were
+unchanged, including the 2/3 receipt. The regular CLI then delivered
+exactly one color and one grayscale frame, with these physical ticks:
+
+| Compiler | Prior first frame | New color | New grayscale |
+| --- | ---: | ---: | ---: |
+| stage0 | 155175441930902 | 155179505741063 | 155179512345927 |
+| Candidate | 155177169340766 | 155180495542480 | 155180499147065 |
+
+Both lanes matched the 3,072-byte upload (`0x12c6e61b4cea7101`) and
+the expected installed RGBA bytes (color `0x9c2057e34aa7155f`, gray
+`0xef2536cfc85b652b`). The 44 installation files, two user files, trace
+and decoder manifest retained their identities. This run used cold
+builds and the paired window gates, not the entire warm-cache matrix.
+It does not test a lost reply after GPU execution or process termination
+during a write.
+
+## Lost First Metal Completion
+
+Use a separate pair of launched 2/3 installations upgraded in place to
+11/7. Select only this fault, not the pre-worker interruption above:
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_LOST_FIRST_FRAME=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+The window probe waits for a complete provider `Frame(0)`, captures its
+RGBA payload in the test directory and parses the physical completion.
+It then closes the reply channel **before writing even the length prefix**
+to the native client. The provider's subsequent `Dispatch/Exchange`
+error is recorded before its failed write, not delivered to the client.
+
+- Require one dispatch, one worker send and one upload release. Match
+  the provider's argument echo, upload hash and exact device pixels to
+  the independent preview calculation. Exit 87 alone is insufficient.
+- Require zero window assignments, no retry or successful close, and
+  no new stream, saved image or committed output. Only the registration
+  may change. The captured frame is test evidence, not an installed file.
+- Restart using the ordinary CLI without repairing the directory. Repeat
+  the same color request and require its first physical clock to exceed
+  the lost completion, not just the older on-disk receipt. Check the
+  new receipt against that frame before accepting grayscale and `Finish(2)`.
+
+**M2, 2026-12-13, focused run.** Both cold-build lanes ran the 2/3
+controls and the upgraded 11/7 applications. Each interrupted session
+sent the 3,072-byte upload (`0x12c6e61b4cea7101`) to the worker exactly
+once. The returned color bytes matched the oracle (`0x9c2057e34aa7155f`).
+Both windows exited 87 without any image assignment, retry or publication.
+Only the sample changed; the previous output remained byte- and identity-
+identical. These are physical Metal ticks within each lane:
+
+| Compiler | Prior receipt | Undelivered color | Restart color | Restart gray |
+| --- | ---: | ---: | ---: | ---: |
+| stage0 | 155193677516253 | 155196775935281 | 155197165087270 | 155197168446559 |
+| Candidate | 155195284567606 | 155197629257656 | 155197986679776 | 155197989909357 |
+
+Without the probe, both windows issued exactly two draws and displayed
+color and grayscale once each, saved the expected preview and closed at
+`Finish(2)`. Neither restart rewrote the refreshed sample. The 44 installed
+files, two user files, trace and decoder manifest retained their identities
+throughout. This exercises loss of the whole first reply, not GPU reset,
+partial delivery or loss after a visible frame.
+
+## Lost Grayscale Completion
+
+To interrupt the second draw rather than the first, run:
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_LOST_SECOND_FRAME=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+The upgraded 11/7 window acknowledges the initial color presentation
+(event 1) and the `G` filter edit without a frame (event 2). Space asks
+for a grayscale render (event 3). The test tap captures both completed
+device frames, but closes the reply channel before writing any part of
+the second one. Both dispatches must use the same source bytes at slot 7
+and their respective color and gray uniforms at slot 11.
+
+The window must exit 87 with just one color assignment. No event 3
+acknowledgement, close, save or partial result stream is allowed. The
+previous provider output must survive. Restart through the ordinary CLI
+without reinstalling and require both requests to match, with completion
+ticks newer than the lost gray frame.
+
+The window exposes committed acknowledgements, not the terminated child's
+memory. A separate [stream driver test](../../crates/yir-runtime-host/src/native_application_session/event_stream_commit_tests.rs)
+reads the retained state after a callback error. It verifies that a failed
+redraw cannot undo a successful edit or add its own state change:
+
+```sh
+cargo test --locked -j1 -p yir-runtime-host --lib failed_redraw_keeps_the_presented_frame_and_committed_edit_only
+```
+
+**M2, 2026-12-13, focused run.** Both cold-build lanes presented the
+color frame once and acknowledged the filter edit. Each sent exactly
+two draws, with the same 3,072-byte upload (`0x12c6e61b4cea7101`).
+Both GPU readbacks matched the expected bytes: color `0x9c2057e34aa7155f`,
+gray `0xef2536cfc85b652b`. Only color reached the view. Both windows
+exited 87 without a retry or event 3 acknowledgement. At that point only
+the registration had changed among the 50 files; no session results were
+published. The separate driver test retained 18 (10 + 3 + 5), not 118.
+
+| Compiler | Previous receipt | Presented color | Lost gray | Restart color | Restart gray |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| stage0 | 155221372254565 | 155225317253191 | 155225320352837 | 155225716739999 | 155225719945996 |
+| Candidate | 155223316818839 | 155226179255968 | 155226182464014 | 155226550928319 | 155226554023858 |
+
+The ordinary CLI reopened each unchanged directory, redrew both views
+once in order, saved the gray preview and completed `Finish(2)`. These
+physical ticks show that the new color frame followed even the undelivered
+gray frame. Neither restart reused an earlier completion.
+
+## Lost Finish Receipt
+
+Use the same paired compilers and macOS Metal desktop as the
+[slot check](nuis-bootstrap-token-hex.md#relocated-fragment-slots):
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_LOST_FINISH=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+The window's `ack=4` confirms that the Nuis close callback returned.
+It does **not** confirm provider finalization. After both color and gray
+have been presented, the provider closes the worker and publishes the
+output receipt, both RGBA payloads and their stream. The test tap sees
+the encoded `Closed(2)` but closes the reply channel before sending even
+its length prefix. The provider's subsequent `Finish/Exchange` rejection
+cannot reach the client either.
+
+Require exactly one connection, dispatches 0 and 1, and one `Finish(2)`.
+The window must exit 87 after the close callback with two assignments,
+no success report and no retry. The explicit save of the displayed gray
+preview happened before close; it is not a deferred batch export.
+
+Before restarting, compare the two persisted payloads byte for byte with
+the expected views and match both request IDs, bindings and physical
+completion clocks to the captured replies. Only the sample and Metal
+receipt may change among the previous 50 files. Leave all three new
+result files in place and reopen the same directory through ordinary
+`nuis`. Both Metal completions must be newer than the published gray
+frame. This checks lost transport after publication, not crash durability.
+
+**M2, 2026-12-13, focused run.** Each cold-built application ran at 2/3
+before the in-place upgrade to 11/7. Both upgraded windows exited 87
+after exactly two worker sends, two presentations and one `Finish(2)`.
+The 3,072-byte upload (`0x12c6e61b4cea7101`) was identical for both
+draws. The installed and persisted RGBA matched the expected color
+(`0x9c2057e34aa7155f`) and gray (`0xef2536cfc85b652b`) bytes.
+
+| Compiler | Published color | Published gray | Restart color | Restart gray |
+| --- | ---: | ---: | ---: | ---: |
+| stage0 | 155254184633531 | 155254187897148 | 155254583973309 | 155254587413910 |
+| Candidate | 155255046182552 | 155255049444588 | 155255422994072 | 155255426273349 |
+
+Both ordinary restarts completed `Finish(2)` successfully without
+reinstallation or removing the previous stream. The 44 installed files,
+two user files, trace and decoders retained their identities in each lane.
+
+## Interrupted Restart After Lost Finish
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_LOST_FINISH_RESTART=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+Keep the [lost Finish](#lost-finish-receipt) session's two payloads,
+stream and Metal receipt in the upgraded installation. Snapshot every
+file before opening a second window. Its 197x93 input uses a different
+RGB mask (`0x5a` instead of `0xff`), so neither expected view can be
+mistaken for either published frame.
+
+1. On the first restart, capture the real Metal color readback but drop
+   its reply before the first byte reaches the client. Require one draw,
+   exit 87, zero assignments, no save, no retry and no `Finish`.
+2. Before any subsequent launch, verify the entire inventory, including
+   device, inode, mode, modification time and SHA-256. Read both old
+   payloads and validate their stream against the original dispatches.
+3. Reopen the second document in place with the ordinary CLI. The first
+   request must match the interrupted one, but its physical completion
+   must be newer. Require fresh color and gray views and a successful
+   `Finish(2)`. No result files are moved between the three sessions.
+
+**M2, 2026-12-13, focused run.** Both independent cold builds ran at
+2/3 and were upgraded in place to 11/7. The paired window check then
+exited 87, 87 and 0 in each lane. The first session's two persisted
+payloads (`0x9c2057e34aa7155f`, `0xef2536cfc85b652b`) matched their
+GPU readbacks after the second failure. All 53 files retained their
+identities. The interrupted draw uploaded `0x2c18bdcae7e65451` and
+completed color `0x324051f0e3b61a4f` without any presentation. The final
+session displayed that color and gray `0x507f2dfc525ceee4` once each.
+
+| Compiler | Published color | Published gray | Undelivered color | Fresh color | Fresh gray |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| stage0 | 155271004624741 | 155271009232601 | 155271577377971 | 155272375893913 | 155272387462213 |
+| Candidate | 155274079353924 | 155274083351779 | 155274488204320 | 155274881154923 | 155274884849679 |
+
+These completion ticks establish ordering within each run. This tests
+transport loss before delivery, not interruption during a disk write.
+
+## Lost Gray After Restart
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_LOST_FINISH_RESTART_GRAY=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+```
+
+Start with the [same published pair](#interrupted-restart-after-lost-finish)
+and change documents on restart. This time the window must install the
+new color image once and acknowledge the filter edit. Drop the grayscale
+reply after the GPU completes it. Require exit 87, two draws, one
+assignment, no acknowledgement for the failed redraw, no save, no
+`Finish` and no retry.
+
+The test-only probe hashes both old payloads and their stream when the
+gray request arrives (after color presentation), then again just before
+dropping its reply. Compare both observations to the original publication.
+After exit, check every file identity and revalidate both old frames
+against the old requests **before** opening another window. This samples
+the publication boundary; it does not test a crash during a disk write.
+
+Reopen the new document through the ordinary CLI without reinstalling.
+Both requests must match the interrupted session, and both new physical
+completions must follow its undelivered gray frame.
+
+**M2, 2026-12-13, focused run.** Both cold-built applications ran at
+2/3 and were upgraded in place to 11/7. The three windows in each lane
+exited 87, 87 and 0. The first published color `0x9c2057e34aa7155f`
+and gray `0xef2536cfc85b652b` before losing `Closed(2)`. Both live
+checkpoints matched the SHA-256 of each original payload and the lane's
+own stream. All 53 files retained their identities after the second exit.
+
+The restart uploaded `0x2c18bdcae7e65451` for both draws. Only the new
+color (`0x324051f0e3b61a4f`) reached the window. Gray
+(`0x507f2dfc525ceee4`) completed but was not delivered. The final launch
+displayed both once, saved the gray preview and completed `Finish(2)`.
+
+| Compiler | Published gray | New color | Lost gray | Fresh color | Fresh gray |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| stage0 | 155285776960146 | 155286144381325 | 155286147558095 | 155286560356126 | 155286563716374 |
+| Candidate | 155287038331600 | 155287470822706 | 155287474313436 | 155287847911703 | 155287851324483 |
+
+## Partial Provider Receipt Write
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_PARTIAL_PROVIDER_RECEIPT=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+cargo test --locked -j1 -p nsdb --lib provider_runtime_result_stream_tests
+```
+
+The [nsdb publisher](../../tools/nsdb/src/provider_runtime_publication.rs)
+stages complete runtime payloads, stream and provider receipts together in
+an exclusively created `.nuis-provider-stage`. It synchronizes each file
+before reserving live destinations with the artifact rollback journal.
+The stream is installed last. Superseded numbered payloads are retired
+through the same journal. An ordinary staging failure leaves live files
+alone; a returned error during replacement triggers rollback. Neither
+directory is reused if already occupied. This is not a crash recovery
+protocol or snapshot isolation for concurrent readers.
+
+The [window probe](../../tools/nuis/examples/window_wire_probe.rs) starts
+from the [published pair after lost Finish](#lost-finish-receipt). It
+renders a new document, then injects a write error **after** writing and
+syncing half of the replacement receipt. At that instant, the staged
+frames and stream must match both new dispatches and their completion
+clocks. Both live payloads, the live stream and the live receipt must
+still match the old publication. The ordinary CLI cannot arm this fault.
+
+**M2, 2026-12-13, focused run.** Each cold build ran at 2/3 and upgraded
+in place to 11/7. Both lanes exited 87 after the first published pair,
+85 on the replacement (`Finish/Finalization`, no retry), then 0 on the
+ordinary restart. Both replacement frames were displayed once, but the
+write error preserved all 53 files, including the old Metal receipt. No
+staging or rollback directory remained. Without reinstalling, both
+restarts rendered and committed the new pair (`0x324051f0e3b61a4f`,
+`0x507f2dfc525ceee4`) and completed `Finish(2)`.
+
+| Compiler | Partial receipt bytes | Uncommitted color | Uncommitted gray | Committed color | Committed gray |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| stage0 | 14414 | 155302098986534 | 155302102202036 | 155302523013339 | 155302527813909 |
+| Candidate | 14415 | 155303405360910 | 155303408626524 | 155303792172908 | 155303795422755 |
+
+The live fault occurs during staging. A separate device-independent test
+blocks retirement after the new payload and receipt move, and checks
+that the old payloads, receipt and stream return before an in-place retry.
+
+## Provider Stream Install Rollback
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_PROVIDER_STREAM_INSTALL=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+cargo test --locked -j1 -p nsdb --lib failed_stream_install_rolls_back_both_frames_and_receipt_before_retry
+```
+
+Start from the [lost Finish receipt](#lost-finish-receipt) and redraw a
+different document in the same installation. Unlike a [partial staged
+write](#partial-provider-receipt-write), this fault requires three
+simultaneous observations before the last rename:
+
+| Location | Required observation |
+| --- | --- |
+| Installation | Both new payloads and the new provider receipt are in place. No live result stream exists. |
+| `.nuis-provider-stage` | Only the new stream remains. Each frame must match its dispatch, request ID, pixels and Metal completion. |
+| `.nuis-rollback` | Both prior payloads, the old stream and old receipt match the last published SHA-256 values. |
+
+The [window probe](../../tools/nuis/examples/window_wire_probe.rs) copies
+the evidence before nsdb withholds the staged stream. The final rename
+then fails through the normal filesystem path. An earlier error or a
+successful close cannot satisfy the test. The [recovery check](../../scripts/native_slot_window.py)
+requires the original file identities and bytes after rollback, no
+staging or journal residue, and a fresh ordinary CLI session without
+reinstalling. This covers a returned error, not a process crash, power
+loss or isolation of concurrent readers.
+
+**M2, 2026-12-13, focused run.** Stage0 and the candidate each cold-built
+the strict 2/3 and 11/7 layouts, launched 2/3, then upgraded to 11/7 in
+place. Each lane exited 87 after publishing the original pair and losing
+the reply. On the new document each sent two draws, presented color and
+gray exactly once each, and received a single `Finish/Finalization`
+rejection (exit 85) instead of `Closed(2)`. Both restored all 53 originals
+by device, inode, mode, mtime and SHA-256. This includes both old frames,
+their stream and the provider receipt. Neither temporary directory remained.
+
+| Compiler | Original pair (87) | Rolled-back pair (85) | Committed pair (0) |
+| --- | --- | --- | --- |
+| stage0 | 155334801171015, 155334804340136 | 155335177564585, 155335181046628 | 155335577514336, 155335580734719 |
+| Candidate | 155336050718017, 155336053879980 | 155336884643670, 155336888418578 | 155337642011240, 155337648146739 |
+
+Each cell lists physical Metal completion ticks in color, gray order.
+Without reinstalling, the ordinary CLI repeated the new upload
+(`0x2c18bdcae7e65451`, not the old `0x12c6e61b4cea7101`) on fresh
+ticks, committed color `0x324051f0e3b61a4f` and gray `0x507f2dfc525ceee4`,
+and completed `Finish(2)`. Both installations retained the same 44
+installed files and two user files.
+
+## Short Provider Stream Rollback
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_SHORT_PROVIDER_STREAM=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+cargo test --locked -j1 -p nsdb --lib shorter_stream_install_failure_restores_retired_tail_until_clean_finish
+```
+
+Start with the same [published pair](#lost-finish-receipt). The next
+document saves its color view and closes without requesting gray. At
+the [last rename](#provider-stream-install-rollback), the journal must
+still contain the old pair, stream and receipt. The new frame 0 and
+receipt must be installed, frame 1 absent, and the new single-frame
+stream still staged. Withhold that stream and require the actual rename
+to fail. A failure before retirement cannot satisfy the probe.
+
+The clean restart uses the same application directory and input, with
+the ordinary CLI. Verify the new stream references only payload 0 with
+the expected length, hash and fresh Metal clock. Leave the stream and
+payload in place: the test must not remove the stale frame on behalf of
+nsdb. Compare every unrelated file by identity as well as content.
+
+**M2, 2026-12-13, focused run.** Independent cold builds ran at 2/3
+before the in-place 11/7 upgrade. Both lanes lost the first published
+`Finish(2)` acknowledgement (87). Each shorter session sent one draw,
+delivered one color frame and received exactly one `Finish/Finalization`
+rejection (85), without retry. Both restored all 53 file identities
+and hashes, including frame 1, the stream and the receipt.
+
+| Compiler | Original color and gray | Failed single draw | Committed single draw |
+| --- | --- | ---: | ---: |
+| stage0 | 155361028813848, 155361032400535 | 155361405632139 | 155361801237049 |
+| Candidate | 155362330135587, 155362333320172 | 155362704112749 | 155363069991127 |
+
+Both ordinary restarts advanced past the failed Metal completion, used
+upload `0x2c18bdcae7e65451`, presented color `0x324051f0e3b61a4f` once
+and exited 0 at `Finish(1)`. Disk readback confirmed 52 files per
+application: only payload 1 disappeared. Payload 0, the stream and the
+receipt changed together; the other 49 files retained their identities.
+Neither temporary directory remained. This is a returned rename error,
+not a power-loss test.
+
+## Growing Provider Stream Rollback
+
+```sh
+NUIS_TEST_UPGRADE_ROLLBACK=1 NUIS_TEST_GROW_PROVIDER_STREAM=1 \
+  bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
+cargo test --locked -j1 -p nsdb --lib growing_stream_install_failure_removes_only_the_new_tail
+```
+
+Unlike [shortening](#short-provider-stream-rollback), growth starts with
+a successful ordinary CLI `Finish(1)`. A second document renders color
+and gray. Before withholding the staged stream, the [window probe](../../tools/nuis/examples/window_wire_probe.rs)
+enumerates the journal and installation independently. The journal
+must contain the old frame 0, stream and receipt, never a backup for
+frame 1. The live files must contain both new payloads and their receipt
+but no stream. Match the pending stream to both dispatches, physical
+completions and pixel buffers.
+
+After the last rename fails, the old publication must return with the
+same file identities and no second payload. Restart the same application
+through the ordinary CLI without repair. Keep both new payloads and the
+stream in place for readback. Only the second payload may be added;
+frame 0, stream and receipt must change, and unrelated files must not.
+
+**M2, 2026-12-13, focused run.** Both compilers cold-built the two
+layouts independently. After the launched 2/3 applications upgraded
+to 11/7, the ordinary CLI committed color `0x9c2057e34aa7155f` once
+and exited 0. The fault run sent two draws and delivered each new frame
+once. The only `Finish(2)` returned `Finish/Finalization` (85). The
+second payload disappeared and all 52 originals matched by device,
+inode, mode, mtime and SHA-256. Neither temporary directory remained.
+
+| Compiler | Committed single draw | Failed color and gray | Committed color and gray |
+| --- | ---: | --- | --- |
+| stage0 | 155388127166840 | 155388612671211, 155388616024013 | 155388977466552, 155388980770991 |
+| Candidate | 155389460892037 | 155389824137737, 155389827680306 | 155390193051537, 155390196587246 |
+
+The ordinary CLI restarted in place using the same new input and
+completed `Finish(2)` (0) on fresh Metal ticks. Independent readback
+found 53 files in each application, with the receipt naming the new
+first completion, color `0x324051f0e3b61a4f` and gray `0x507f2dfc525ceee4`.
+The 44 installed files and two user files retained their identities.
+This verifies rollback on a returned filesystem error and disk readback,
+not crash recovery or execution of the recovered stream by a replay client.
+
 ## Regression Coverage
 
 Tests cover retained identities, streaming bytes/permissions, injected partial
@@ -124,7 +868,7 @@ Run sequentially from the repository root:
 ```sh
 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked -j1 -p nuis-artifact --lib -- --test-threads=1 --quiet
 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked -j1 -p nuisc --lib -- cache:: aot_application_bundle::tests::render_assets --test-threads=1 --quiet
-CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked -j1 -p nuis --test native_session_workflow -- native_cache_and_repeated_materialization native_scalar_alias_copies native_post_loop_snapshots native_full_width_nested_returns --test-threads=1 --quiet
+CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked -j1 -p nuis --test native_session_workflow -- rejected_render_upgrade native_cache_and_repeated_materialization native_scalar_alias_copies native_post_loop_snapshots native_full_width_nested_returns --test-threads=1 --quiet
 ```
 
 These are local host checks, not fresh Linux/Windows certification. The repair

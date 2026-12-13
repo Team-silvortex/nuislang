@@ -81,9 +81,7 @@ pub fn apply_project_links_to_yir(
         });
     }
 
-    crate::lowering::assign_default_lanes(module);
-    crate::lowering::materialize_registered_scheduler_contract_nodes(module);
-    crate::lowering::assign_default_lanes(module);
+    crate::lowering::apply_registered_scheduler_contracts(module);
     Ok(())
 }
 
@@ -102,9 +100,7 @@ pub fn apply_project_support_modules_to_yir(
     resolve_project_profile_refs(module)?;
     stitch_shader_profile_edges(module);
     stitch_data_profile_edges(module);
-    crate::lowering::assign_default_lanes(module);
-    crate::lowering::materialize_registered_scheduler_contract_nodes(module);
-    crate::lowering::assign_default_lanes(module);
+    crate::lowering::apply_registered_scheduler_contracts(module);
     Ok(())
 }
 

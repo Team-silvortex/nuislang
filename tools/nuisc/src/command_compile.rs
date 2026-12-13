@@ -207,11 +207,9 @@ pub(crate) fn run_compile_resolved(
             )?)
         } else {
             Some(
-                crate::nustar_codegen_registry::emit_module_with_loaded_nustar(
-                    &checkpoint.yir,
-                    &checkpoint.loaded_nustar,
-                )
-                .map_err(|error| format!("targeted LLVM compilation failed: {error}"))?,
+                checkpoint
+                    .emit_llvm_ir()
+                    .map_err(|error| format!("targeted LLVM compilation failed: {error}"))?,
             )
         };
         let written = aot::write_and_link_with_source_and_packaging_mode(

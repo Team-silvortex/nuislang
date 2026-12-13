@@ -119,8 +119,50 @@ fixed-extent example does not close either contract.
 - **Standalone upgrade:** [both compiler lanes](reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement)
   switched 11/7 to 2/3 and back in one directory. Only superseded shaders
   were retired; user files survived and the window matched the clean build.
-- **Next proof:** reject an inconsistent 2/3 render inventory without
-  disturbing a working 11/7 installation, then launch that installation.
+- **Rejected upgrade:** [both install commands](reference/nuis-artifact-file-publication-v1.md#rejected-render-upgrade)
+  rejected the inconsistent 2/3 image. Both 11/7 applications relaunched
+  without repair and matched their original Metal uploads and window pixels.
+- **[Occupied destination](reference/nuis-artifact-file-publication-v1.md#occupied-upgrade-destination):**
+  both commands rejected valid 2/3 images before touching the installation.
+  Both 11/7 windows matched their controls with the directory still in place.
+- **[Failed upgrade rollback](reference/nuis-artifact-file-publication-v1.md#failed-upgrade-rollback):**
+  after four interrupted manifest writes both installers restored the previous
+  files. Both 11/7 applications relaunched and repeated their Metal results.
+- **[Rollback after shader retirement](reference/nuis-artifact-file-publication-v1.md#rollback-after-shader-retirement):**
+  both materializers restored the old shader. All 50 files per lane matched,
+  including the two user files. Both 11/7 windows drew again without repair.
+- **[In-place retry](reference/nuis-artifact-file-publication-v1.md#retry-after-retirement-rollback):**
+  both 2/3 retries preserved user files and matched clean windows. Neither
+  stale 11/7 binding reached a worker.
+- **[Upgrade after launch](reference/nuis-artifact-file-publication-v1.md#upgrade-after-a-live-session):**
+  both 2/3 applications returned to 11/7 without changing the four nsdb
+  records or either user file at install time. Direct relaunch refreshed
+  the sample and Metal output and matched each clean 11/7 delivery.
+- **Prior registration:** [missing](reference/nuis-artifact-file-publication-v1.md#missing-prior-provider-output)
+  or [mismatched](reference/nuis-artifact-file-publication-v1.md#mismatched-prior-provider-output)
+  receipts blocked both CLI windows before provider contact. Restoring
+  just the original receipt recovered the applications.
+- **Dispatch loss:** interruption [before submission](reference/nuis-artifact-file-publication-v1.md#interruption-after-registration-refresh)
+  or [after the first Metal draw](reference/nuis-artifact-file-publication-v1.md#lost-first-metal-completion)
+  delivered nothing. Losing the [grayscale reply](reference/nuis-artifact-file-publication-v1.md#lost-grayscale-completion)
+  delivered only color. Both lanes restarted with fresh completions.
+- **Lost [Finish receipt](reference/nuis-artifact-file-publication-v1.md#lost-finish-receipt):**
+  exit 87 did not undo the published pair. Interrupting the restart
+  [before color delivery](reference/nuis-artifact-file-publication-v1.md#interrupted-restart-after-lost-finish)
+  or [after it](reference/nuis-artifact-file-publication-v1.md#lost-gray-after-restart)
+  preserved all 53 files without replaying the previous frames.
+- **Publication errors:** [partial receipt writes](reference/nuis-artifact-file-publication-v1.md#partial-provider-receipt-write)
+  left the old files untouched. A [failed stream rename](reference/nuis-artifact-file-publication-v1.md#provider-stream-install-rollback)
+  restored them after both new frames and the receipt moved. Both cases
+  exited 85 and committed fresh results on an ordinary restart.
+- **[Shorter result stream](reference/nuis-artifact-file-publication-v1.md#short-provider-stream-rollback):**
+  both lanes restored the retired gray frame on error. Each restart
+  committed a new color frame at `Finish(1)` and removed only frame 1.
+- **[Growing the result stream](reference/nuis-artifact-file-publication-v1.md#growing-provider-stream-rollback):**
+  both lanes removed the uncommitted second payload on error, restored all
+  52 files, then published two fresh frames at `Finish(2)`.
+- **Next proof:** replay the recovered pair without a live provider. Match
+  both frames and reject a mismatched second payload without another draw.
 - **Where to change things:** edit state and selection semantics in the
   [Nuis showcase](../examples/projects/domains/ns_nova_image_showcase);
   transport and receipt checks belong to the host and provider. The

@@ -14,6 +14,7 @@ pub fn compile_resource_session_source(
     let normalized = crate::resource_session_bindings::normalize(&ast, &roots);
     let nir = normalized.lower(&[])?;
     let prepared = prepare_pipeline(
+        Path::new(NUSTAR_REGISTRY_ROOT),
         ast,
         nir,
         &BTreeSet::new(),

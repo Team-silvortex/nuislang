@@ -4,18 +4,16 @@ use std::path::Path;
 use nuis_semantics::model::{NirExpr, NirModule, NirStmt};
 use yir_core::YirModule;
 
-use super::NUSTAR_REGISTRY_ROOT;
-
-pub(super) fn validate_instantiated_units(module: &NirModule) -> Result<(), String> {
+pub(super) fn validate_instantiated_units(root: &Path, module: &NirModule) -> Result<(), String> {
     for (domain, unit) in collect_instantiated_units(module) {
-        let manifest =
-            crate::registry::load_manifest_for_domain(Path::new(NUSTAR_REGISTRY_ROOT), &domain)?;
+        let manifest = crate::registry::load_manifest_for_domain(root, &domain)?;
         crate::registry::validate_unit_binding(&[manifest], &domain, &unit)?;
     }
     Ok(())
 }
 
 pub(super) fn validate_used_units_with_local_units(
+    root: &Path,
     module: &NirModule,
     local_units: &BTreeSet<(String, String)>,
 ) -> Result<(), String> {
@@ -23,32 +21,26 @@ pub(super) fn validate_used_units_with_local_units(
         if local_units.contains(&(item.domain.clone(), item.unit.clone())) {
             continue;
         }
-        let manifest = crate::registry::load_manifest_for_domain(
-            Path::new(NUSTAR_REGISTRY_ROOT),
-            &item.domain,
-        )?;
+        let manifest = crate::registry::load_manifest_for_domain(root, &item.domain)?;
         crate::registry::validate_unit_binding(&[manifest], &item.domain, &item.unit)?;
     }
     Ok(())
 }
 
 pub(super) fn collect_loaded_nustar(
+    root: &Path,
     module: &NirModule,
     yir: &YirModule,
     root_package: &str,
 ) -> Result<Vec<String>, String> {
-    let mut loaded = crate::registry::required_package_ids(yir);
+    let mut loaded = crate::registry::required_package_ids(root, yir)?;
     loaded.push(root_package.to_owned());
     for item in &module.uses {
-        let manifest = crate::registry::load_manifest_for_domain(
-            Path::new(NUSTAR_REGISTRY_ROOT),
-            &item.domain,
-        )?;
+        let manifest = crate::registry::load_manifest_for_domain(root, &item.domain)?;
         loaded.push(manifest.package_id);
     }
     for (domain, _) in collect_instantiated_units(module) {
-        let manifest =
-            crate::registry::load_manifest_for_domain(Path::new(NUSTAR_REGISTRY_ROOT), &domain)?;
+        let manifest = crate::registry::load_manifest_for_domain(root, &domain)?;
         loaded.push(manifest.package_id);
     }
     loaded.sort();

@@ -10,7 +10,11 @@ use crate::lowering::direct_calls::{
 };
 
 pub(super) trait BootstrapLoweringProvider {
+    fn domain(&self) -> &'static str;
     fn lowering_entry(&self) -> &'static str;
+    fn register_semantics(&self, registry: &mut ModRegistry) -> bool {
+        yir_verify::register_static_nustar_semantics(self.lowering_entry(), registry)
+    }
     fn lower(
         &self,
         module: &NirModule,
@@ -32,7 +36,7 @@ pub(super) fn dispatch_nustar_lowering(
             nustar_manifest.package_id, module.domain
         ));
     }
-    let provider = bootstrap_lowering_provider(nustar_manifest.yir_lowering_entry.as_str())
+    let provider = bootstrap_lowering_provider(nustar_manifest)
         .ok_or_else(|| {
             format!(
                 "nuisc scheduler has no bootstrap compatibility shim for lowering entry `{}`; this must be provided by the loaded nustar implementation",
@@ -43,20 +47,48 @@ pub(super) fn dispatch_nustar_lowering(
     provider.lower(module, nustar_manifest, target_config, host_entries)
 }
 
-fn bootstrap_lowering_provider(entry: &str) -> Option<&'static dyn BootstrapLoweringProvider> {
+#[cfg(test)]
+#[path = "tests_mock_device.rs"]
+mod tests_mock_device;
+
+fn bootstrap_lowering_provider(
+    manifest: &NustarPackageManifest,
+) -> Option<&'static dyn BootstrapLoweringProvider> {
     static CFFI_PROVIDER: CffiBootstrapLoweringProvider = CffiBootstrapLoweringProvider;
     static CPU_PROVIDER: CpuBootstrapLoweringProvider = CpuBootstrapLoweringProvider;
     [
         (&CFFI_PROVIDER as &dyn BootstrapLoweringProvider),
         (&CPU_PROVIDER as &dyn BootstrapLoweringProvider),
+        #[cfg(test)]
+        &tests_mock_device::PROVIDER,
     ]
     .into_iter()
-    .find(|provider| provider.lowering_entry() == entry)
+    .find(|provider| {
+        provider.domain() == manifest.domain_family
+            && provider.lowering_entry() == manifest.yir_lowering_entry
+    })
+}
+
+pub(crate) fn register_manifest_semantics(
+    manifest: &NustarPackageManifest,
+    registry: &mut ModRegistry,
+) -> bool {
+    // Companion domains may provide YIR semantics without a source entry point.
+    match bootstrap_lowering_provider(manifest) {
+        Some(provider) => provider.register_semantics(registry),
+        None => {
+            yir_verify::register_static_nustar_semantics(&manifest.yir_lowering_entry, registry)
+        }
+    }
 }
 
 struct CffiBootstrapLoweringProvider;
 
 impl BootstrapLoweringProvider for CffiBootstrapLoweringProvider {
+    fn domain(&self) -> &'static str {
+        "cffi"
+    }
+
     fn lowering_entry(&self) -> &'static str {
         "cffi.yir.lowering.v1"
     }
@@ -77,6 +109,10 @@ impl BootstrapLoweringProvider for CffiBootstrapLoweringProvider {
 struct CpuBootstrapLoweringProvider;
 
 impl BootstrapLoweringProvider for CpuBootstrapLoweringProvider {
+    fn domain(&self) -> &'static str {
+        "cpu"
+    }
+
     fn lowering_entry(&self) -> &'static str {
         "cpu.yir.lowering.v1"
     }
@@ -103,13 +139,7 @@ pub(super) fn lower_nir_to_yir_builtin_cpu_with_target(
     target_config: Option<&LoweringTargetConfig>,
 ) -> Result<YirModule, String> {
     let branch_action_registry = yir_verify::default_registry();
-    lower_nir_to_yir_builtin_cpu_with_registries(
-        module,
-        target_config,
-        &branch_action_registry,
-        None,
-        &BTreeSet::new(),
-    )
+    lower_nir_to_yir_builtin_cpu_with_registry(module, target_config, &branch_action_registry)
 }
 
 fn lower_nir_to_yir_builtin_cpu_with_manifest(
@@ -135,13 +165,15 @@ pub(super) fn lower_nir_to_yir_builtin_cpu_with_registry(
     target_config: Option<&LoweringTargetConfig>,
     branch_action_registry: &ModRegistry,
 ) -> Result<YirModule, String> {
-    lower_nir_to_yir_builtin_cpu_with_registries(
+    let mut graph = lower_nir_to_yir_builtin_cpu_with_registries(
         module,
         target_config,
         branch_action_registry,
         None,
         &BTreeSet::new(),
-    )
+    )?;
+    apply_registered_scheduler_contracts(&mut graph);
+    Ok(graph)
 }
 
 fn lower_nir_to_yir_builtin_cpu_with_registries(
@@ -468,9 +500,6 @@ fn lower_nir_to_yir_builtin_cpu_with_registries(
         body_nodes: main_body_nodes,
     });
     materialize_doc_contract_nodes(&mut yir, module);
-    assign_default_lanes(&mut yir);
-    materialize_registered_scheduler_contract_nodes(&mut yir);
-    assign_default_lanes(&mut yir);
 
     Ok(yir)
 }

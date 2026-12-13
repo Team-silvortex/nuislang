@@ -3,7 +3,7 @@ use std::path::Path;
 use yir_core::{ModRegistry, YirModule};
 use yir_lower_llvm::BranchEffectLlvmEmitterRegistry;
 
-use crate::{registry::NustarPackageManifest, NUSTAR_REGISTRY_ROOT};
+use crate::registry::NustarPackageManifest;
 
 struct AssembledCodegenRegistries {
     yir: ModRegistry,
@@ -11,25 +11,25 @@ struct AssembledCodegenRegistries {
 }
 
 pub(crate) fn verify_module_with_loaded_nustar(
+    root: &Path,
     module: &YirModule,
     package_ids: &[String],
 ) -> Result<(), String> {
     let manifests = package_ids
         .iter()
-        .map(|id| crate::registry::load_manifest(Path::new(NUSTAR_REGISTRY_ROOT), id))
+        .map(|id| crate::registry::load_manifest(root, id))
         .collect::<Result<Vec<_>, _>>()?;
     yir_verify::verify_module_with_registry(module, &assemble_semantic_registry(&manifests)?)
 }
 
 pub(crate) fn emit_module_with_loaded_nustar(
+    root: &Path,
     module: &YirModule,
     package_ids: &[String],
 ) -> Result<String, String> {
     let manifests = package_ids
         .iter()
-        .map(|package_id| {
-            crate::registry::load_manifest(Path::new(NUSTAR_REGISTRY_ROOT), package_id)
-        })
+        .map(|id| crate::registry::load_manifest(root, id))
         .collect::<Result<Vec<_>, _>>()?;
     let registries = assemble_codegen_registries(&manifests)?;
     yir_lower_llvm::emit_module_with_registries(
@@ -56,10 +56,14 @@ fn assemble_codegen_registries(
     })
 }
 
-fn assemble_semantic_registry(manifests: &[NustarPackageManifest]) -> Result<ModRegistry, String> {
+pub(crate) fn assemble_semantic_registry(
+    manifests: &[NustarPackageManifest],
+) -> Result<ModRegistry, String> {
     let mut yir = ModRegistry::new();
     for manifest in manifests {
-        if !yir_verify::register_static_nustar_semantics(&manifest.yir_lowering_entry, &mut yir) {
+        if !crate::lowering::register_manifest_semantics(manifest, &mut yir)
+            || yir.lookup(&manifest.domain_family).is_none()
+        {
             return Err(format!(
                 "loaded nustar package `{}` has no static YIR semantic provider for `{}`",
                 manifest.package_id, manifest.yir_lowering_entry
@@ -72,6 +76,7 @@ fn assemble_semantic_registry(manifests: &[NustarPackageManifest]) -> Result<Mod
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NUSTAR_REGISTRY_ROOT;
 
     #[test]
     fn cpu_manifest_installs_its_branch_effect_emitters() {

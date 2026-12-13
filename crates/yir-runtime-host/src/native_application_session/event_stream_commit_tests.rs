@@ -94,7 +94,7 @@ fn module(edit: SelectionEdit) -> YirModule {
 struct ObservedCpu {
     base: ModRegistry,
     effects: Arc<Mutex<Vec<i64>>>,
-    frames: Result<usize, &'static str>,
+    frames: Box<dyn Fn(usize) -> Result<usize, &'static str> + Send + Sync>,
 }
 
 impl RegisteredMod for ObservedCpu {
@@ -111,8 +111,12 @@ impl RegisteredMod for ObservedCpu {
         state: &mut ExecutionState,
     ) -> Result<Value, String> {
         if node.name == "update_out" {
-            self.effects.lock().unwrap().push(input::at(0));
-            for _ in 0..self.frames? {
+            let index = {
+                let mut effects = self.effects.lock().unwrap();
+                effects.push(input::at(0));
+                effects.len() - 1
+            };
+            for _ in 0..(self.frames)(index)? {
                 state.record_presented_frame(FrameSurface::from_rgba8(1, 1, b"RGBA".to_vec())?);
             }
         }
@@ -180,12 +184,21 @@ fn run_session(
     frames: Result<usize, &'static str>,
     fail: Option<Failure>,
 ) -> Observation {
+    run_events(module, commands, move |_| frames, fail)
+}
+
+fn run_events(
+    module: &YirModule,
+    commands: &[u8],
+    frames: impl Fn(usize) -> Result<usize, &'static str> + Send + Sync + 'static,
+    fail: Option<Failure>,
+) -> Observation {
     let effects = Arc::new(Mutex::new(vec![]));
     let mut registry = yir_verify::default_registry();
     registry.register(ObservedCpu {
         base: yir_verify::default_registry(),
         effects: effects.clone(),
-        frames,
+        frames: Box::new(frames),
     });
     input::scoped(Some(Box::new([10, 20, 30])), || {
         let (mut session, opened) = ApplicationSession::open(
@@ -327,6 +340,31 @@ fn a_failed_callback_or_multiple_frames_stop_before_reply_and_state_commit() {
         assert!(!obs.output.contains("\tframe\t"));
         assert!(!obs.output.contains("\tevent\t2\t"));
     }
+}
+
+#[test]
+fn failed_redraw_keeps_the_presented_frame_and_committed_edit_only() {
+    // A presentation, a no-frame edit, then a render that fails inside the callback.
+    let obs = run_events(
+        &module(SelectionEdit::Keep),
+        b"event 3\nevent 5\nevent 100\nclose\n",
+        |index| [Ok(1), Ok(0), Err("lost redraw completion")][index],
+        None,
+    );
+    assert!(obs
+        .result
+        .unwrap_err()
+        .detail
+        .contains("lost redraw completion"));
+    assert_eq!(obs.phase, ApplicationSessionPhase::Faulted);
+    assert_eq!(obs.effects, [10, 10, 10]);
+    assert_eq!(obs.count, Value::Int(18));
+    assert_eq!(obs.remaining, b"close\n");
+    assert_eq!(obs.output.matches("\tframe\t").count(), 1);
+    assert_eq!(obs.output.matches("\tevent\t").count(), 2);
+    assert!(obs.output.contains("RGBAnuis-event-v1\tevent\t1\t1\t"));
+    assert!(obs.output.contains("nuis-event-v1\tevent\t2\t0\t"));
+    assert!(!obs.output.contains("\tclose\t"));
 }
 
 #[test]

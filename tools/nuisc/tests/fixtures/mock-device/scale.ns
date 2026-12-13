@@ -1,0 +1,5 @@
+mod mock ScalarDevice {
+  fn apply(sample: i64) -> i64 {
+    return sample * 7 + 3;
+  }
+}

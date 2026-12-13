@@ -15,7 +15,9 @@ pub use crate::aot_compile_driver::{
     write_and_link, write_and_link_with_source, write_and_link_with_source_and_packaging_mode,
     AotCompileProgram,
 };
-pub use crate::aot_compiled_artifact_verify::verify_nuis_compiled_artifact;
+pub use crate::aot_compiled_artifact_verify::{
+    preflight_artifact_installation, verify_nuis_compiled_artifact, write_installation_manifest,
+};
 pub use crate::aot_cpu_target::{
     host_cpu_build_target, resolve_cpu_build_target, resolve_cpu_build_target_from_abi,
     resolve_cpu_build_target_from_project_abi, resolve_cpu_build_target_from_target,

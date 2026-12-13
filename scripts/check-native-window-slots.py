@@ -10,8 +10,12 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from native_preview_pixels import (DEFAULT_GRID, check_preview_bindings, check_provider_frames, fnv1a64,
-                                   pixels, ppm, preview_result, source_upload, storage_field)
+from native_preview_pixels import (DEFAULT_GRID, check_provider_frames, fnv1a64,
+                                   pixels, ppm, source_upload, storage_field)
+from native_slot_records import (PROTOCOLS, check_records, check_replacement, check_session, file_identity,
+                                 installation_snapshot)
+from native_slot_window import (RESULTS, check_request, check_window_success, collect_results, open_window,
+                                recover_window, window_input)
 
 ROOT = Path(__file__).resolve().parents[1]
 SURFACE = Path("stdlib/pixelmagic/lib/image_surface.ns")
@@ -19,12 +23,18 @@ DEFAULT_SLOTS = (2, 3)
 SLOTS = (11, 7)  # Sparse and in reverse numerical order; not a production layout.
 ALT_GRID = (40, 20)  # 4x horizontally, 6x vertically within the strict 1024-word limit.
 TRANSPOSED_GRID = (20, 40)  # Same 3200 bytes, different stride and sampling positions.
-STALE = {
-    "stale-uniform": (f"fragment.uniform.{SLOTS[0]}:", "fragment.uniform.2:",
-                      "fragment uniform is missing or differs from admitted code capability"),
-    "stale-storage": (f"fragment.storage.{SLOTS[1]}:", "fragment.storage.3:",
-                      "fragment storage slot or length differs from admitted code capability"),
-}
+
+
+def stale_bindings(slots, previous):
+    return {
+        "stale-uniform": (f"fragment.uniform.{slots[0]}:", f"fragment.uniform.{previous[0]}:",
+                          "fragment uniform is missing or differs from admitted code capability"),
+        "stale-storage": (f"fragment.storage.{slots[1]}:", f"fragment.storage.{previous[1]}:",
+                          "fragment storage slot or length differs from admitted code capability"),
+    }
+
+
+STALE = stale_bindings(SLOTS, DEFAULT_SLOTS)
 
 
 def replace_once(path, pairs):
@@ -265,34 +275,28 @@ def warm_bundle(stage0, compiler, lane):
     print(f"{lane.name}: cache hit matches independent clean build; private cache removed", flush=True)
 
 
-def check_request(work, target, upload, index, grid):
-    *actual, wire = (work / f"dispatch-{index}.txt").read_text().splitlines()
-    assert actual == target, actual
-    assert (work / f"slot{SLOTS[1]}-{index}.rgba").read_bytes() == upload
-    storage, uniform = check_preview_bindings(wire, fnv1a64(upload), grayscale=index == 1, slots=SLOTS, grid=grid)
-    assert wire.split("|") == [
-        "nuis-shader-fragment-uniform-storage-v1", "height:u64:120", "instance_count:u64:1",
-        "vertex_count:u64:3", "width:u64:160", uniform, storage], wire
-    return wire
-
-
-def check_publication(out, report, user_files):
+def check_publication(out, report, user_files, *, launched=False):
     files = {Path(name) for name in report["written_files"]}
     assert len(files) == report["written_files_count"] == len(report["written_files"])
     actual = {p for p in out.rglob("*") if not p.is_dir()}
     expected = actual - {out / name for name in user_files}
+    if launched:
+        runtime = {out / name for name in PROTOCOLS}
+        assert runtime <= expected, runtime - expected
+        expected -= runtime
     assert files == expected, files.symmetric_difference(expected)
     return len(files)
 
 
-def restore_image(nuis, compiler, artifact, *, out=None, slots=SLOTS, users=None):
+def restore_image(nuis, compiler, artifact, *, out=None, slots=SLOTS, users=None, launched=False):
     delivery = artifact.parent
     if out is None:
         out = delivery / "image"
     if users is None:
         users = {}
     isolated = dict(os.environ, PATH="")
-    for key in ("NUISC_TOKEN_HEX_STAGE0", "NUIS_YIR_PROVIDER_DISPATCH_SOCKET", "NUIS_YIR_PROVIDER_RESULT_STREAM"):
+    for key in ("NUISC_TOKEN_HEX_STAGE0", "NUIS_YIR_PROVIDER_DISPATCH_SOCKET", "NUIS_YIR_PROVIDER_RESULT_STREAM",
+                "NUIS_TEST_FAIL_AFTER_RETIRE", "NUIS_TEST_PARTIAL_UPGRADE_MANIFEST"):
         isolated.pop(key, None)
     run = subprocess.run([nuis, "materialize-artifact", artifact, out, "--json"],
                          cwd=delivery, env=isolated, text=True, stdout=subprocess.PIPE,
@@ -306,7 +310,7 @@ def restore_image(nuis, compiler, artifact, *, out=None, slots=SLOTS, users=None
     check_output_files(out, asset, users)
     assert not (out / "nuis.compile-cache.v1.fnv1a64").exists()
     assert not list(out.glob("nuis.runtime.provider-result*"))
-    count = check_publication(out, report, users)
+    count = check_publication(out, report, users, launched=launched)
     fields = manifest.read_text().splitlines()
     for key, path in (("output_dir", out),
                       ("clock_protocol_path", out / "nuis.clock-protocol.toml"),
@@ -337,25 +341,177 @@ def check_drift_rejection(run, path, kind, good, damaged):
     assert not list(path.parent.glob("nuis.runtime.provider-result*"))
 
 
+def inconsistent_render_inventory(image):
+    """Alter only the embedded render-table receipt, not its YIR or the container lengths."""
+    row = re.compile(rb'\[\[artifact_hash\]\]\nkind = "domain_codegen_table_shader_render"\n'
+                     rb'path = "[^"\n]+"\nbytes = [0-9]+\nfnv1a64 = "0x[0-9a-f]{15}([0-9a-f])"')
+    matches = list(row.finditer(image))
+    assert len(matches) == 1, "expected one render table in the application manifest"
+    index = matches[0].start(1)
+    digit = b"1" if image[index:index + 1] == b"0" else b"0"
+    return image[:index] + digit + image[index + 1:]
+
+
+def check_refused_install(nuis, compiler, incoming, out, reason, *, partial_manifest=False, retire=None):
+    assert os.access(out / "ns_nova_image_showcase", os.X_OK)
+    before = installation_snapshot(out)
+    env = dict(os.environ, PATH="")
+    env.pop("NUISC_TOKEN_HEX_STAGE0", None)
+    env.pop("NUIS_TEST_PARTIAL_UPGRADE_MANIFEST", None)
+    env.pop("NUIS_TEST_FAIL_AFTER_RETIRE", None)
+    install_env = env.copy()
+    commands = [[nuis, "materialize-artifact", incoming, out, "--json"]]
+    if retire is None:
+        commands.append([compiler, "unpack-artifact", incoming, out])
+    else:
+        # Only the materializer retires superseded project assets.
+        assert not partial_manifest and retire.is_file()
+        install_env["NUIS_TEST_FAIL_AFTER_RETIRE"] = str(retire)
+    if partial_manifest:
+        install_env["NUIS_TEST_PARTIAL_UPGRADE_MANIFEST"] = str(out / "nuis.build.manifest.toml")
+    for command in commands:
+        run = subprocess.run(command, cwd=incoming.parent, env=install_env, capture_output=True, text=True, timeout=180)
+        assert run.returncode == 1 and not run.stdout, (run.returncode, run.stdout, run.stderr)
+        assert run.stderr.splitlines() == [reason], run.stderr
+        after = installation_snapshot(out)
+        changed = [str(name) for name in before.keys() | after.keys() if before.get(name) != after.get(name)]
+        assert not changed, f"{command[1]} changed installed files on rejection: {sorted(changed)}"
+        assert not (out / ".nuis-rollback").exists()
+        result = "rolled back partial manifest" if partial_manifest else "rejected 2/3"
+        if retire is not None:
+            result = f"rolled back retirement of {retire.name}"
+        print(f"{out.parent.name}: {command[1]} {result}; {len(before)} files unchanged", flush=True)
+    subprocess.run([compiler, "verify-build-manifest", out / "nuis.build.manifest.toml"],
+                   cwd=out, env=env, stdout=subprocess.DEVNULL, check=True, timeout=120)
+
+
+def reject_upgrade(nuis, compiler, older, out):
+    with TemporaryDirectory(prefix="slot-upgrade-", dir=older.parent) as tmp:
+        bad = Path(tmp) / "nuis.compiled.artifact"
+        bad.write_bytes(inconsistent_render_inventory(older.read_bytes()))
+        check_refused_install(nuis, compiler, bad, out,
+                              "restored Shader render assets do not match the embedded application manifest")
+
+
+def rollback_upgrade(nuis, compiler, older, out, old):
+    incoming = out / f"nuis.shader.project.{old[2:]}.metal"
+    assert not incoming.exists() and not incoming.is_symlink()
+    digest = sha256(older.read_bytes()).digest()
+    check_refused_install(nuis, compiler, older, out,
+                          "injected upgrade failure after partial manifest write", partial_manifest=True)
+    assert not incoming.exists() and not incoming.is_symlink()
+    assert sha256(older.read_bytes()).digest() == digest
+    projection(out, DEFAULT_GRID, SLOTS)
+
+
+def rollback_retirement(nuis, compiler, older, out, old, users):
+    target, current = projection(out, DEFAULT_GRID, SLOTS)
+    assert old != current
+    check_output_files(out, current, users)
+    retired = (out / f"nuis.shader.project.{current[2:]}.metal").resolve(strict=True)
+    incoming = out / f"nuis.shader.project.{old[2:]}.metal"
+    assert not incoming.exists() and not incoming.is_symlink()
+    digest = sha256(older.read_bytes()).digest()
+    check_refused_install(nuis, compiler, older, out,
+                          f"injected upgrade failure after retiring `{retired}`", retire=retired)
+    assert not incoming.exists() and not incoming.is_symlink()
+    assert sha256(older.read_bytes()).digest() == digest
+    assert projection(out, DEFAULT_GRID, SLOTS) == (target, current)
+    check_output_files(out, current, users)
+
+
+def reject_occupied_upgrade(nuis, compiler, older, out, old):
+    # Use the verified 2/3 projection, not a guessed filename or a modified artifact.
+    blocked = out / f"nuis.shader.project.{old[2:]}.metal"
+    blocked.mkdir()
+    (blocked / "marker").write_bytes(b"keep")
+    original = blocked.stat()
+    check_refused_install(nuis, compiler, older, out,
+                          f"artifact publication refuses a non-regular destination: `{blocked}`")
+    assert blocked.is_dir() and original.st_ino == blocked.stat().st_ino
+    print(f"{out.parent.name}: valid upgrade blocked at {blocked.name}; marker retained", flush=True)
+
+
+def user_files():
+    # Even a correctly content-addressed lookalike is not owned by the application.
+    handwritten = b"// handwritten Metal\n"
+    return {f"nuis.shader.project.{fnv1a64(handwritten)[2:]}.metal": handwritten,
+            "notes/local.txt": b"edited after rollback"}
+
+
+def seed_user_files(out):
+    users = user_files()
+    users["notes/local.txt"] = b"before rollback"
+    (out / "notes").mkdir()
+    for name, contents in users.items():
+        with (out / name).open("xb") as file:
+            file.write(contents)
+    return users
+
+
+def retry_upgrade(nuis, compiler, delivery, previous):
+    incoming = previous / "nuis.compiled.artifact"
+    original = file_identity(incoming)
+    control, out = delivery / "control", delivery / "retry"
+    assert not control.exists() and not out.exists()
+    expected = restore_image(nuis, compiler, incoming, out=control, slots=DEFAULT_SLOTS)
+    current, _ = restore_image(nuis, compiler, delivery / "nuis.compiled.artifact", out=out)
+    seed_user_files(out)
+    users = user_files()
+    (out / "notes/local.txt").write_bytes(users["notes/local.txt"])
+    retained = {name: file_identity(out / name) for name in users}
+    directory = out.stat()
+    rollback_retirement(nuis, compiler, incoming, out, expected[0], users)
+    assert file_identity(incoming) == original and os.path.samestat(directory, out.stat())
+    # Retry the very same image and directory, without repairing or clearing either.
+    result = restore_image(nuis, compiler, incoming, out=out, slots=DEFAULT_SLOTS, users=users)
+    assert result == expected and file_identity(incoming) == original
+    assert os.path.samestat(directory, out.stat()) and not out.is_symlink()
+    assert retained == {name: file_identity(out / name) for name in users}
+    retired = out / f"nuis.shader.project.{current[2:]}.metal"
+    assert not retired.exists() and not retired.is_symlink()
+    assert not (out / ".nuis-rollback").exists()
+    compare_artifacts(control, out, expected[0], restored=True)
+    print(f"{delivery.name}: same-directory retry {current} -> {expected[0]}, "
+          f"{result[1]} files, user identities retained", flush=True)
+
+
+def upgrade_launched(nuis, compiler, delivery):
+    out, artifact = delivery / "retry", delivery / "nuis.compiled.artifact"
+    directory, original = out.stat(), file_identity(artifact)
+    users = user_files()
+    target, old = projection(out, DEFAULT_GRID, DEFAULT_SLOTS)
+    check_output_files(out, old, users)
+    check_records(out, old, target[0])
+    before = installation_snapshot(out)
+    new, count = restore_image(nuis, compiler, artifact, out=out, users=users, launched=True)
+    assert os.path.samestat(directory, out.stat()) and not out.is_symlink()
+    assert file_identity(artifact) == original and not (out / ".nuis-rollback").exists()
+    check_replacement(before, installation_snapshot(out), users, old, new)
+    compare_artifacts(delivery / "image", out, new, restored=True)
+    print(f"{delivery.name}: launched {old} -> {new}, {count} installed files; "
+          f"{len(PROTOCOLS)} nsdb and {len(users)} user files untouched", flush=True)
+
+
 def switch_images(nuis, compiler, artifact, previous, expected):
     out = artifact.parent / "image"
     older = previous / "nuis.compiled.artifact"
     assert list(previous.iterdir()) == [older] and older.is_file() and not older.is_symlink()
     old_digest = sha256(older.read_bytes()).digest()
-    # Even a correctly content-addressed lookalike is not owned by the application.
-    handwritten = b"// handwritten Metal\n"
-    users = {f"nuis.shader.project.{fnv1a64(handwritten)[2:]}.metal": handwritten,
-             "notes/local.txt": b"before rollback"}
-    (out / "notes").mkdir()
-    for name, contents in users.items():
-        with (out / name).open("xb") as file:
-            file.write(contents)
+    users = seed_user_files(out)
     old, _ = restore_image(nuis, compiler, older, out=out, slots=DEFAULT_SLOTS, users=users)
     assert old != expected[0]
-    users["notes/local.txt"] = b"edited after rollback"
+    users = user_files()
     (out / "notes/local.txt").write_bytes(users["notes/local.txt"])
     upgraded = restore_image(nuis, compiler, artifact, out=out, users=users)
     assert upgraded == expected
+    reject_upgrade(nuis, compiler, older, out)
+    # Release compilers have no fault injector. Opt in with two debug compilers.
+    if os.environ.get("NUIS_TEST_UPGRADE_ROLLBACK") == "1":
+        rollback_upgrade(nuis, compiler, older, out, old)
+        rollback_retirement(nuis, compiler, older, out, old, users)
+    # Leave the occupied path in place through the window launch. No repair.
+    reject_occupied_upgrade(nuis, compiler, older, out, old)
     assert sha256(older.read_bytes()).digest() == old_digest
     print(f"{artifact.parent.name}: 11/7 -> 2/3 -> 11/7 in place; old shaders retired, user files intact",
           flush=True)
@@ -400,14 +556,14 @@ def materialize(nuis, compiler, delivery, previous=None):
         assert sha256(artifact.read_bytes()).digest() == original
 
 
-def delivery_digest(bundle, work, asset):
+def delivery_digest(bundle, work, asset, slots=SLOTS):
     """Compare stable output bytes and real captures, not timestamps or request IDs."""
     app = "ns_nova_image_showcase"
     outputs = [app, app + ".yir", app + ".ll", "nuis.compiler-stage-handoff.toml",
                "nuis.domain.shader.render-codegen-table.toml", "nuis.domain.code-asset-contributions.toml",
                f"nuis.shader.project.{asset[2:]}.metal", "nuis.clock-protocol.toml",
                "nuis.hetero-calculate.plan.toml"]
-    captures = [f"slot{SLOTS[1]}-{i}.rgba" for i in range(2)]
+    captures = [f"slot{slots[1]}-{i}.rgba" for i in range(2)]
     captures += ["dispatch-0.txt", "dispatch-1.txt", "installed-0.rgba", "installed-1.rgba", "saved.ppm"]
     digest = sha256()
     for root, names in ((bundle, outputs), (work, captures)):
@@ -416,15 +572,16 @@ def delivery_digest(bundle, work, asset):
     return digest.hexdigest()
 
 
-def check_rejection(work, bundle, case, wire, replies, run, *, old_upload=None):
+def check_rejection(work, bundle, case, wire, replies, run, *, old_upload=None, slots=SLOTS, previous=DEFAULT_SLOTS):
     if case == "stale-length":
         assert len(old_upload) == 4 * DEFAULT_GRID[0] * DEFAULT_GRID[1]
         old = wire.split("|")[-1]
-        new = storage_field(SLOTS[1], fnv1a64(old_upload), DEFAULT_GRID)
-        assert old != new and old.startswith(f"fragment.storage.{SLOTS[1]}:")
+        new = storage_field(slots[1], fnv1a64(old_upload), DEFAULT_GRID)
+        assert old != new and old.startswith(f"fragment.storage.{slots[1]}:")
         reason = STALE["stale-storage"][2]
     else:
-        old, new, reason = STALE[case]
+        old, new, reason = stale_bindings(slots, previous)[case]
+        assert old != new
     assert wire.count(old) == 1
     assert (work / "preflight.txt").read_text() == wire.replace(old, new) + "\n"
     assert reason in run.stderr and "provider cleanup failed" not in run.stderr, run.stderr
@@ -438,22 +595,12 @@ def check_rejection(work, bundle, case, wire, replies, run, *, old_upload=None):
     assert not list(work.glob("installed-*")) and not (work / "saved.ppm").exists()
 
 
-def check_success(work, bundle, wires, replies, run, views, grid):
+def check_success(work, bundle, wires, replies, run, views, grid, slots):
     assert (work / "worker-sends").read_text() == "2\n"
-    assert run.stderr.splitlines().count("nuis: native_session_completed=1") == 1, run.stderr
-    assert run.stdout.splitlines() == [
-        "ack=0 no-frame assignments=0",
-        f"ack=1 frame=160x120 rgba8={int(fnv1a64(views[0][0]), 16):x} assignments=1",
-        "responder-key=71", "ack=2 no-frame assignments=1", "responder-key=32",
-        f"ack=3 frame=160x120 rgba8={int(fnv1a64(views[1][0]), 16):x} assignments=2",
-        "saved-presented assignment=2", "ack=4 no-frame assignments=2",
-        "native-window-finished assignments=2",
-    ], run.stdout
-    assert (work / "saved.ppm").read_bytes() == views[1][1]
-    tick = check_provider_frames(bundle, views, capture_dir=work, slots=SLOTS, grid=grid)
+    check_window_success(run, work, views)
+    tick = check_provider_frames(bundle, views, capture_dir=work, slots=slots, grid=grid)
     stream = (bundle / "nuis.runtime.provider-result-stream.toml").read_text().split("[[frame]]\n")[1:]
     for i, (rgba, _, digest) in enumerate(views):
-        assert (work / f"installed-{i}.rgba").read_bytes() == rgba
         assert replies.pop(0) == ["released", str(i), str(grid[0] * grid[1] * 4), digest]
         kind, seq, request, provider, echo, payload, fence = replies.pop(0)
         assert [kind, seq, provider] == ["frame", str(i), "metal:apple-silicon-gpu"]
@@ -461,38 +608,47 @@ def check_success(work, bundle, wires, replies, run, views, grid):
         assert f'request_id = "{request}"' in stream[i].splitlines()
         assert f'completion_wire = "{fence}"' in stream[i].splitlines()
     assert replies == [["closed", "2"]], replies
-    for name in ("nuis.runtime.provider-result.0000.bin", "nuis.runtime.provider-result.0001.bin",
-                 "nuis.runtime.provider-result-stream.toml"):
-        shutil.move(bundle / name, work / name)
+    collect_results(bundle, work)
     return tick
 
 
-def exercise(scratch, probe, lane, bundle, grid):
-    target, asset = projection(bundle, grid)
-    width, height = 197, 93
-    source = pixels(width, height)
-    upload = source_upload(source, width, 0, 0, width, height, grid=grid)
-    views = [preview_result(upload, threshold=False, grayscale=g, grid=grid) for g in (False, True)]
-    original = scratch / f"{lane}.ppm"
-    original.write_bytes(ppm(width, height, source))
+def exercise(scratch, probe, lane, bundle, grid, *, slots=SLOTS, previous=DEFAULT_SLOTS, recovery=None,
+             interrupt_probe=None):
+    target, asset = projection(bundle, grid, slots)
+    if recovery or interrupt_probe:
+        assert bundle.name == "retry" and previous is None
+        check_output_files(bundle, asset, user_files())
+        prior, old = projection(bundle.parent / "control", grid, DEFAULT_SLOTS)
+        assert prior[0] != target[0] and old != asset
+        check_records(bundle, old, prior[0])
+        donor = None
+        if recovery == "mismatch":
+            # The control rendered this exact new shader, not the prior registration.
+            donor = bundle.parent / "image"
+            assert not donor.samefile(bundle)
+            assert projection(donor, grid, slots) == (target, asset)
+            check_records(donor, asset, target[0])
+        wires, frames = recover_window(scratch, probe, lane, bundle, grid, slots, target, asset,
+                                       donor=donor, interrupt_probe=interrupt_probe, recovery=recovery)
+        return target, asset, wires, frames
+    original, upload, views = window_input(scratch, lane, grid)
     first = None
     refusals = tuple(STALE) if grid == DEFAULT_GRID else ("stale-length",)
+    if previous is None:
+        refusals = ()
     for case in (*refusals, "slots"):
         assert not list(bundle.glob("nuis.runtime.provider-result*")), "expected a fresh output directory"
         work = scratch / f"{lane}-{case}"
         work.mkdir()
         old_upload = None
         if case == "stale-length":
-            old_upload = source_upload(source, width, 0, 0, width, height)
+            old_upload = source_upload(pixels(197, 93), 197, 0, 0, 197, 93)
             (work / "old-grid.rgba").write_bytes(old_upload)
-        run = subprocess.run([
-            scratch / "NativeWindow", probe, bundle, "160,120", "--registration", "reload",
-            "--input-file", original, "--require-initial-frame", "--capture-installed", work / "installed-0.rgba",
-            "--capture-installed", work / "installed-1.rgba", "--save-to", work / "saved.ppm",
-            "--check-keys", "G:5", " :49", "save",
-        ], cwd=work, capture_output=True, text=True, timeout=240,
-            env=dict(os.environ, NUIS_TEST_WINDOW_WIRE=f"capture-{case}", NUIS_TEST_BATCH_UPLOAD_DIR=str(work),
-                     NUIS_TEST_WINDOW_CONTROLS=str(work), NUIS_TRACE_PROVIDER_REQUESTS="1"))
+        env = dict(os.environ, NUIS_TEST_WINDOW_WIRE=f"capture-{case}", NUIS_TEST_BATCH_UPLOAD_DIR=str(work),
+                   NUIS_TEST_WINDOW_CONTROLS=str(work), NUIS_TRACE_PROVIDER_REQUESTS="1")
+        if case in STALE:
+            env["NUIS_TEST_STALE_SLOT"] = str(previous[0 if case == "stale-uniform" else 1])
+        run = open_window(scratch, probe, bundle, original, work, env)
         rejected = case in refusals
         assert run.returncode == (83 if rejected else 0), (case, run.returncode, run.stdout, run.stderr)
         requests = ["connect", "dispatch:0"] + ([] if rejected else ["dispatch:1", "finish:2"])
@@ -501,29 +657,71 @@ def exercise(scratch, probe, lane, bundle, grid):
         assert hello == ["hello", *target], hello
         count = 1 if rejected else 2
         assert len(list(work.glob("dispatch-*.txt"))) == len(list(work.glob("slot*.rgba"))) == count
-        wires = [check_request(work, target, upload, i, grid) for i in range(count)]
+        wires = [check_request(work, target, upload, i, grid, slots) for i in range(count)]
         if first is None:
             first = wires[0]
         assert first == wires[0]
         if rejected:
-            check_rejection(work, bundle, case, first, replies, run, old_upload=old_upload)
+            check_rejection(work, bundle, case, first, replies, run, old_upload=old_upload,
+                            slots=slots, previous=previous)
             print(f"{lane} {case}: 0 worker sends, exit 83, no frame", flush=True)
         else:
-            tick = check_success(work, bundle, wires, replies, run, views, grid)
+            tick = check_success(work, bundle, wires, replies, run, views, grid, slots)
             if grid == DEFAULT_GRID:
-                print(f"slot-delivery {lane} {delivery_digest(bundle, work, asset)}", flush=True)
-            print(f"{lane} slots {SLOTS}, grid {grid}: {asset}, {len(upload)} bytes {fnv1a64(upload)}, color + gray, "
+                print(f"slot-delivery {lane} {delivery_digest(bundle, work, asset, slots)}", flush=True)
+            print(f"{lane} slots {slots}, grid {grid}: {asset}, {len(upload)} bytes {fnv1a64(upload)}, color + gray, "
                   f"2 Metal draws, Finish(2), last tick {tick}", flush=True)
     return target, asset, wires, [fnv1a64(rgba) for rgba, _, _ in views]
 
 
-def run_pair(scratch, probe, stage0, candidate, grid):
+def run_pair(scratch, probe, stage0, candidate, grid, *, relaunched=False, recovery=None, interrupt_probe=None):
     assert not stage0.samefile(candidate)
+    if relaunched:
+        snapshots = {out: installation_snapshot(out) for out in (stage0, candidate)}
     tag = f"{grid[0]}x{grid[1]}"
-    baseline = exercise(scratch, probe, f"stage0-{tag}", stage0, grid)
-    result = exercise(scratch, probe, f"candidate-{tag}", candidate, grid)
+    # No negative probe may prime the registration before the first upgraded launch.
+    previous = None if relaunched else DEFAULT_SLOTS
+    options = dict(previous=previous, recovery=recovery, interrupt_probe=interrupt_probe)
+    baseline = exercise(scratch, probe, f"stage0-{tag}", stage0, grid, **options)
+    result = exercise(scratch, probe, f"candidate-{tag}", candidate, grid, **options)
     assert result == baseline, "different projection or dispatch across compiler lanes"
+    if relaunched:
+        for out, before in snapshots.items():
+            after = installation_snapshot(out)
+            if recovery in ("short-stream-install", "grow-stream-install"):
+                # Keep the committed results in the application for independent readback.
+                retained = set(RESULTS) if recovery == "grow-stream-install" else {RESULTS[0], RESULTS[-1]}
+                assert after.keys() - before.keys() == retained
+                for name in retained:
+                    del after[name]
+            check_session(before, after, first=False)
+            check_output_files(out, result[1], user_files())
+            check_records(out, result[1], result[0][0], result[3][0])
+        print("both relaunches: new nsdb Metal asset and first frame, installation and users unchanged")
     return result
+
+
+def run_retry_pair(scratch, probe, stage0, candidate):
+    assert not stage0.samefile(candidate)
+    users = user_files()
+    results = []
+    for lane, delivery in (("stage0", stage0), ("candidate", candidate)):
+        control, retry = delivery / "control", delivery / "retry"
+        assert not control.samefile(retry)
+        before = installation_snapshot(retry)
+        clean = exercise(scratch, probe, lane + "-clean", control, DEFAULT_GRID,
+                         slots=DEFAULT_SLOTS, previous=None)
+        actual = exercise(scratch, probe, lane + "-retry", retry, DEFAULT_GRID,
+                          slots=DEFAULT_SLOTS, previous=SLOTS)
+        assert actual == clean, f"{lane}: retry changed the projection, dispatch or pixels"
+        clean_receipt = delivery_digest(control, scratch / (lane + "-clean-slots"), clean[1], DEFAULT_SLOTS)
+        retry_receipt = delivery_digest(retry, scratch / (lane + "-retry-slots"), actual[1], DEFAULT_SLOTS)
+        assert clean_receipt == retry_receipt, f"{lane}: retry differs from the clean 2/3 delivery"
+        check_output_files(retry, actual[1], users)
+        check_session(before, installation_snapshot(retry), first=True)
+        check_records(retry, actual[1], actual[0][0], actual[3][0])
+        results.append(actual)
+    assert results[0] == results[1], "different retry projections or dispatches across compilers"
 
 
 def compare_axes(wide, tall):
@@ -546,6 +744,24 @@ if __name__ == "__main__":
         prepare(Path(sys.argv[2]), grids[sys.argv[1]])
     elif len(sys.argv) in (5, 6) and sys.argv[1] == "--materialize":
         materialize(*(Path(arg).resolve(strict=True) for arg in sys.argv[2:]))
+    elif len(sys.argv) == 6 and sys.argv[1] == "--retry":
+        retry_upgrade(*(Path(arg).resolve(strict=True) for arg in sys.argv[2:]))
+    elif len(sys.argv) == 5 and sys.argv[1] == "--upgrade-launched":
+        upgrade_launched(*(Path(arg).resolve(strict=True) for arg in sys.argv[2:]))
+    elif len(sys.argv) == 6 and sys.argv[1] in ("--return-pair", "--recovery-pair", "--mismatch-pair"):
+        paths = (Path(arg).resolve(strict=True) for arg in sys.argv[2:])
+        fault = {"--recovery-pair": "missing", "--mismatch-pair": "mismatch"}.get(sys.argv[1])
+        run_pair(*paths, DEFAULT_GRID, relaunched=True, recovery=fault)
+    elif len(sys.argv) == 7 and sys.argv[1] in ("--interrupt-pair", "--lost-frame-pair", "--lost-gray-pair",
+                                               "--lost-finish-pair", "--lost-finish-restart-pair",
+                                               "--lost-finish-restart-gray-pair", "--partial-receipt-pair",
+                                               "--stream-install-pair", "--short-stream-install-pair",
+                                               "--grow-stream-install-pair"):
+        nuis, scratch, probe, stage0, candidate = (Path(arg).resolve(strict=True) for arg in sys.argv[2:])
+        fault = sys.argv[1].removeprefix("--").removesuffix("-pair")
+        run_pair(scratch, nuis, stage0, candidate, DEFAULT_GRID, relaunched=True, recovery=fault, interrupt_probe=probe)
+    elif len(sys.argv) == 6 and sys.argv[1] == "--retry-pair":
+        run_retry_pair(*(Path(arg).resolve(strict=True) for arg in sys.argv[2:]))
     elif len(sys.argv) == 6 and sys.argv[1] == "--warm-pair":
         stage0, candidate = (Path(shutil.which(arg)).resolve() for arg in sys.argv[2:4])
         for compiler, lane in zip((stage0, candidate), sys.argv[4:]):
@@ -561,5 +777,11 @@ if __name__ == "__main__":
         run_pair(scratch, probe, stage0, candidate, grid)
     else:
         sys.exit("expected --prepare[-grid|-transposed] NEW_WORKSPACE, --warm-pair STAGE0 CANDIDATE DIR0 DIR1 "
-                 "--materialize NUIS COMPILER DELIVERY [PREVIOUS_DELIVERY] or [--grid|--grids] SCRATCH PROBE "
+                 "--materialize NUIS COMPILER DELIVERY [PREVIOUS_DELIVERY], --retry NUIS COMPILER DELIVERY "
+                 "PREVIOUS_DELIVERY, --upgrade-launched NUIS COMPILER DELIVERY, "
+                 "{--interrupt-pair|--lost-frame-pair|--lost-gray-pair|--lost-finish-pair|"
+                 "--lost-finish-restart-pair|--lost-finish-restart-gray-pair|--partial-receipt-pair|"
+                 "--stream-install-pair|--short-stream-install-pair|--grow-stream-install-pair} "
+                 "NUIS SCRATCH PROBE STAGE0_OUT CANDIDATE_OUT or "
+                 "[--grid|--grids|--retry-pair|--return-pair|--recovery-pair|--mismatch-pair] SCRATCH PROBE_OR_NUIS "
                  "STAGE0_OUT CANDIDATE_OUT [TRANSPOSED_STAGE0 TRANSPOSED_CANDIDATE]")

@@ -4,7 +4,7 @@ This file records the current practical boundary for splitting capabilities out
 of the compiler core and making them explicit through `nustar`.
 
 It was written for the historical `0.20.* -> alpha-0.0.1` handoff question and
-remains a boundary reference under `beta-0.1.0`:
+remains a boundary reference during beta:
 
 `what should already belong to stable nustar capability contracts, what is still staged or hard-coded, and how should the next split pass be judged?`
 
@@ -53,6 +53,29 @@ Short rule:
 * package registration is already the stronger stable truth
 * compiler-owned surface syntax is increasingly the replaceable convenience
   layer on top
+
+## Test-only scalar device
+
+Run `cargo test -p nuisc --lib tests_mock_device`. The [isolated registry](../../tools/nuisc/tests/fixtures/mock-device/index.toml)
+reuses the official CPU and Data manifests and binds `mod mock` to
+`lab.scalar-device`, not an inferred `official.mock`. The default registry
+does not admit the [source](../../tools/nuisc/tests/fixtures/mock-device/scale.ns).
+
+The [static test provider](../../tools/nuisc/src/lowering/tests_mock_device.rs)
+lowers one scalar expression, `sample * factor + bias`. The ordinary AST,
+NIR, scheduler and verified-YIR pipeline use the same registry root. CPU
+sends the factor through Data output/input pipes. The device multiplies
+the invocation argument on its declared `scalar` lane. A second pair of
+pipes returns the product for CPU addition. One session checks three calls
+and the exact five effects per call. A different source expression runs
+after a `.nustar` manifest round trip.
+
+Changing any of the four transfer edges to an ordinary dependency, using
+the CPU resource for multiplication, omitting the implementation or
+substituting the CPU lowering entry must fail. The test links its reference
+implementation statically; the envelope does not supply executable code.
+This is not device-machine-code generation, an Nsld/NSB launch, a physical
+completion fence or evidence that installing a manifest alone adds a domain.
 
 ## Current Contract Shape
 

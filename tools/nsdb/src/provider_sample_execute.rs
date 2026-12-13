@@ -183,13 +183,26 @@ fn execute_provider_samples_inner(
     let mut completion_records = Vec::new();
     let mut output_payloads = Vec::new();
     let mut runtime_results = Vec::new();
+    let mut receipts = Vec::new();
     for record in &matched_records {
         let adapter = select_provider_runner_adapter(&record.provider_family);
         if !adapter.real_device_capable {
             continue;
         }
-        let mut output =
-            write_provider_output_payload(output_dir, record, &adapter, runtime_invocation_count)?;
+        let (mut output, receipt) = prepare_provider_output_payload(
+            output_dir,
+            record,
+            &adapter,
+            runtime_invocation_count,
+        )?;
+        if persist_runtime_results {
+            receipts.push(receipt);
+        } else {
+            let (file_name, content) = receipt;
+            fs::write(output_dir.join(&file_name), content).map_err(|error| {
+                format!("failed to write provider output payload `{file_name}`: {error}")
+            })?;
+        }
         let mut completion = (**record).clone();
         completion.provider_output_payload_evidence = output.evidence.clone();
         completion_records.push(completion);
@@ -197,7 +210,7 @@ fn execute_provider_samples_inner(
         output_payloads.push(output);
     }
     if persist_runtime_results {
-        persist_provider_runtime_results(output_dir, &runtime_results)?;
+        persist_provider_runtime_results(output_dir, &runtime_results, &receipts)?;
     }
     if final_image_dispatch.available {
         crate::handoff::persist_provider_completion_handoff(output_dir, &completion_records)?;
@@ -379,12 +392,12 @@ struct WrittenProviderOutput {
     runtime_results: Vec<ProviderRuntimeResult>,
 }
 
-fn write_provider_output_payload(
+fn prepare_provider_output_payload(
     output_dir: &Path,
     record: &crate::model::NsdbDeviceProviderSampleRecordInfo,
     adapter: &crate::provider_runner_registry::ProviderRunnerAdapter,
     runtime_invocation_count: usize,
-) -> Result<WrittenProviderOutput, String> {
+) -> Result<(WrittenProviderOutput, (String, String)), String> {
     let file_name = provider_output_payload_file_name(&record.provider_family);
     let execution =
         execute_native_provider_outputs(output_dir, record, adapter, runtime_invocation_count)?;
@@ -400,14 +413,12 @@ fn write_provider_output_payload(
         &result_projection_evidence,
     );
     let hash = fnv1a64_hex(content.as_bytes());
-    fs::write(output_dir.join(&file_name), content).map_err(|error| {
-        format!("failed to write provider output payload `{file_name}`: {error}")
-    })?;
-    Ok(WrittenProviderOutput {
+    let output = WrittenProviderOutput {
         evidence: format!("{file_name}:hash={hash}:status=written"),
         native_outputs: execution.native_outputs,
         runtime_results: execution.runtime_results,
-    })
+    };
+    Ok((output, (file_name, content)))
 }
 
 pub(crate) fn resolve_provider_payload_path(

@@ -235,8 +235,117 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
         .evidence
         .contains("excluded both from the 44-file reports"));
     assert!(shader
+        .evidence
+        .contains("rejected an inconsistent 2/3 render inventory"));
+    assert!(shader.evidence.contains("Without repair"));
+    assert!(shader.evidence.contains("occupied Metal destination"));
+    assert!(shader
+        .evidence
+        .contains("Four partial manifest writes rolled back"));
+    assert!(shader
+        .evidence
+        .contains("rolled back after shader retirement"));
+    assert!(shader
+        .evidence
+        .contains("All 50 files per installation matched"));
+    assert!(shader.evidence.contains("Same-directory retries"));
+    assert!(shader
+        .evidence
+        .contains("matched clean 2/3 Metal deliveries"));
+    assert!(shader
+        .evidence
+        .contains("launched 2/3 installations returned to 11/7"));
+    assert!(shader.evidence.contains("four preserved nsdb records"));
+    assert!(shader.evidence.contains("49 files unchanged"));
+    assert!(shader
+        .evidence
+        .contains("restoring only the original receipt"));
+    assert!(shader.evidence.contains("different shader registration"));
+    assert!(shader.evidence.contains("mismatched-input_evidence_hash"));
+    assert!(shader
+        .evidence
+        .contains("lost dispatch 0 before worker submission"));
+    assert!(shader
+        .evidence
+        .contains("one worker send, exact GPU pixels and zero deliveries"));
+    assert!(shader
+        .evidence
+        .contains("two worker sends, one delivery and no event 3 acknowledgement"));
+    assert!(shader
+        .evidence
+        .contains("two deliveries, one Finish(2) and exit 87 per lane"));
+    assert!(shader
+        .evidence
+        .contains("preserving the published pair and all 53 files"));
+    assert!(shader
+        .evidence
+        .contains("both old payloads and their stream at both live checkpoints"));
+    assert!(shader
+        .evidence
+        .contains("Partial replacement receipt writes returned Finish/Finalization (85)"));
+    assert!(shader
+        .evidence
+        .contains("failed final stream rename after both frames and the provider receipt moved"));
+    assert!(shader.evidence.contains(
+        "Shortening from two frames to one on both lanes failed after retiring frame 1 (85)"
+    ));
+    assert!(shader
+        .evidence
+        .contains("Growing from Finish(1) to two frames failed after adding frame 1 (85)"));
+    assert!(shader
         .next_action
-        .contains("inconsistent 2/3 render inventory"));
+        .contains("runtime replay path without a live provider"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_GROW_PROVIDER_STREAM=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_SHORT_PROVIDER_STREAM=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_PROVIDER_STREAM_INSTALL=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_PARTIAL_PROVIDER_RECEIPT=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_LOST_FINISH_RESTART_GRAY=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_LOST_FINISH_RESTART=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_LOST_FINISH=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_LOST_SECOND_FRAME=1"));
+    assert!(shader
+        .validation_command
+        .contains("failed_redraw_keeps_the_presented_frame_and_committed_edit_only"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_LOST_FIRST_FRAME=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_INTERRUPT_REFRESH=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_MISMATCH_RECEIPT=1"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_WITHHOLD_RECEIPT=1"));
+    assert!(shader
+        .validation_command
+        .contains("provider_runtime_registration"));
+    assert!(shader
+        .validation_command
+        .contains("NUIS_TEST_UPGRADE_ROLLBACK=1"));
+    assert!(shader
+        .validation_command
+        .contains("rejected_render_upgrade_preserves_native_installation"));
+    assert!(shader
+        .validation_command
+        .contains("occupied_upgrade_path_preserves_native_installation"));
     assert!(shader
         .validation_command
         .contains("aot_application_bundle::tests::render_assets"));

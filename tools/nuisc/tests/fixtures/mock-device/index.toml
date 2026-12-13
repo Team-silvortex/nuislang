@@ -1,0 +1,14 @@
+[[package]]
+package_id = "official.cpu"
+manifest = "../../../../../nustar-packages/cpu.toml"
+domain_family = "cpu"
+
+[[package]]
+package_id = "official.data"
+manifest = "../../../../../nustar-packages/data.toml"
+domain_family = "data"
+
+[[package]]
+package_id = "lab.scalar-device"
+manifest = "scalar.toml"
+domain_family = "mock"

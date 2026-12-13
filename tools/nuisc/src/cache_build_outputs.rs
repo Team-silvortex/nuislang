@@ -62,6 +62,11 @@ impl BuildOutputs {
         for row in manifest.artifact_hashes {
             outputs.files.insert(output_name(root, &row.path)?);
         }
+        // Unlike native sessions, the embedded window host does not list its
+        // launch capabilities in artifact_hashes. The window frontdoor reads them.
+        if manifest.packaging_mode == "window-aot-bundle" {
+            outputs.files.insert("bundle.txt".into());
+        }
         // Native host objects are embedded in the compiled artifact but also
         // needed as separate inputs to reconstruct it on a hit.
         if manifest.packaging_mode == "native-cpu-llvm" {

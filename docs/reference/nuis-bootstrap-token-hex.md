@@ -1121,7 +1121,32 @@ project, one cache and one reusable output directory:
    lane. Remove both application trees and restore to new directories.
 8. [Test post-restore drift](#post-restore-shader-drift), repair in place,
    then [switch standalone images](nuis-artifact-file-publication-v1.md#standalone-image-replacement)
-   before repeating the window checks. Compare each lane with its own first run.
+   and [reject an inconsistent upgrade](nuis-artifact-file-publication-v1.md#rejected-render-upgrade).
+9. With debug tools and `NUIS_TEST_UPGRADE_ROLLBACK=1`, interrupt the
+   [manifest write](nuis-artifact-file-publication-v1.md#failed-upgrade-rollback)
+   and verify rollback in both installers. Then interrupt the materializer
+   [after shader retirement](nuis-artifact-file-publication-v1.md#rollback-after-shader-retirement)
+   and check the original files, including the handwritten Metal file and note.
+10. [Block the incoming Metal path](nuis-artifact-file-publication-v1.md#occupied-upgrade-destination)
+    and verify the original windows without repair. In rollback mode, also
+    [retry 2/3 in place](nuis-artifact-file-publication-v1.md#retry-after-retirement-rollback)
+    in separate fixtures, compare with clean installs, then
+    [upgrade the launched applications](nuis-artifact-file-publication-v1.md#upgrade-after-a-live-session) to 11/7.
+    To interrupt only the final provider reply after both presentations,
+    combine rollback mode with [`NUIS_TEST_LOST_FINISH=1`](nuis-artifact-file-publication-v1.md#lost-finish-receipt).
+    To also interrupt the next session before its first delivery, select
+    [`NUIS_TEST_LOST_FINISH_RESTART=1`](nuis-artifact-file-publication-v1.md#interrupted-restart-after-lost-finish)
+    instead. To present new color and interrupt the gray reply, use
+    [`NUIS_TEST_LOST_FINISH_RESTART_GRAY=1`](nuis-artifact-file-publication-v1.md#lost-gray-after-restart).
+    For a write error rather than transport loss, use
+    [`NUIS_TEST_PARTIAL_PROVIDER_RECEIPT=1`](nuis-artifact-file-publication-v1.md#partial-provider-receipt-write).
+    To fail the final rename after installing both new frames and their receipt, use
+    [`NUIS_TEST_PROVIDER_STREAM_INSTALL=1`](nuis-artifact-file-publication-v1.md#provider-stream-install-rollback).
+    To switch from two frames to one and fail after retiring the second
+    frame, use [`NUIS_TEST_SHORT_PROVIDER_STREAM=1`](nuis-artifact-file-publication-v1.md#short-provider-stream-rollback).
+    For the reverse transition from a successful `Finish(1)`, use
+    [`NUIS_TEST_GROW_PROVIDER_STREAM=1`](nuis-artifact-file-publication-v1.md#growing-provider-stream-rollback).
+    Select only one receipt scenario per run.
 
 For a device-independent check, run
 `cargo test --locked -j1 -p nuisc --lib imported_shader_slot_content_changes_the_project_cache_key`.

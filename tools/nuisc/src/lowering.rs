@@ -109,6 +109,7 @@ use bootstrap::lower_nir_to_yir_builtin_cpu;
 use bootstrap::lower_nir_to_yir_builtin_cpu_with_registry;
 #[cfg(test)]
 use bootstrap::lower_nir_to_yir_builtin_cpu_with_target;
+pub(crate) use bootstrap::register_manifest_semantics;
 use branch_effect_lowering::lower_branch_effect;
 use bridge_helpers::{lower_data_profile_send, lower_project_profile_ref};
 use call_exprs::lower_call_family_expr;
@@ -165,8 +166,7 @@ use result_nodes::{
     lower_task_result_observer_node, push_await_node,
 };
 pub(crate) use scheduler_contracts::{
-    assign_default_lanes, materialize_doc_contract_nodes,
-    materialize_registered_scheduler_contract_nodes,
+    apply_registered_scheduler_contracts, materialize_doc_contract_nodes,
 };
 use shader_exprs::lower_shader_expr;
 use shader_packets::lower_shader_packet_expr;
@@ -220,16 +220,25 @@ pub fn lower_nir_to_yir(
     nustar_manifest: &NustarPackageManifest,
     target_config: Option<&LoweringTargetConfig>,
 ) -> Result<YirModule, String> {
-    lower_nir_to_yir_with_host_entries(module, nustar_manifest, target_config, &BTreeSet::new())
+    lower_nir_to_yir_with_host_entries(
+        Path::new(crate::NUSTAR_REGISTRY_ROOT),
+        module,
+        nustar_manifest,
+        target_config,
+        &BTreeSet::new(),
+    )
 }
 
 pub(crate) fn lower_nir_to_yir_with_host_entries(
+    registry_root: &Path,
     module: &NirModule,
     nustar_manifest: &NustarPackageManifest,
     target_config: Option<&LoweringTargetConfig>,
     host_entries: &BTreeSet<String>,
 ) -> Result<YirModule, String> {
-    dispatch_nustar_lowering(module, nustar_manifest, target_config, host_entries)
+    let mut graph = dispatch_nustar_lowering(module, nustar_manifest, target_config, host_entries)?;
+    scheduler_contracts::apply_scheduler_contracts_from(&mut graph, registry_root);
+    Ok(graph)
 }
 
 fn yir_value_ownership(ty: &NirTypeRef) -> YirValueOwnership {

@@ -51,7 +51,7 @@ fn shader_fabric_plane_like_network_module() -> String {
         let uplink_payload_class: Marker<PayloadClassWindow> = data_marker("uplink_payload_class");
         let downlink_payload_class: Marker<PayloadClassWindow> = data_marker("downlink_payload_class");
         let uplink_payload_shape: Marker<PayloadShapeWindowi64> = data_marker("uplink_payload_shape");
-        let downlink_payload_shape: Marker<PayloadShapeWindowWindowi64> = data_marker("downlink_payload_shape");
+        let downlink_payload_shape: Marker<PayloadShapeWindowi64> = data_marker("downlink_payload_shape");
         let uplink_window_policy: Marker<UplinkWindowPolicy> = data_marker("uplink_window_policy");
         let downlink_window_policy: Marker<DownlinkWindowPolicy> = data_marker("downlink_window_policy");
       }

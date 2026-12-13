@@ -105,6 +105,20 @@ impl PreparedRuntimeProviderResults {
 pub(crate) fn prepare_runtime_provider_results(
     output_dir: &Path,
 ) -> Result<Option<PreparedRuntimeProviderResults>, String> {
+    prepare_results(output_dir, None)
+}
+
+pub(crate) fn prepare_native_draw_results(
+    output_dir: &Path,
+    verified_yir: &[u8],
+) -> Result<Option<PreparedRuntimeProviderResults>, String> {
+    prepare_results(output_dir, Some(&fnv1a64_hex(verified_yir)))
+}
+
+fn prepare_results(
+    output_dir: &Path,
+    verified_yir: Option<&str>,
+) -> Result<Option<PreparedRuntimeProviderResults>, String> {
     ensure_runtime_provider_manifest(output_dir)?;
     let targets = nsdb::provider_runtime_result_targets(output_dir, None)?;
     if targets.is_empty() {
@@ -113,7 +127,12 @@ pub(crate) fn prepare_runtime_provider_results(
     let [target] = targets.as_slice() else {
         return Err("runtime provider dispatch currently requires exactly one target".to_owned());
     };
-    let source_yir_path = find_source_yir(output_dir, &target.source_yir_fnv1a64)?;
+    let source = verified_yir.unwrap_or(&target.source_yir_fnv1a64);
+    let source_yir_path = find_source_yir(output_dir, source)?;
+    if source != target.source_yir_fnv1a64 {
+        // Only a verified native draw can supersede a prior session's registration.
+        refresh_provider_registration(output_dir, source)?;
+    }
     Ok(Some(PreparedRuntimeProviderResults {
         stream_path: nsdb::provider_runtime_result_stream_path(output_dir),
         source_yir_path,
@@ -122,22 +141,38 @@ pub(crate) fn prepare_runtime_provider_results(
     }))
 }
 
-fn ensure_runtime_provider_manifest(output_dir: &Path) -> Result<(), String> {
-    let path = output_dir.join(crate::artifact_device_sample::DEVICE_PROVIDER_SAMPLE_FILE_NAME);
-    match fs::symlink_metadata(&path) {
-        // Keep existing evidence, including invalid evidence, for normal admission
-        // to validate. Startup must not silently repair a tampered registration.
-        Ok(_) => return Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("cannot inspect runtime provider manifest: {error}")),
-    }
+fn runtime_trace(output_dir: &Path) -> crate::artifact_runtime_trace::HeteroRuntimeTraceSummary {
     let plan = crate::load_link_plan_for_output_dir(output_dir);
     let evidence =
         crate::artifact_doctor_mirrors::collect_backend_artifact_payload_evidence(Some(output_dir));
-    let trace = crate::artifact_runtime_trace::HeteroRuntimeTraceSummary::from_link_plan(
+    crate::artifact_runtime_trace::HeteroRuntimeTraceSummary::from_link_plan(
         plan.as_ref(),
         &evidence,
-    );
+    )
+}
+
+fn refresh_provider_registration(output_dir: &Path, verified_yir: &str) -> Result<(), String> {
+    let path = output_dir.join(crate::artifact_device_sample::DEVICE_PROVIDER_SAMPLE_FILE_NAME);
+    let previous = fs::read_to_string(&path).map_err(|err| err.to_string())?;
+    let (generated, _) =
+        runtime_trace(output_dir).render_device_provider_sample_manifest_toml(output_dir)?;
+    nsdb::verify_runtime_registration_refresh(output_dir, &previous, &generated, verified_yir)?;
+    // Leave the trace, decoders and last output alone. Only the provider can
+    // replace its output after actually executing the new request.
+    nuis_artifact::atomic_write_artifact_file(&path, generated.as_bytes())
+        .map_err(|err| format!("cannot refresh runtime provider registration: {err}"))
+}
+
+fn ensure_runtime_provider_manifest(output_dir: &Path) -> Result<(), String> {
+    let path = output_dir.join(crate::artifact_device_sample::DEVICE_PROVIDER_SAMPLE_FILE_NAME);
+    match fs::symlink_metadata(&path) {
+        // Existing evidence must pass discovery before any refresh is considered.
+        Ok(meta) if meta.is_file() => return Ok(()),
+        Ok(_) => return Err("runtime provider manifest is not a regular file".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("cannot inspect runtime provider manifest: {error}")),
+    }
+    let trace = runtime_trace(output_dir);
     if !trace.available() {
         return Ok(());
     }

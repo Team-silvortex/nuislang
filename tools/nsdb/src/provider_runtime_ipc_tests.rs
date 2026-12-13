@@ -224,6 +224,59 @@ fn request_reader_failure_is_terminal_without_retry_or_device_execution() {
 }
 
 #[test]
+fn lost_finish_reply_is_an_exchange_failure_after_publication() {
+    use std::cell::Cell;
+
+    struct LostReply<'a> {
+        published: &'a Cell<bool>,
+        pending: Vec<u8>,
+        flushed: bool,
+    }
+    impl Write for LostReply<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            assert!(self.published.get(), "reply started before publication");
+            assert!(!self.flushed, "retried after transport loss");
+            self.pending.write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            assert!(!self.flushed);
+            self.flushed = true;
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    let closed = Cell::new(false);
+    let published = Cell::new(false);
+    let mut writer = LostReply {
+        published: &published,
+        pending: Vec::new(),
+        flushed: false,
+    };
+    let error = finalize_execution(
+        &mut writer,
+        Ok(DispatchEnd::Finished(2, NativeProviderOutputs::empty())),
+        || {
+            closed.set(true);
+            Ok(())
+        },
+        |count, _| {
+            assert!(closed.get());
+            assert_eq!(count, 2);
+            assert!(!published.replace(true));
+            Ok(())
+        },
+    )
+    .unwrap_err();
+    assert!(writer.flushed && published.get());
+    let mut bytes = writer.pending.as_slice();
+    assert_eq!(Message::read_from(&mut bytes).unwrap(), Message::Closed(2));
+    assert!(bytes.is_empty());
+    assert_eq!(error.phase, RejectionPhase::Finish);
+    assert_eq!(error.sequence, 2);
+    assert_eq!(error.code, RejectionCode::Exchange);
+}
+
+#[test]
 fn cleanup_and_publication_failures_keep_typed_first_fault_and_never_acknowledge() {
     let error = complete_session(
         Err(Rejection::new(

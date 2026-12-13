@@ -50,8 +50,8 @@ pub(crate) fn handle_run_artifact_with_native_session(
         );
     }
     let read = |name: String| fs::read_to_string(output.join(name)).map_err(|e| e.to_string());
-    let module =
-        yir_syntax::parse_explicit_module(&read(format!("{}.yir", report.artifact_binary_name))?)?;
+    let yir = read(format!("{}.yir", report.artifact_binary_name))?;
+    let module = yir_syntax::parse_explicit_module(&yir)?;
     let llvm = read(format!("{}.ll", report.artifact_binary_name))?;
     let bundle = read("bundle.txt".to_owned())?;
     let live_draw = if let Some(id) = resource {
@@ -101,9 +101,11 @@ pub(crate) fn handle_run_artifact_with_native_session(
     command.args(arguments);
     if live_draw {
         use crate::artifact_runtime_provider_results::NativeDrawRun;
-        let prepared =
-            crate::artifact_runtime_provider_results::prepare_runtime_provider_results(output)?
-                .ok_or("strict draw requires a registered live provider; no fallback")?;
+        let prepared = crate::artifact_runtime_provider_results::prepare_native_draw_results(
+            output,
+            yir.as_bytes(),
+        )?
+        .ok_or("strict draw requires a registered live provider; no fallback")?;
         return Ok(match prepared.run_native_draw(&mut command)? {
             NativeDrawRun::Completed(count) => {
                 println!("  native_draw_provider_invocations: {count}");

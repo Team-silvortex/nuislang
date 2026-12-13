@@ -1,6 +1,56 @@
 #!/usr/bin/env bash
 # Compare two built compilers without sharing project caches or rebuilding Cargo.
 set -euo pipefail
+receipt_mode=
+if [[ ${NUIS_TEST_WITHHOLD_RECEIPT:-0} == 1 ]]; then receipt_mode=--reload-recovery-pair; fi
+if [[ ${NUIS_TEST_MISMATCH_RECEIPT:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-mismatch-pair
+fi
+if [[ ${NUIS_TEST_INTERRUPT_REFRESH:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-interrupt-pair
+fi
+if [[ ${NUIS_TEST_LOST_FIRST_FRAME:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-lost-frame-pair
+fi
+if [[ ${NUIS_TEST_LOST_SECOND_FRAME:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-lost-gray-pair
+fi
+if [[ ${NUIS_TEST_LOST_FINISH:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-lost-finish-pair
+fi
+if [[ ${NUIS_TEST_LOST_FINISH_RESTART:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-lost-finish-restart-pair
+fi
+if [[ ${NUIS_TEST_LOST_FINISH_RESTART_GRAY:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-lost-finish-restart-gray-pair
+fi
+if [[ ${NUIS_TEST_PARTIAL_PROVIDER_RECEIPT:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-partial-receipt-pair
+fi
+if [[ ${NUIS_TEST_PROVIDER_STREAM_INSTALL:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-stream-install-pair
+fi
+if [[ ${NUIS_TEST_SHORT_PROVIDER_STREAM:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-short-stream-install-pair
+fi
+if [[ ${NUIS_TEST_GROW_PROVIDER_STREAM:-0} == 1 ]]; then
+    [[ -z $receipt_mode ]] || { echo "choose one receipt fault per run" >&2; exit 2; }
+    receipt_mode=--reload-grow-stream-install-pair
+fi
+if [[ -n $receipt_mode && ( ${NUIS_TEST_UPGRADE_ROLLBACK:-0} != 1 || ${3:-} != --showcase-reload-slots-live ) ]]; then
+    echo "receipt recovery requires NUIS_TEST_UPGRADE_ROLLBACK=1 with --showcase-reload-slots-live" >&2
+    exit 2
+fi
 if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != --showcase-window && $3 != --showcase-window-live && $3 != --showcase-window-reject-live && $3 != --showcase-window-disconnect-live && $3 != --showcase-window-completion-live && $3 != --showcase-image && $3 != --showcase-image-live && $3 != --showcase-crop && $3 != --showcase-crop-live && $3 != --showcase-batch-live && $3 != --showcase-batch-full-live && $3 != --showcase-tile-live && $3 != --showcase-reload-live && $3 != --showcase-reload-grid-live && $3 != --showcase-reload-slots-live && $3 != --showcase-reload-size-live && $3 != --showcase-reload-gray-live && $3 != --showcase-reload-close-live && $3 != --showcase-reload-reject-live ) ]]; then
     echo "usage: bash scripts/check-token-hex-bootstrap.sh STAGE0 CANDIDATE [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-crop|--showcase-crop-live|--showcase-batch-live|--showcase-batch-full-live|--showcase-tile-live|--showcase-reload-live|--showcase-reload-grid-live|--showcase-reload-slots-live|--showcase-reload-size-live|--showcase-reload-gray-live|--showcase-reload-close-live|--showcase-reload-reject-live]" >&2
     exit 2
@@ -400,6 +450,26 @@ if [[ $# == 3 ]]; then
         done
         cmp "$work/before.digests" "$work/after.digests"
         echo "strict reload: standalone materialization preserved both 11/7 shaders, uploads and installed frames"
+        if [[ ${NUIS_TEST_UPGRADE_ROLLBACK:-0} == 1 ]]; then
+            # Leave the occupied-path controls intact. Each new 11/7 installation
+            # receives both the interrupted 2/3 upgrade and its fault-free retry.
+            python3 -B "$root/scripts/check-native-window-slots.py" --retry "$nuis" "$1" "$work/deliver-stage0" "$work/previous-stage0"
+            python3 -B "$root/scripts/check-native-window-slots.py" --retry "$nuis" "$2" "$work/deliver-candidate" "$work/previous-candidate"
+            bash "$root/scripts/check-native-window-presentation.sh" --reload-retry-pair \
+                "$work/deliver-stage0" "$work/deliver-candidate"
+            # Keep the launched 2/3 trees, including the nsdb files written by the windows.
+            python3 -B "$root/scripts/check-native-window-slots.py" --upgrade-launched "$nuis" "$1" "$work/deliver-stage0"
+            python3 -B "$root/scripts/check-native-window-slots.py" --upgrade-launched "$nuis" "$2" "$work/deliver-candidate"
+            if [[ -n $receipt_mode ]]; then
+                bash "$root/scripts/check-native-window-presentation.sh" "$receipt_mode" \
+                    "$work/deliver-stage0/retry" "$work/deliver-candidate/retry"
+            else
+                bash "$root/scripts/check-native-window-presentation.sh" --reload-return-pair \
+                    "$work/deliver-stage0/retry" "$work/deliver-candidate/retry" | tee "$work/return.log"
+                grep '^slot-delivery ' "$work/return.log" >"$work/return.digests"
+                cmp "$work/after.digests" "$work/return.digests"
+            fi
+        fi
     elif [[ $3 == --showcase-reload-size-live ]]; then
         bash "$root/scripts/check-native-window-presentation.sh" --reload-size-pair "$reference/out" "$dir/out"
     elif [[ $3 == --showcase-reload-live ]]; then

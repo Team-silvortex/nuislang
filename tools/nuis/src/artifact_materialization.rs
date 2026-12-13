@@ -59,8 +59,17 @@ fn render_artifact_materialization_json(
 
 fn materialize_artifact_bundle(input: &Path, output_dir: &Path) -> Result<Vec<PathBuf>, String> {
     let artifact = load_frontdoor_compiled_artifact(input)?;
-    nuisc::aot::validate_nuis_compiled_artifact_layout(input, &artifact)?;
+    let plan = nuisc::aot::preflight_artifact_installation(input, &artifact, output_dir)?;
     let previous = nuisc::aot::PublishedRenderAssets::capture(output_dir);
+    plan.publish(|journal| publish_bundle(&artifact, output_dir, previous, journal))
+}
+
+fn publish_bundle(
+    artifact: &nuisc::aot::NuisCompiledArtifact,
+    output_dir: &Path,
+    previous: Option<nuisc::aot::PublishedRenderAssets>,
+    journal: &mut nuis_artifact::PublicationJournal,
+) -> Result<Vec<PathBuf>, String> {
     fs::create_dir_all(output_dir)
         .map_err(|error| format!("failed to create `{}`: {error}", output_dir.display()))?;
     let envelope_path = output_dir.join("nuis.executable.envelope.toml");
@@ -71,7 +80,7 @@ fn materialize_artifact_bundle(input: &Path, output_dir: &Path) -> Result<Vec<Pa
     nuis_artifact::atomic_write_artifact_file(&binary_path, &artifact.binary_blob)
         .map_err(|error| format!("failed to write `{}`: {error}", binary_path.display()))?;
     let relocated_manifest = nuisc::aot::render_relocated_unpacked_build_manifest(
-        &artifact,
+        artifact,
         output_dir,
         &envelope_path,
         &artifact_path,
@@ -81,8 +90,7 @@ fn materialize_artifact_bundle(input: &Path, output_dir: &Path) -> Result<Vec<Pa
     relocated_artifact.build_manifest_source = relocated_manifest.clone();
     relocated_artifact.build_manifest_bytes = relocated_manifest.len();
     nuisc::aot::write_nuis_compiled_artifact(&artifact_path, &relocated_artifact)?;
-    fs::write(&manifest_path, relocated_manifest)
-        .map_err(|error| format!("failed to write `{}`: {error}", manifest_path.display()))?;
+    nuisc::aot::write_installation_manifest(journal, &manifest_path, &relocated_manifest)?;
     let mut written = vec![envelope_path, manifest_path, artifact_path, binary_path];
     written.extend(
         nuis_artifact::materialize_embedded_artifact_support(&relocated_artifact, output_dir)
@@ -109,7 +117,7 @@ fn materialize_artifact_bundle(input: &Path, output_dir: &Path) -> Result<Vec<Pa
             .map_err(|error| format!("cannot restore executable permissions: {error}"))?;
     }
     if let Some(previous) = previous {
-        previous.retire_replaced(&written)?;
+        previous.retire_with_journal(&written, journal)?;
     }
     written.sort();
     written.dedup();

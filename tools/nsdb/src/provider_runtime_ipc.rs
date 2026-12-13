@@ -18,7 +18,6 @@ use crate::{
     },
 };
 use std::{
-    fs,
     io::{Read, Write},
     path::Path,
 };
@@ -435,12 +434,12 @@ fn persist_outputs(
         "runtime_dispatch_ipc_contract",
         yir_core::provider_runtime_ipc::CONTRACT,
     );
-    persist_provider_runtime_results(output_dir, &outputs.runtime_results)?;
-    fs::write(
-        output_dir.join(provider_output_payload_file_name(&record.provider_family)),
+    let receipt = (
+        provider_output_payload_file_name(&record.provider_family),
         content,
-    )
-    .map_err(|error| format!("failed to persist live runtime output: {error}"))
+    );
+    persist_provider_runtime_results(output_dir, &outputs.runtime_results, &[receipt])?;
+    Ok(())
 }
 
 #[cfg(test)]
