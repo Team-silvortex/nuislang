@@ -12,16 +12,20 @@ pub(super) fn is_binding(n: &Node) -> bool {
     n.op.module == "shader" && n.op.instruction == "uniform_binding"
 }
 
+pub(super) fn binding_slot(kind: &str, slot: &str) -> Result<u32, String> {
+    slot.parse::<u32>()
+        .ok()
+        .filter(|s| *s <= 30)
+        .ok_or_else(|| {
+            format!("native packet {kind} requires a literal slot in 0..=30, got `{slot}`")
+        })
+}
+
 pub(super) fn operands(n: &Node) -> Result<(u32, &str), String> {
     let [slot, source] = n.op.args.as_slice() else {
         return Err("native packet uniform requires one literal slot and one window".into());
     };
-    let slot = slot
-        .parse::<u32>()
-        .ok()
-        .filter(|s| *s <= 30)
-        .ok_or("native packet uniform requires a literal slot in 0..=30")?;
-    Ok((slot, source))
+    Ok((binding_slot("uniform", slot)?, source))
 }
 
 pub(super) fn check<'a>(

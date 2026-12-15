@@ -3,6 +3,45 @@ use yir_core::{Edge, EdgeKind};
 use yir_lower_llvm::native_session::emit_registered;
 
 #[test]
+fn reload_reports_the_invalid_fragment_binding_at_the_data_handoff() {
+    let graph = super::image_module();
+    let binding = |name: &str| {
+        graph
+            .nodes
+            .iter()
+            .position(|n| {
+                n.op.full_name() == name
+                    && graph
+                        .node_lanes
+                        .get(&n.name)
+                        .is_some_and(|lane| lane == "fn:render_showcase_frame")
+            })
+            .unwrap()
+    };
+    let uniform = binding("shader.uniform_binding");
+    let storage = binding("shader.storage_binding");
+    let set = binding("shader.bind_set");
+    for (u, s, reason) in [
+        (11, 11, "uniform and storage bindings overlap at slot 11"),
+        (
+            11,
+            31,
+            "storage requires a literal slot in 0..=30, got `31`",
+        ),
+        (31, 7, "uniform requires a literal slot in 0..=30, got `31`"),
+    ] {
+        let mut invalid = graph.clone();
+        invalid.nodes[uniform].op.args[0] = u.to_string();
+        invalid.nodes[storage].op.args[0] = s.to_string();
+        for _ in 0..2 {
+            let error = emit_registered(&invalid, "reload").unwrap_err();
+            assert!(error.contains(reason), "{error}");
+            invalid.nodes[set].op.args.swap(1, 2);
+        }
+    }
+}
+
+#[test]
 fn mixed_packet_set_requires_an_ordered_bounded_snapshot() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/projects/domains/ns_nova_packet_storage");

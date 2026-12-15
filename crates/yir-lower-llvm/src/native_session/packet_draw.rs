@@ -26,42 +26,62 @@ pub(super) fn is_site(n: &Node) -> bool {
             ))
 }
 
-fn set_bindings<'a>(set: &Node, nodes: &Nodes<'a>) -> Option<(&'a Node, Option<&'a Node>)> {
-    let (_, args) = set.op.args.split_first()?;
+type Bindings<'a> = (&'a Node, Option<(&'a Node, u32)>);
+
+fn invalid_binding(n: &Node) -> String {
+    format!(
+        "native packet draw requires a single uniform bound to the same received window: {}",
+        n.name
+    )
+}
+
+fn set_bindings<'a>(set: &Node, nodes: &Nodes<'a>) -> Result<Bindings<'a>, String> {
+    let invalid = || invalid_binding(set);
+    let (_, args) = set.op.args.split_first().ok_or_else(invalid)?;
     let mut uniform = None;
     let mut storage = None;
     for id in args {
-        let b = *nodes.get(id.as_str())?;
+        let b = *nodes.get(id.as_str()).ok_or_else(invalid)?;
         if b.resource != set.resource {
-            return None;
+            return Err(invalid());
         }
         match b.op.full_name().as_str() {
             "shader.uniform_binding" if uniform.is_none() => uniform = Some(b),
             "shader.storage_binding" if storage.is_none() => storage = Some(b),
-            _ => return None,
+            _ => return Err(invalid()),
         }
     }
-    let u = uniform?;
-    let (u_slot, _) = super::packet_uniform::operands(u).ok()?;
-    if let Some(b) = storage {
+    let u = uniform.ok_or_else(invalid)?;
+    let (u_slot, _) = super::packet_uniform::operands(u)?;
+    let storage = if let Some(b) = storage {
         let [slot, _] = b.op.args.as_slice() else {
-            return None;
+            return Err(invalid());
         };
-        let slot = slot.parse::<u32>().ok()?;
-        if slot > 30 || slot == u_slot {
-            return None;
+        let slot = super::packet_uniform::binding_slot("storage", slot)?;
+        if slot == u_slot {
+            return Err(format!(
+                "native packet uniform and storage bindings overlap at slot {slot}. Choose distinct slots in 0..=30"
+            ));
         }
-    }
-    Some((u, storage))
+        Some((b, slot))
+    } else {
+        None
+    };
+    Ok((u, storage))
 }
 
-pub(super) fn matching_binding<'a>(draw: &Node, nodes: &Nodes<'a>) -> Option<&'a Node> {
+pub(super) fn matching_bindings<'a>(
+    draw: &Node,
+    nodes: &Nodes<'a>,
+) -> Result<Bindings<'a>, String> {
+    let invalid = || invalid_binding(draw);
     let [pass, window, _, _, set] = draw.op.args.as_slice() else {
-        return None;
+        return Err(invalid());
     };
-    let (pass, set) = (nodes.get(pass.as_str())?, nodes.get(set.as_str())?);
-    let pipe = set.op.args.first()?;
-    let (binding, _) = set_bindings(set, nodes)?;
+    let pass = nodes.get(pass.as_str()).ok_or_else(invalid)?;
+    let set = nodes.get(set.as_str()).ok_or_else(invalid)?;
+    let pipe = set.op.args.first().ok_or_else(invalid)?;
+    let (binding, storage) = set_bindings(set, nodes)?;
     (pass.op.full_name() == "shader.begin_pass"
         && pass.op.args.get(1) == Some(pipe)
         && set.op.full_name() == "shader.bind_set"
@@ -70,7 +90,8 @@ pub(super) fn matching_binding<'a>(draw: &Node, nodes: &Nodes<'a>) -> Option<&'a
         && [*pass, *set, binding]
             .iter()
             .all(|p| p.resource == draw.resource))
-    .then_some(binding)
+    .then_some((binding, storage))
+    .ok_or_else(invalid)
 }
 
 fn extent(pass: &Node, nodes: &Nodes<'_>) -> Result<(u32, u32), String> {
@@ -118,9 +139,9 @@ pub(super) fn check<'a>(
         "begin_pass" => {
             extent(n, &a.nodes)?;
         }
-        "bind_set"
-            if set_bindings(n, &a.nodes).is_some()
-                && n.op.args[1..].iter().all(|b| body.contains(b.as_str())) => {}
+        "bind_set" if n.op.args.iter().skip(1).all(|b| body.contains(b.as_str())) => {
+            set_bindings(n, &a.nodes)?;
+        }
         "storage_binding"
             if n.op.args.len() == 2
                 && body.contains(n.op.args[1].as_str())
@@ -128,7 +149,9 @@ pub(super) fn check<'a>(
                     .clone()
                     .any(|e| e.kind == EdgeKind::CrossDomainExchange && e.from == n.op.args[1]) => {
         }
-        "draw_instanced" if matching_binding(n, &a.nodes).is_some() => {}
+        "draw_instanced" => {
+            matching_bindings(n, &a.nodes)?;
+        }
         op if op == "observe" || op == "value" || packet_receipt::projection(op) => {
             if !packet_receipt::admits(n, &a.nodes, body)
                 || !incoming
@@ -138,12 +161,7 @@ pub(super) fn check<'a>(
                 return Err(format!("native shader.{op} requires a local frame receipt and its producer dependency: {}", n.name));
             }
         }
-        _ => {
-            return Err(format!(
-            "native packet draw requires a single uniform bound to the same received window: {}",
-            n.name
-        ))
-        }
+        _ => return Err(invalid_binding(n)),
     }
     for e in incoming {
         if body.contains(e.from.as_str()) {
@@ -325,7 +343,7 @@ pub(super) fn lower(
         ]);
         return Ok(());
     }
-    let binding = matching_binding(n, nodes).ok_or("native draw binding mismatch")?;
+    let (binding, storage_binding) = matching_bindings(n, nodes)?;
     let descriptor = bindings
         .get(&binding.name)
         .ok_or("native draw binding was not materialized")?;
@@ -346,14 +364,9 @@ pub(super) fn lower(
     let fail = fresh_block(&mut s.next_block, "draw.fail");
     let done = fresh_block(&mut s.next_block, "draw.done");
     let (slots, sent, success, receipt) = (reg(), reg(), reg(), reg());
-    let (_, storage_binding) =
-        set_bindings(nodes[n.op.args[4].as_str()], nodes).ok_or("invalid draw set")?;
     let base=format!("ptr {site}, i64 {}, i32 {slot}, ptr {out}, i64 {w}, i64 {h}, i64 {v}, i64 {i}, ptr {slots}",n.name.len());
-    let call = if let Some(b) = storage_binding {
+    let call = if let Some((b, slot)) = storage_binding {
         let (snapshot, count) = storage.snapshot(b)?;
-        let slot = b.op.args[0]
-            .parse::<u32>()
-            .map_err(|_| "invalid storage slot")?;
         format!("@nuis_native_packet_draw_v3({base}, i32 {slot}, ptr {snapshot}, i64 {count})")
     } else {
         format!("@nuis_native_packet_draw_v2({base})")

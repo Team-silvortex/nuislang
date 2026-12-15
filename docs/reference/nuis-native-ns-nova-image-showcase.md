@@ -183,6 +183,13 @@ as u32 for upload. A constant product such as `40 * 20` is folded before
 admission. An oversized product reports the requested count and limit.
 The inline shader must still declare the matching array and UV indexing.
 
+The strict native compiler checks the uniform and storage slots while
+matching a draw to its received window. If the slots coincide, the build
+reports the shared slot. An out-of-range binding reports its kind, value
+and the allowed range `0..=30`. In the showcase, check `UNIFORM_SLOT` and
+`STORAGE_SLOT` in [the image surface](../../stdlib/pixelmagic/lib/image_surface.ns).
+These checks run before packaging and require no live draw.
+
 1. [ShaderFragmentLayout](../../crates/yir-domain-shader/src/fragment_resources.rs)
    reads the emitted reflection markers. The bounded layout admits at most one
    f32x4 uniform and one contiguous read-only u32 array, in distinct slots.
