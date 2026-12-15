@@ -199,6 +199,17 @@ fn collect_project_validation_snapshot(
     None
 }
 
+fn materialize_native_package(artifact: &Path, reason: String) -> (String, String, String) {
+    (
+        "materialize_artifact".to_owned(),
+        format!(
+            "nuis materialize-artifact {} <new-output-dir>",
+            artifact.display()
+        ),
+        reason,
+    )
+}
+
 pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
     let mut source_kind = "binary".to_owned();
     let input_is_output_dir = input.is_dir() || looks_like_artifact_output_dir(input);
@@ -293,14 +304,7 @@ pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
                         binary_path.get_or_insert_with(|| root.join(&report.artifact_binary_name));
                         artifact_path = local.exists().then_some(local);
                         native_repair = Some(match &artifact_path {
-                            Some(artifact) => (
-                                "materialize_artifact".to_owned(),
-                                format!(
-                                    "nuis materialize-artifact {} <new-output-dir>",
-                                    artifact.display()
-                                ),
-                                reason,
-                            ),
+                            Some(artifact) => materialize_native_package(artifact, reason),
                             None => (
                                 "build".to_owned(),
                                 "nuis build <input> <output-dir>".to_owned(),
@@ -347,10 +351,25 @@ pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
         match nuisc::aot::verify_nuis_compiled_artifact(path) {
             Ok(report) => {
                 artifact_verified = true;
-                if binary_path.is_none() {
-                    let base = path.parent().unwrap_or_else(|| Path::new("."));
-                    binary_path = Some(base.join(report.binary_name));
+                let base = path.parent().unwrap_or_else(|| Path::new("."));
+                let sibling = base.join(report.binary_name);
+                // A standalone native package identifies its binary, but the
+                // script launcher needs a manifest for the requested input.
+                if !manifest_verified
+                    && (nuisc::aot::native_session::registration_id(&report.packaging_mode)
+                        .is_ok_and(|id| id.is_some())
+                        || nuisc::aot::resource_session::registration_id(&report.packaging_mode)
+                            .is_ok_and(|id| id.is_some()))
+                    && binary_path
+                        .as_ref()
+                        .is_none_or(|p| p == &sibling || verify_native_binary(p, &sibling).is_ok())
+                {
+                    native_repair = Some(materialize_native_package(
+                        path,
+                        "native session launch requires a verified build manifest; materialize the package and launch its output directory".to_owned(),
+                    ));
                 }
+                binary_path.get_or_insert(sibling);
             }
             Err(error) => {
                 artifact_verify_error = Some(error);

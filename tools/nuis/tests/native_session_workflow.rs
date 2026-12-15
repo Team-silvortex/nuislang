@@ -271,6 +271,47 @@ fn native_doctor_checks_the_requested_copy_and_binary_before_reporting_ready() {
 }
 
 #[test]
+#[cfg(all(
+    any(target_os = "macos", target_os = "linux"),
+    target_pointer_width = "64"
+))]
+fn native_package_without_a_manifest_cannot_prelaunch_a_sibling_binary() {
+    let project = Project::new(SOURCE);
+    project.build(None);
+    let output = project.0.join("build");
+    let pair = project.0.join("pair");
+    fs::create_dir(&pair).unwrap();
+    let artifact = pair.join("nuis.compiled.artifact");
+    let binary = pair.join("native_workflow");
+    let original = output.join("nuis.compiled.artifact");
+    fs::copy(&original, &artifact).unwrap();
+    fs::copy(output.join("native_workflow"), &binary).unwrap();
+    let alias = pair.join("alias");
+    std::os::unix::fs::symlink(&binary, &alias).unwrap();
+
+    // Direct package input is never a native script launch, even if the
+    // package is still in its original output directory.
+    for input in [&artifact, &pair, &binary, &alias, &original] {
+        rejected_before_open(project.command("run-artifact", input, SCRIPT));
+        let report = success(project.command("artifact-doctor", input, &["--json"]));
+        let json = String::from_utf8_lossy(&report.stdout);
+        assert!(json.contains("\"artifact_verified\":true"));
+        assert!(json.contains("\"binary_exists\":true"));
+        assert!(json.contains("\"ready_to_run\":false"));
+        assert!(
+            json.contains("\"artifact_closure_status\":\"blocked\""),
+            "{}",
+            input.display()
+        );
+        assert!(json.contains("\"recommended_next_step\":\"materialize_artifact\""));
+        let report = success(project.command("run-artifact", input, &["--json"]));
+        let json = String::from_utf8_lossy(&report.stdout);
+        assert!(json.contains("\"binary_resolved\":false"));
+        assert!(json.contains("\"run_artifact_prelaunch_status\":\"blocked\""));
+    }
+}
+
+#[test]
 fn native_build_run_artifact_cache_and_standalone_relocation() {
     check_workflow(SOURCE);
 }

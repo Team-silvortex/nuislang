@@ -486,6 +486,14 @@ For a differently named binary in a valid directory, inspect the directory
 to find the registered executable. The directory self-check can succeed
 even when that particular binary path is refused.
 
+Passing the native session package itself to `artifact-doctor` or
+`run-artifact --json` inspects a standalone input. A verified package can
+identify an existing sibling executable, but the script launcher still
+requires the manifest. The same rule applies when a directory contains
+only the package and its binary. Materialize the package and pass the
+restored directory to `run-artifact`. For an intact build, pass the
+original directory or manifest directly.
+
 ## Current Link Truth
 
 The current line should be described honestly:

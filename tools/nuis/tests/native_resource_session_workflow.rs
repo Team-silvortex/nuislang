@@ -311,6 +311,15 @@ fn resource_build_cache_nsb_relocation_and_binary_only_launch() {
         expected
     );
     success(project.command("verify-artifact", &artifact, &[]));
+    let doctor = success(project.command("artifact-doctor", &artifact, &["--json"]));
+    let json = String::from_utf8_lossy(&doctor.stdout);
+    assert!(json.contains("\"artifact_verified\":true"));
+    assert!(json.contains("\"artifact_closure_status\":\"blocked\""));
+    assert!(json.contains("\"recommended_next_step\":\"materialize_artifact\""));
+    assert!(json.contains(&format!(
+        "nuis materialize-artifact {} ",
+        artifact.display()
+    )));
     let relocated = project.0.join("relocated");
     success(project.command(
         "materialize-artifact",
