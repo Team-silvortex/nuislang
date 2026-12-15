@@ -86,12 +86,34 @@ fn native_64_slot_captures_build_cache_and_restore_without_sources() {
         nuisc::aot::verify_build_manifest(&output.join("nuis.build.manifest.toml")).unwrap();
     let llvm_name = format!("{}.ll", report.artifact_binary_name);
     let llvm = fs::read_to_string(output.join(&llvm_name)).unwrap();
-    let selection = llvm
-        .lines()
-        .find(|line| line.starts_with("define [64 x i64] @nuis_fn___nuis_conditional_value"))
-        .unwrap();
-    // The native helper-entry budget is an extra private pointer, not a data slot.
-    assert_eq!(selection.matches("i64 %").count(), 64, "{selection}");
+    // Follow both branches of packet in the verified build. Private helper
+    // names can change as lowering chooses how to outline each branch.
+    let yir =
+        fs::read_to_string(output.join(format!("{}.yir", report.artifact_binary_name))).unwrap();
+    let module = yir_syntax::parse_explicit_module(&yir).unwrap();
+    let mut callees = std::collections::BTreeSet::new();
+    for call in module.nodes.iter().filter(|n| {
+        n.op.full_name() == "cpu.call_owned_struct"
+            && module
+                .node_lanes
+                .get(&n.name)
+                .is_some_and(|lane| lane == "fn:packet")
+    }) {
+        let [name, _layout, args @ ..] = call.op.args.as_slice() else {
+            panic!("missing branch callee or record layout at {}", call.name);
+        };
+        assert!(callees.insert(name), "duplicate packet branch {name}");
+        assert_eq!(args.len(), 64, "{name}");
+        let prefix = format!("define [64 x i64] @nuis_fn_{name}(");
+        let signature = llvm
+            .lines()
+            .find(|line| line.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("missing LLVM definition for {name}"));
+        // Private budget pointers do not count as physical data slots.
+        assert_eq!(signature.matches("i64 %").count(), 64, "{signature}");
+        assert!(!signature.contains("i1 %"), "{signature}");
+    }
+    assert_eq!(callees.len(), 2, "{callees:?}");
     assert!(!llvm.contains("call ptr @nuis_scheduler_owned_aggregate_alloc_v1("));
     assert!(!llvm.contains("call void @nuis_scheduler_owned_aggregate_drop_v1("));
     let expected = verify_runs(&project, &output);
