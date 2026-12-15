@@ -189,6 +189,88 @@ fn rejected_before_open(output: Output) {
 }
 
 #[test]
+#[cfg(all(
+    any(target_os = "macos", target_os = "linux"),
+    target_pointer_width = "64"
+))]
+fn native_doctor_checks_the_requested_copy_and_binary_before_reporting_ready() {
+    let project = Project::new(SOURCE);
+    project.build(None);
+    let build = project.0.join("build");
+    let copy = project.0.join("copy");
+    fs::create_dir(&copy).unwrap();
+    let inspect = |path: &Path| {
+        let result = success(project.command("artifact-doctor", path, &["--json"]));
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let blocked = |path: &Path, reason: &str| {
+        let json = inspect(path);
+        assert!(
+            json.contains("\"ready_to_run\":false"),
+            "{}",
+            path.display()
+        );
+        assert!(json.contains("\"artifact_closure_status\":\"blocked\""));
+        assert!(json.contains(reason));
+        assert!(!json.contains("\"recommended_next_step\":\"run_native_session_script\""));
+        json
+    };
+    let manifest = copy.join("nuis.build.manifest.toml");
+    fs::copy(build.join("nuis.build.manifest.toml"), &manifest).unwrap();
+    let reason = "outside the requested bundle";
+    let only_manifest = blocked(&manifest, reason);
+    assert!(only_manifest.contains("\"artifact_exists\":false"));
+    assert!(only_manifest.contains("\"binary_exists\":false"));
+    assert!(only_manifest.contains("\"recommended_next_step\":\"build\""));
+
+    let artifact = copy.join("nuis.compiled.artifact");
+    fs::copy(build.join("nuis.compiled.artifact"), &artifact).unwrap();
+    let binary = copy.join("native_workflow");
+    fs::copy(build.join("native_workflow"), &binary).unwrap();
+    for path in [&copy, &manifest, &binary] {
+        let json = blocked(path, reason);
+        assert!(json.contains("\"self_check_ready\":false"));
+        assert!(json.contains("\"artifact_verified\":true"));
+        assert!(json.contains("\"binary_exists\":true"));
+        assert!(json.contains(&format!("\"output_dir\":\"{}\"", copy.display())));
+        assert!(json.contains(&format!(
+            "nuis materialize-artifact {} ",
+            artifact.display()
+        )));
+    }
+    for verb in ["build-report", "run-artifact"] {
+        let result = success(project.command(verb, &copy, &["--json"]));
+        let json = String::from_utf8_lossy(&result.stdout);
+        assert!(json.contains("\"ready_to_run\":false"));
+        assert!(json.contains(reason));
+        if verb == "run-artifact" {
+            assert!(json.contains("\"binary_resolved\":false"));
+            assert!(json.contains("\"binary_path\":null"));
+            assert!(json.contains("\"run_artifact_prelaunch_status\":\"blocked\""));
+        } else {
+            assert!(json.contains("\"self_check_ready\":false"));
+        }
+    }
+    let alternate = build.join("alternate");
+    fs::copy(build.join("native_workflow"), &alternate).unwrap();
+    let wrong = blocked(&alternate, "binary does not match");
+    assert!(wrong.contains("\"recommended_next_step\":\"artifact_doctor\""));
+
+    let restored = project.0.join("restored");
+    success(project.command(
+        "materialize-artifact",
+        &artifact,
+        &[restored.to_str().unwrap()],
+    ));
+    for path in [build.join("../build"), restored.join("native_workflow")] {
+        let json = inspect(&path);
+        assert!(json.contains("\"ready_to_run\":true"));
+        assert!(json.contains("\"self_check_ready\":true"));
+        assert!(json.contains("\"recommended_next_step\":\"run_native_session_script\""));
+    }
+}
+
+#[test]
 fn native_build_run_artifact_cache_and_standalone_relocation() {
     check_workflow(SOURCE);
 }

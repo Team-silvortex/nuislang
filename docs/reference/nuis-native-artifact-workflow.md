@@ -470,6 +470,22 @@ Short reading rule:
 * self-contained Nsld `.nsb` image output is now a real Nsld-owned output
   boundary, but it is not yet the same thing as an OS-native executable
 
+### Native Session Copies
+
+For native scalar and resource sessions, `artifact-doctor` checks the same
+resolved output directory and explicitly requested binary as the session
+launcher. A copied build manifest can still verify against the original
+directory while that directory exists. In that case `manifest_verified`
+describes the recorded files. The copy has `ready_to_run=false` and the
+doctor reports the copy's own artifact and binary inventory.
+
+If the copy has a verified `nuis.compiled.artifact`, use
+`nuis materialize-artifact copy/nuis.compiled.artifact restored` to generate
+a manifest for the new directory. Without the bundle, rebuild from source.
+For a differently named binary in a valid directory, inspect the directory
+to find the registered executable. The directory self-check can succeed
+even when that particular binary path is refused.
+
 ## Current Link Truth
 
 The current line should be described honestly:

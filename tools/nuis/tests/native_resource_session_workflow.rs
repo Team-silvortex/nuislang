@@ -175,6 +175,15 @@ fn resource_build_cache_nsb_relocation_and_binary_only_launch() {
     ));
     let doctor = success(project.command("artifact-doctor", &output, &["--json"]));
     assert!(String::from_utf8_lossy(&doctor.stdout).contains("run_native_resource_session_script"));
+    let copy = project.0.join("copied");
+    fs::create_dir(&copy).unwrap();
+    fs::copy(&manifest_path, copy.join("nuis.build.manifest.toml")).unwrap();
+    let doctor = success(project.command("artifact-doctor", &copy, &["--json"]));
+    let json = String::from_utf8_lossy(&doctor.stdout);
+    assert!(json.contains("\"ready_to_run\":false"));
+    assert!(json.contains("\"self_check_ready\":false"));
+    assert!(json.contains("outside the requested bundle"));
+    rejected(project.command("run-artifact", &copy, SCRIPT));
 
     let bundle = fs::read_to_string(output.join("bundle.txt")).unwrap();
     nuisc::aot::resource_session::verify_checkpoint(
