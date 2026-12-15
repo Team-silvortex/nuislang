@@ -214,15 +214,8 @@ mod cpu Main {
 
 #[test]
 fn build_command_writes_project_compile_outputs() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "build_command_smoke",
-        r#"
-name = "build_command_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -261,6 +254,11 @@ mod cpu Main {
             .expect("manifest verifies");
     assert_eq!(manifest_report.artifact_schema, "nuis-compiled-artifact-v1");
     assert_eq!(manifest_report.artifact_binary_name, "build_command_smoke");
+    assert_eq!(
+        manifest_report.cpu_target_abi,
+        nuisc::aot::host_cpu_build_target().abi
+    );
+    assert!(!manifest_report.cpu_target_cross);
 }
 
 #[test]
@@ -339,15 +337,8 @@ fn release_check_rejects_locked_project_without_synchronized_galaxy_cache() {
 
 #[test]
 fn run_artifact_executes_binary_from_manifest_input() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_smoke",
-        r#"
-name = "run_artifact_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn text_handle_helper() -> i64 {
@@ -574,15 +565,8 @@ fn cli_pgm_threshold_binary_writes_mask_pgm_output_file() {
 
 #[test]
 fn artifact_doctor_json_reports_ready_to_run_for_built_output() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "artifact_doctor_smoke",
-        r#"
-name = "artifact_doctor_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn text_handle_helper() -> i64 {

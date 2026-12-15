@@ -242,6 +242,20 @@ fn write_temp_project_fixture(
     root
 }
 
+// These frontdoor tests build local CPU executables. Keep an explicit ABI
+// selection so the reports exercise the same validation on each host.
+fn write_temp_host_cpu_project(name: &str, entry_source: &str) -> test_dirs::TestDir {
+    let abi = nuisc::aot::host_cpu_build_target().abi;
+    let manifest = format!(
+        r#"name = "{name}"
+entry = "main.ns"
+modules = ["main.ns"]
+abi = ["cpu={abi}"]
+"#
+    );
+    write_temp_project_fixture(name, &manifest, entry_source)
+}
+
 fn assert_checked_in_tooling_project_runs(project_root: &str, output_label: &str) {
     let project_root = checked_in_path(project_root);
     let output_dir = temp_dir(output_label);

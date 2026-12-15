@@ -2,15 +2,8 @@ use super::*;
 
 #[test]
 fn run_artifact_json_reports_ready_after_final_pipeline_exists() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_json_ready_nsld_smoke",
-        r#"
-name = "run_artifact_json_ready_nsld_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -180,15 +173,8 @@ mod cpu Main {
 
 #[test]
 fn run_artifact_json_blocks_missing_backend_payload_replay_gate() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_pending_hetero_closure",
-        r#"
-name = "run_artifact_pending_hetero_closure"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -259,15 +245,8 @@ mod cpu Main {
 
 #[test]
 fn run_artifact_json_blocks_self_contained_route_until_nsld_handoff_exists() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_self_contained_without_handoff_smoke",
-        r#"
-name = "run_artifact_self_contained_without_handoff_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -304,15 +283,8 @@ mod cpu Main {
 
 #[test]
 fn run_artifact_accepts_ready_nsld_entrypoint_when_legacy_binary_is_missing() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_nsld_entrypoint_without_legacy_binary",
-        r#"
-name = "run_artifact_nsld_entrypoint_without_legacy_binary"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -344,15 +316,8 @@ mod cpu Main {
 
 #[test]
 fn run_artifact_accepts_self_contained_nsld_handoff_without_host_binary_fallback() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_self_contained_ready_handoff",
-        r#"
-name = "run_artifact_self_contained_ready_handoff"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -387,15 +352,8 @@ mod cpu Main {
 
 #[test]
 fn run_artifact_json_blocks_nsld_prelaunch_when_entrypoint_stub_is_missing() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_json_missing_entrypoint_smoke",
-        r#"
-name = "run_artifact_json_missing_entrypoint_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -443,15 +401,8 @@ mod cpu Main {
 
 #[test]
 fn run_artifact_json_blocks_nsld_prelaunch_when_entrypoint_protocol_is_missing() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_json_bad_entrypoint_protocol_smoke",
-        r#"
-name = "run_artifact_json_bad_entrypoint_protocol_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {

@@ -141,15 +141,8 @@ mod cpu Main {
 
 #[test]
 fn workflow_json_reports_link_plan_for_built_project_output() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "workflow_json_built_smoke",
-        r#"
-name = "workflow_json_built_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -346,15 +339,8 @@ mod cpu Main {
 
 #[test]
 fn workflow_json_reports_ready_nsld_next_action_for_complete_final_tail() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "workflow_json_ready_nsld_smoke",
-        r#"
-name = "workflow_json_ready_nsld_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -571,15 +557,8 @@ mod cpu Main {
 
 #[test]
 fn workflow_json_blocks_replay_when_hetero_closure_is_pending() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "workflow_json_pending_hetero_closure",
-        r#"
-name = "workflow_json_pending_hetero_closure"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -699,15 +678,8 @@ mod cpu Main {
 
 #[test]
 fn workflow_json_reports_self_check_failure_for_damaged_output_dir() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "workflow_json_damaged_output",
-        r#"
-name = "workflow_json_damaged_output"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
