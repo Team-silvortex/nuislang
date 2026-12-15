@@ -836,6 +836,36 @@ The 44 installed files and two user files retained their identities.
 This verifies rollback on a returned filesystem error and disk readback,
 not crash recovery or execution of the recovered stream by a replay client.
 
+## Replaying the recovered pair
+
+The [growth command](#growing-provider-stream-rollback) now runs a separate
+[replay consumer](../../tools/nuis/examples/reload_replay.rs) after each
+successful restart, before temporary files disappear. It uses the installed
+YIR, the P6 passed to the restart and the committed stream. The embedded
+`reload` callbacks read the input on their calling thread. The strict native
+window still requires a live provider.
+
+The first redraw and Space must reproduce the two installed RGBA8 buffers
+byte for byte. G changes the filter without a new completion. The
+[paired check](../../scripts/native_slot_window.py) compares the draw node,
+resource and recorded ticks in order. Successful close requires an empty
+replay queue. A private copy with the color bytes in the second payload
+must fail identity checking before open. Both attempts preserve the installation.
+
+To read an existing capture independently, keep the manifest alongside its
+two payloads and the original `installed-0.rgba` and `installed-1.rgba` in
+`$CAPTURES`. Run from the repository root.
+
+```sh
+cargo run --locked -p nuis --example reload_replay -- \
+  "$BUNDLE/ns_nova_image_showcase.yir" "$INPUT_PPM" \
+  "$BUNDLE/nuis.runtime.provider-result-stream.toml" "$CAPTURES"
+```
+
+Synthetic inputs can exercise this reader on Linux. The historical M2 run
+above predates the replay check. Acceptance still requires both compiler
+lanes to replay the publications from their own live recovery runs.
+
 ## Regression Coverage
 
 Tests cover retained identities, streaming bytes/permissions, injected partial

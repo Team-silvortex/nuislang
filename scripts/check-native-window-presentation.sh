@@ -94,6 +94,9 @@ if [[ ${1:-} == --reload-slots-pair || ${1:-} == --reload-grid-pair ]]; then
     exit
   fi
   build_wire_probe
+  if [[ $slot_mode == --grow-stream-install-pair ]]; then
+    cargo build --locked -j1 -p nuis --example reload_replay
+  fi
   args=("$scratch" "$target/debug/examples/window_wire_probe" "$stage0" "$candidate")
   if [[ $slot_mode == --interrupt-pair || $slot_mode == --lost-*-pair ||
         $slot_mode == --partial-receipt-pair || $slot_mode == --stream-install-pair ||

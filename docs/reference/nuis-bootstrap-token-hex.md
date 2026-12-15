@@ -1007,46 +1007,33 @@ Neither empty query created a file.
 
 ### Relocated fragment slots
 
-On Apple Silicon with a desktop session, use the compiler pair from
-[Reproduce or roll back](#reproduce-or-roll-back):
+Use the [compiler pair](#reproduce-or-roll-back) on an Apple Silicon desktop.
 
 ```sh
 bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-reload-slots-live
 ```
 
-The [slot check](../../scripts/check-native-window-slots.py) makes each compiler
-its own project and Galaxy tree. It changes only `UNIFORM_SLOT` and
-`STORAGE_SLOT` in [PixelMagicImageSurface](../../stdlib/pixelmagic/lib/image_surface.ns)
-**before compilation**. Each build compares its CPU source byte for byte with
-the checked-in showcase. The qualified host arguments and the inline
-`nuis_const(NAME, slot)` declarations must resolve to matching numeric slots.
-Uniform 11 and storage 7 reverse the numerical order of the original 2 and 3.
-The checked-in default, manifests and emitted assets are not patched.
+The [slot check](../../scripts/check-native-window-slots.py) gives each compiler a private
+project and Galaxy tree. It changes only `UNIFORM_SLOT` and `STORAGE_SLOT` in
+[PixelMagicImageSurface](../../stdlib/pixelmagic/lib/image_surface.ns) from 2/3 to 11/7
+before compiling. Both CPU sources must match the original. Host arguments and inline
+`nuis_const(NAME, slot)` declarations must agree. Manifests and emitted assets stay intact.
 
-Run each compiler from its private directory so it sees that directory's
-`stdlib`. The script does this in a subshell. For source-tree builds,
-[`nuisc`](../../tools/nuisc/src/aot_native_runner.rs) and
-[`yir-pack-aot`](../../tools/yir-pack-aot/src/host_runtime_library.rs)
-select their own Cargo manifests for the packager and runtime host.
-Relative input and output paths still belong to the application. Its
-directory need not be in the repository and can contain an unrelated
-Cargo workspace. This path still requires Cargo and the toolchain sources.
+Each subshell selects its own `stdlib` and relative paths. Source builds require Cargo and
+the toolchain sources. [nuisc](../../tools/nuisc/src/aot_native_runner.rs) and
+[yir-pack-aot](../../tools/yir-pack-aot/src/host_runtime_library.rs) use their own manifests,
+so an application may live outside the repo or inside an unrelated Cargo workspace.
 
-The full command also checks [shader-only cache invalidation](#shader-only-cache-invalidation).
-The checker follows the projected draw back to its YIR bind set and packet,
-checks the normalized WGSL declarations, verifies the Metal asset hash,
-reflection and buffer parameters, then checks the incoming dispatch against
-that same target. For already built variants with no previous result stream,
-run only the window comparison (this skips the compiler cache check):
+The check tracks the YIR bind set and packet through normalized WGSL, Metal asset hash,
+reflection, buffer parameters and dispatch. For fresh bundles without a result stream,
+skip [cache invalidation](#shader-only-cache-invalidation) and run the window check alone.
 
 ```sh
 bash scripts/check-native-window-presentation.sh --reload-slots-pair "$STAGE0_OUT" "$CANDIDATE_OUT"
 ```
 
-Each bundle runs three fresh sessions. In the first two the test-only probe
-records the original request, then changes just one resource name before
-provider preflight. The send counter observes successful worker transport
-sends, not incoming requests or close messages.
+Each row starts a fresh session. In the first two the probe records the request and changes
+one resource name before preflight. Only successful worker dispatch sends count.
 
 | Live arguments | Worker sends | Window outcome |
 | --- | ---: | --- |
@@ -1054,19 +1041,13 @@ sends, not incoming requests or close messages.
 | Uniform 11, storage 3 | 0 | Storage rejection, exit 83 |
 | Uniform 11, storage 7 | 2 | Color, G then Space for gray, save, `Finish(2)` |
 
-**M2, 2026-12-13.** On base `e62d911b` with working-tree changes, stage0
-verified both cold builds. The handoffs, LLVM, render projection and Metal
-source matched. Both rejected sessions in each lane ended at dispatch 0
-without a retry, upload carrier, installation, saved file or published stream.
-The unchanged bundles then rendered a 197x93 P6. Both draws used the same
-3072 bytes sampled independently at 32x24 (FNV-1a `0x6243173e17d201a9`).
-Only the uniform's gray bit changed. The Metal asset was `0x9ce1fa445fb90c78`.
-Each reply matched the corresponding receipt and 160x120 installed RGBA
-pixels; the second physical completion advanced and the saved P6 was gray.
-This checks slot selection, not a variable storage extent or a second backend.
-
-The full bootstrap gate ran from fresh temporary directories after the Cargo
-workspace fix. Clock values identify this run, not a performance threshold.
+**M2, 2026-12-13.** Stage0 verified both cold builds on `e62d911b` with local edits.
+Handoffs, LLVM, render projection and Metal source matched. Both refusals in each lane
+ended at dispatch 0 without retry, upload carrier, installation, save or publication.
+The same bundles rendered a 197x93 P6 twice. Independent 32x24 samples matched
+(3072 bytes, FNV-1a `0x6243173e17d201a9`). Only the gray bit changed. Metal asset `0x9ce1fa445fb90c78`
+produced matching replies, receipts and installed 160x120 pixels. The second completion
+advanced and Save wrote gray. These ticks identify the fresh run after the Cargo workspace fix.
 
 | Compiler | SHA-256 | Last Metal completion tick |
 | --- | --- | ---: |
@@ -1075,14 +1056,11 @@ workspace fix. Clock values identify this run, not a performance threshold.
 
 ### Shared slot declarations
 
-**M2, 2026-12-13.** Repeating the [slot check](#relocated-fragment-slots)
-with only the two shader constants changed preserved the earlier 11/7 Metal
-asset (`0x9ce1fa445fb90c78`) and 3072-byte upload (`0x6243173e17d201a9`).
-The CPU source matched the original in both private trees. Stage0 verified
-both manifests and the cold handoffs and LLVM matched. Each lane separately
-rejected an old uniform and an old storage slot with exit 83, zero worker
-sends and no delivered frame. Both reopened the same bundle and installed
-one color and one gray frame from two Metal draws, ending at `Finish(2)`.
+**M2, 2026-12-13.** Fresh [slot checks](#relocated-fragment-slots) changing only the two
+shader constants reproduced the 11/7 Metal asset, upload and all three outcomes above.
+Both CPU sources, cold handoffs and LLVM matched. Stage0 verified both manifests.
+For the separate [recovery and replay check](nuis-artifact-file-publication-v1.md#replaying-the-recovered-pair)
+use the same compiler pair with the stream growth flags.
 
 | Compiler | SHA-256 | Last Metal completion tick |
 | --- | --- | ---: |
