@@ -70,6 +70,8 @@ pub(super) fn parse(
         {
             return Err("document paths must immediately precede their event".into());
         }
+        // Path options increase the argument allowance, not the event budget.
+        let has_event_slot = events.len() < MAX_EVENTS;
         match option {
             "--application-session" if selected.is_none() => selected = Some(*value),
             "--input-file" if file.is_none() && !value.is_empty() => file = Some((*value).into()),
@@ -83,7 +85,12 @@ pub(super) fn parse(
             "--event-frame-output" if destination.is_none() && !value.is_empty() => {
                 destination = Some((*value).into());
             }
-            "--event-args" if events.len() < MAX_EVENTS => {
+            "--event-args" | "--export-source" if !has_event_slot => {
+                return Err(format!(
+                    "native application script exceeds its input bounds (maximum {MAX_EVENTS} events including source exports)"
+                ));
+            }
+            "--event-args" => {
                 let args = values(value, &kinds[1][state_slots..])?;
                 events.push(match (source.take(), destination.take()) {
                     (None, None) => ScriptEvent::Call(args),
@@ -100,7 +107,7 @@ pub(super) fn parse(
                     _ => return Err("document events require a unique output path".into()),
                 });
             }
-            "--export-source" if events.len() < MAX_EVENTS && !value.is_empty() => {
+            "--export-source" if !value.is_empty() => {
                 let path = PathBuf::from(value);
                 if !outputs.insert(path.clone()) {
                     return Err("source export needs a unique output path".into());
@@ -194,6 +201,15 @@ pub(super) fn values(raw: &str, kinds: &[ScalarKind]) -> Result<Vec<Value>, Stri
 mod tests {
     use super::*;
 
+    fn assert_event_limit(result: Result<Script, String>) {
+        let error = result.err().expect("a 65th event must fail before open");
+        assert!(
+            error.contains("native application script exceeds its input bounds")
+                && error.contains("64 events including source exports"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn file_option_preserves_the_script_event_budget() {
         let kinds = [vec![], vec![], vec![]];
@@ -217,7 +233,7 @@ mod tests {
             matches!(parsed.input, EventInput::Script { events, .. } if events.len() == MAX_EVENTS)
         );
         args.extend(["--event-args", ""]);
-        assert!(parse(&args, "window", &kinds, 0).is_err());
+        assert_event_limit(parse(&args, "window", &kinds, 0));
     }
 
     #[test]
@@ -393,7 +409,7 @@ mod tests {
         tail.extend(["--export-source", "raw"]);
         assert!(parse_tail(&tail).is_ok());
         tail.extend(["--export-source", "another"]);
-        assert!(parse_tail(&tail).is_err());
+        assert_event_limit(parse_tail(&tail));
     }
 
     #[test]
