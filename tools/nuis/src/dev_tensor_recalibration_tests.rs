@@ -53,7 +53,7 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
     assert!(resource.blocker.contains("rebinding captured values"));
     assert!(resource
         .next_step
-        .contains("readback local between a guarded store and its checked return"));
+        .contains("one projected readback local between guarded stores and a checked return"));
     assert!(resource
         .next_step
         .contains("constructor order, owner availability, selected-only reads"));
@@ -109,7 +109,7 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
         .contains("Canonical boolean negation now crosses pure resource branch prefixes directly"));
     assert!(resource
         .blocker
-        .contains("projected readback local after the write remains outside"));
+        .contains("two consecutive projected readbacks remain outside"));
     assert!(resource
         .evidence
         .contains("Direct inline bool conditions now requeue one hygienic exact-bool snapshot"));
@@ -121,7 +121,10 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
     ));
     assert!(resource
         .next_action
-        .contains("preserve the projected readback local after a guarded store"));
+        .contains("keep the load after all stores"));
+    assert!(resource
+        .evidence
+        .contains("returns widths 9 and 18 while moving the saved pixels"));
     assert!(resource
         .evidence
         .contains("index completion before value entry"));

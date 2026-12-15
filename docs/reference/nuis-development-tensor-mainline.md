@@ -275,9 +275,11 @@ State fields using local-record operands now retain field-order ownership checks
 Checked Err codes now reuse the block-local proof before terminal cleanup.
 Terminal checked errors and checked mixed-State returns now carry only needed scalar
 leaves across a preceding resource guard. Index and value may both guard
-resource reads; they finish in source order before one buffer write. A separate
-readback declaration using the prior record is not covered. Scalar
-selection alone does not make eager evaluation safe.
+resource reads and finish in source order before one buffer write. One
+[projected i64 readback](nuis-native-resource-short-circuit-v1.md#projected-readback-after-a-guarded-store)
+can use an earlier record field after the writes. The read stays at its
+declaration. Two successive readback locals remain outside the proof.
+Scalar selection alone does not make eager evaluation safe.
 Capture/closure bounds and the active/95 score remain unchanged.
 The original early/10 frame score is superseded by the December review above.
 

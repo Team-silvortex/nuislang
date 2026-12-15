@@ -142,6 +142,16 @@ fn guarded_pixel_write_and_projected_state_survive_source_free_delivery() {
 }
 
 #[test]
+fn projected_readback_local_survives_source_free_delivery() {
+    let source = guarded_pixel_source();
+    let original = "return Result.Ok(Canvas { width: prior.width,";
+    assert_eq!(source.matches(original).count(), 1);
+    let readback = r#"let observed: i64 = load_at(pixels, cursor) - color + prior.width;
+        return Result.Ok(Canvas { width: observed,"#;
+    delivery(&source.replacen(original, readback, 1));
+}
+
+#[test]
 fn lazy_pixel_store_value_survives_source_free_delivery() {
     let source = guarded_pixel_source();
     let eager = "color + bias(ok)";

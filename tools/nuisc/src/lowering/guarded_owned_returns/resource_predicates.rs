@@ -362,14 +362,20 @@ fn admitted(
 }
 
 fn bounded(value: &NirExpr) -> Option<bool> {
-    bounded_tree(value, false)
+    bounded_tree(value, false).map(|reads| reads.load || reads.length)
 }
 
-fn bounded_tree(value: &NirExpr, owned_return: bool) -> Option<bool> {
+#[derive(Default)]
+struct ResourceReads {
+    load: bool,
+    length: bool,
+}
+
+fn bounded_tree(value: &NirExpr, owned_return: bool) -> Option<ResourceReads> {
     // Bound the original tree before recursive type checking or cloning it.
     let mut work = vec![(value, 0)];
     let mut visited = 0;
-    let mut reads = false;
+    let mut reads = ResourceReads::default();
     let mut logical_edges = 0;
     while let Some((value, depth)) = work.pop() {
         visited += 1;
@@ -388,12 +394,12 @@ fn bounded_tree(value: &NirExpr, owned_return: bool) -> Option<bool> {
                 work.push((lhs, depth + 1));
             }
             NirExpr::LoadAt { buffer, index } => {
-                reads = true;
+                reads.load = true;
                 work.push((buffer, depth + 1));
                 work.push((index, depth + 1));
             }
             NirExpr::BytesLen(value) | NirExpr::BufferLen(value) => {
-                reads = true;
+                reads.length = true;
                 work.push((value, depth + 1));
             }
             NirExpr::Call { args, .. } => {
