@@ -1,4 +1,4 @@
-use super::{AstBinaryOp, Token};
+use super::Token;
 
 #[cfg(nuis_token_hex_native)]
 pub(super) fn symbol_pair_reply(
@@ -16,11 +16,11 @@ pub(super) fn symbol_pair_reply(
     unsafe { leaf(i64::from(*first as u32), second) }
 }
 
-pub(super) fn checked_pick(
+pub(super) fn checked_pick<T>(
     rest: &[Token],
-    op: AstBinaryOp,
+    op: T,
     spelling: &[char],
-) -> Result<Option<(AstBinaryOp, usize)>, String> {
+) -> Result<Option<(T, usize)>, String> {
     if !spelling
         .iter()
         .enumerate()

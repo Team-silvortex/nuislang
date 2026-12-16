@@ -55,18 +55,26 @@ tighter levels in a comparison operand. It takes one symbol scalar and a
 level (1 for `^`, 2 for `+` or `-`, 3 for `*`, `/` or `%`). Zero leaves the
 cursor in place. Tags 1 through 6 select those operators in order. Rust
 checks the spelling and level before consuming a token and still builds the
-left-associated tree. Prefix negation, dereference and compound assignment
-keep their own parsers. A speculative expression parse can be rolled back
+left-associated tree. Prefix negation and dereference keep their own
+parsers. A speculative expression parse can be rolled back
 before an assignment, so a trace alone does not establish the final AST.
 Both leaves come from one cold seed invocation. This is a private compiler
 interface and leaves the bootstrap language subset and stage handoff intact.
 
 The next precedence level calls [`equality_op.ns`](../../tools/nuisc/components/equality_op.ns)
 for `==` and `!=`. It uses the same two-symbol input and never consumes a
-lone `=` or `!`. Statement assignment and prefix negation keep their own
-parsers. For example, `flag = !other;` is an assignment, whereas
+lone `=` or `!`. For example, `flag = !other;` is an assignment, whereas
 `flag == !other` compares against a negated operand. Stage0 recognizes both
 relational and equality operators directly from the Rust token slice.
+
+After a potential assignment target the seeded statement parser calls
+`assignment_op_v1` from the same equality module. It returns zero for
+no match, including `==` and `!=`. Tags 1 through 6 select `=`, `+=`, `-=`,
+`*=`, `/=` and `%=` in order. Rust checks the full spelling before advancing,
+including the second token when the leaf selects a single `=`. The parser
+still checks the target and expands compound assignment. The
+`statement-parse` trace distinguishes this selection from expression
+lookahead. The two leaves share one seed compilation.
 
 [`logical_op.ns`](../../tools/nuisc/components/logical_op.ns) recognizes
 pairs of ampersands or pipes. The AND and OR parser levels consume only their
@@ -94,6 +102,9 @@ application runtime is linked.
 
 Selection belongs to the **compiler builder**, not the application manifest.
 The opt-in retains its original `NUISC_TOKEN_HEX_STAGE0` name.
+The builder uses ordinary `nuisc compile` for these private leaves. Their
+`@export` names remain outside the [v8 allowlist](nuis-bootstrap-language-subset.md)
+and `bootstrap-check` still rejects them with `NBS004`.
 An ordinary Cargo build still produces the Rust implementation without a
 previous Nuis compiler or extra LLVM tools. In both compilers, the independent
 Rust reader checks the written payload against source and canonical encoding.
@@ -161,11 +172,11 @@ The [arithmetic probe](../../scripts/bootstrap/fixtures/arithmetic_ops.ns)
 requires all six selections during both `check` and cold `compile`. Both
 executables must return 23, with identical handoffs and LLVM IR. Each
 operator missing its right operand must give the same diagnostic on both paths.
-The equality component's standalone entry mixes assignment, negation,
-comparisons and both equality operators (with comments between their tokens).
+The equality component's standalone entry mixes all six assignments, negation,
+comparisons and both equality operators (including comments between tokens).
 Both compilers must produce identical handoffs and executables returning 12.
-Lone infix `=` and `!`, and `!=` without a right operand, are rejected with
-identical diagnostics.
+The check compares diagnostics for assignment with a missing value, lone
+infix `=` and `!`, and `!=` without a right operand.
 
 The [short-circuit CLI](../../scripts/bootstrap/fixtures/logical_effects.ns)
 uses the actual argument count to choose its left operand. With no extra
@@ -2002,7 +2013,8 @@ NIR, YIR, handoff manifest and LLVM IR. When manufacturing the comparison
 component, the second seed pass must itself use both single- and paired-token
 comparisons and all six arithmetic and XOR operators. The candidate must
 recognize both `==` and `!=` while manufacturing the equality component and
-while cold-building the selected strict showcase registration.
+while cold-building the selected strict showcase registration. Manufacturing
+the equality component also requires all six statement assignment traces.
 Likewise both logical operators must be consumed during manufacture of their
 own component and while compiling the showcase.
 A fresh Cargo artifact alone is not

@@ -1,5 +1,6 @@
-/// Return 1 for ==, 2 for !=, or 0 without consuming either token.
+/// Distinguish equality expressions from assignment statements.
 mod cpu Main {
+  // Return 1 for ==, 2 for !=, or 0 without consuming either token.
   @export(name = "nuis_equality_op_v1")
   fn equality_op_v1(first: i64, second: i64) -> i64 {
     if second != 61 { return 0; }
@@ -8,9 +9,28 @@ mod cpu Main {
     return 0;
   }
 
+  // A single = assigns. Leave == for the equality parser, even across trivia.
+  @export(name = "nuis_assignment_op_v1")
+  fn assignment_op_v1(first: i64, second: i64) -> i64 {
+    if first == 61 && second != 61 { return 1; }
+    if second != 61 { return 0; }
+    if first == 43 { return 2; } // +=
+    if first == 45 { return 3; } // -=
+    if first == 42 { return 4; } // *=
+    if first == 47 { return 5; } // /=
+    if first == 37 { return 6; } // %=
+    return 0;
+  }
+
   fn main() -> i64 {
+    if assignment_op_v1(61, 61) != 0 { return 0; }
     let mut code: i64 = 0;
     code = equality_op_v1(61, 61) * 10 + equality_op_v1(33, 61);
+    code + /* gap */ = 1;
+    code -= 1;
+    code *= 2;
+    code /= 2;
+    code %= 13;
     if !(3 < 2) = /* gap */ = (4 >= 4) && 6 ! /* gap */ = 7 {
       return code;
     }

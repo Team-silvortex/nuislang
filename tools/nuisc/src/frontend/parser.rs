@@ -10,6 +10,8 @@ use super::lexer::{describe_token, Token};
 
 #[path = "parser_arithmetic_op.rs"]
 mod arithmetic_op;
+#[path = "parser_assignment_op.rs"]
+mod assignment_op;
 #[path = "parser_comparison_op.rs"]
 mod comparison_op;
 #[path = "parser_attributes.rs"]

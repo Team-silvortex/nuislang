@@ -50,7 +50,7 @@ for source in tools/nuisc/components/*.ns; do
         echo "missing seed invocation for $name" >&2
         exit 1
     fi
-    if grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$base/log"; then
+    if grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$base/log"; then
         echo "stage0 unexpectedly used Nuis frontend components for $name" >&2
         exit 1
     fi
@@ -73,6 +73,11 @@ for source in tools/nuisc/components/*.ns; do
         for op in eq ne; do
             grep -Fxq "expression-parse: selected nuis/equality_op_v1 $op" "$native/log" || {
                 echo "missing native $op while manufacturing $name" >&2; exit 1;
+            }
+        done
+        for op in assign add sub mul div rem; do
+            grep -Fxq "statement-parse: selected nuis/assignment_op_v1 $op" "$native/log" || {
+                echo "missing native assignment $op while manufacturing $name" >&2; exit 1;
             }
         done
     fi

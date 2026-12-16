@@ -87,6 +87,10 @@ arithmetic_markers=()
 for op in xor add sub mul div rem; do
     arithmetic_markers+=("expression-parse: selected nuis/arithmetic_op_v1 $op")
 done
+assignment_markers=()
+for op in assign add sub mul div rem; do
+    assignment_markers+=("statement-parse: selected nuis/assignment_op_v1 $op")
+done
 
 cold_compile() {
     local compiler=$1 dir=$2
@@ -112,7 +116,7 @@ build() {
     cold_compile "$compiler" "$dir"
     if [[ "$lane" == candidate* ]]; then
         require_native "$dir"
-    elif grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$dir/log"; then
+    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$dir/log"; then
         echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
         return 1
     fi
@@ -146,7 +150,7 @@ check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_compari
 cp "$root/scripts/bootstrap/fixtures/arithmetic_ops.ns" "$work/arithmetic.ns"
 check_scanners "$2" "$work/arithmetic.ns" "${arithmetic_markers[@]}"
 cp "$root/tools/nuisc/components/equality_op.ns" "$work/equality.ns"
-check_scanners "$2" "$work/equality.ns" "$equal_marker" "$unequal_marker"
+check_scanners "$2" "$work/equality.ns" "$equal_marker" "$unequal_marker" "${assignment_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/logical_effects.ns" "$work/logical_effects.ns"
 check_scanners "$2" "$work/logical_effects.ns" "$and_marker" "$or_marker"
 cp "$root/examples/ns/core/hello_world.ns" "$work/plain.ns"
@@ -199,6 +203,10 @@ for symbol in '^' '+' '-' '*' '/' '%'; do
     printf 'mod cpu Main { fn main() -> i64 { return 1 %s ; } }\n' "$symbol" >"$work/rejected.ns"
     compare_rejection "$1" "$2" 'found symbol `;`'
 done
+for op in '=' '+=' '-=' '*=' '/=' '%='; do
+    printf 'mod cpu Main { fn main() -> i64 { let mut x: i64 = 1; x %s ; return x; } }\n' "$op" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" 'found symbol `;`'
+done
 for symbol in '=' '!' '&' '|'; do
     printf 'mod cpu Main { fn main() -> bool { return 1 %s 2; } }\n' "$symbol" >"$work/rejected.ns"
     compare_rejection "$1" "$2" "expected \`;\`, found symbol \`$symbol\`"
@@ -241,7 +249,7 @@ build_standalone() {
         for scan in "$@"; do
             grep -Fxq "$scan" "$dir/log" || { echo "missing in $stem build: $scan" >&2; return 1; }
         done
-    elif grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$dir/log"; then
+    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$dir/log"; then
         echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
         return 1
     fi
@@ -277,7 +285,7 @@ compare_handoffs "$work/arithmetic-stage0/out" "$work/arithmetic-candidate/out" 
 cmp "$work/arithmetic-stage0/out/arithmetic.ll" "$work/arithmetic-candidate/out/arithmetic.ll"
 echo "expression-parse: arithmetic and XOR handoffs and LLVM identical; both binaries returned 23"
 
-build_standalone "$2" equality-candidate equality 12 "$equal_marker" "$unequal_marker"
+build_standalone "$2" equality-candidate equality 12 "$equal_marker" "$unequal_marker" "${assignment_markers[@]}"
 build_standalone "$1" equality-stage0 equality 12
 compare_handoffs "$work/equality-stage0/out" "$work/equality-candidate/out" equality
 echo "expression-parse: mixed equality, comparison, negation and assignment handoffs identical; both binaries returned 12"
@@ -352,7 +360,7 @@ compare_showcase_pair() {
     done
     "$1" verify-build-manifest "$dir/out/nuis.build.manifest.toml" >/dev/null
     build_showcase "$1" "$reference" "$3" "${6:-}"
-    if grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$reference/log"; then
+    if grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$reference/log"; then
         echo "showcase stage0 unexpectedly used Nuis frontend components" >&2; exit 1
     fi
     "$1" verify-build-manifest "$reference/out/nuis.build.manifest.toml" >/dev/null
