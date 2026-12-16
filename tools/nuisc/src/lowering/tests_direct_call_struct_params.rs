@@ -1,6 +1,61 @@
 use super::lower_nir_to_yir_builtin_cpu;
 use crate::frontend::parse_nuis_module;
 
+#[test]
+fn guarded_record_workers_keep_their_nested_option_return_boundary() {
+    let template = r#"
+        mod cpu Main {
+          struct Cell { width: i64 }
+          enum Option<T> { Some(T), None }
+          fn unused(cell: Cell) -> Option<i64> { return Option.Some(cell.width); }
+          fn read(cell: Cell) -> Option<i64> {
+            if cell.width <= 0 { return Option.None; }
+            return Option.Some(42 / cell.width);
+          }
+          fn update(cell: Cell) -> Cell {
+            match read(cell) {
+              Option.Some(x) => { return Cell { width: x }; }
+              Option.None => { return cell; }
+            }
+          }
+          fn choose(cell: Cell, flag: bool) -> Cell {
+            if flag { return update(cell); }
+            return cell;
+          }
+          fn main() -> i64 { return ENTRY; }
+        }
+    "#;
+    // A private branch may be emitted even if main never calls choose.
+    // The Option guard may only return from read, never from a Cell frame.
+    for (entry, expected) in [
+        ("7", 7),
+        ("choose(Cell { width: 6 }, true).width", 7),
+        ("choose(Cell { width: 0 }, true).width", 0),
+        ("choose(Cell { width: 6 }, false).width", 6),
+    ] {
+        let module = crate::pipeline::compile_source(&template.replace("ENTRY", entry)).unwrap();
+        assert!(!module
+            .llvm_ir
+            .contains("deferred lowering for cpu.guard_return"));
+        let yir = &module.yir;
+        assert!(!yir.functions.iter().any(|f| f.name == "unused"));
+        for guard in yir
+            .nodes
+            .iter()
+            .filter(|node| node.op.instruction == "guard_return" && node.op.args.len() == 3)
+        {
+            assert_eq!(yir.node_lanes[&guard.name], "fn:read");
+        }
+        let result = yir.functions.iter().find(|f| f.name == "main").unwrap();
+        let trace = yir_exec::execute_module(yir).unwrap();
+        assert_eq!(
+            trace.values[&result.result.as_ref().unwrap().node],
+            yir_core::Value::Int(expected),
+            "{entry}"
+        );
+    }
+}
+
 fn check_match_result(source: &str, expected: i64, matched: bool) {
     let yir = crate::pipeline::compile_source(source).unwrap().yir;
     let trace = yir_exec::execute_module(&yir).unwrap();

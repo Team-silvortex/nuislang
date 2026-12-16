@@ -2,14 +2,14 @@ use super::*;
 
 pub(in crate::lowering) fn collect_aggregate_param_direct_call_functions(
     module: &NirModule,
-    host_entries: &BTreeSet<String>,
+    extra_roots: &BTreeSet<String>,
 ) -> BTreeSet<String> {
     let definitions = module
         .structs
         .iter()
         .map(|definition| (definition.name.as_str(), definition))
         .collect::<BTreeMap<_, _>>();
-    let reachable = reachable_function_names(module, host_entries);
+    let reachable = reachable_function_names(module, extra_roots);
     module
         .functions
         .iter()
@@ -41,7 +41,7 @@ pub(in crate::lowering) fn collect_aggregate_param_direct_call_functions(
 
 fn reachable_function_names(
     module: &NirModule,
-    host_entries: &BTreeSet<String>,
+    extra_roots: &BTreeSet<String>,
 ) -> BTreeSet<String> {
     let definitions = module
         .functions
@@ -51,7 +51,7 @@ fn reachable_function_names(
     let eligible = definitions.keys().copied().collect::<BTreeSet<_>>();
     let mut reachable = BTreeSet::new();
     let mut pending = vec!["main".to_owned()];
-    pending.extend(host_entries.iter().cloned());
+    pending.extend(extra_roots.iter().cloned());
     pending.extend(
         module
             .functions

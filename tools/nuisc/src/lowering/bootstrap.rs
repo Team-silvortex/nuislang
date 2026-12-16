@@ -232,6 +232,13 @@ fn lower_nir_to_yir_builtin_cpu_with_registries(
         .collect::<BTreeSet<_>>();
     let owned_external_buffer_helper_order =
         owned_external_buffer_helper_lowering_order(module, &owned_external_buffer_return_helpers)?;
+    // Guarded branches are emitted even when their source caller is unused.
+    // Keep their aggregate callees in separate frames too, so an early return
+    // from a callee cannot return from the branch with the wrong layout.
+    let aggregate_roots = host_entries
+        .union(&outlined.guarded_functions)
+        .cloned()
+        .collect();
     let direct_call_functions = collect_recursive_direct_call_functions(module)
         .union(&owned_return_arms.functions)
         .cloned()
@@ -255,7 +262,7 @@ fn lower_nir_to_yir_builtin_cpu_with_registries(
         .collect::<BTreeSet<_>>()
         .union(&collect_aggregate_param_direct_call_functions(
             module,
-            host_entries,
+            &aggregate_roots,
         ))
         .cloned()
         .collect::<BTreeSet<_>>()
