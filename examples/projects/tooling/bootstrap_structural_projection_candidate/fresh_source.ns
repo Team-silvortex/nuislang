@@ -45,9 +45,17 @@ mod cpu CandidateFreshSource {
     return state % candidate_fresh_state_radix();
   }
 
-  pub fn candidate_fresh_state_pack(position: i64, count: i64, hash: i64) -> i64 {
-    return ((position * candidate_fresh_count_radix()) + count)
+  // The adapter only passes this opaque state back. Bind its low three bits to
+  // the stage, keeping the tag out of the v1 record count and identity fold.
+  pub fn candidate_fresh_state_pack(stage: i64, position: i64, count: i64, hash: i64) -> i64 {
+    let payload: i64 = ((position * candidate_fresh_count_radix()) + count)
       * candidate_fresh_state_radix() + hash;
+    return payload * 8 + stage + 1;
+  }
+
+  fn candidate_fresh_state_payload(state: i64, stage: i64) -> i64 {
+    if state < 0 || stage < 0 || stage > 4 || state % 8 != stage + 1 { return -1; }
+    return state / 8;
   }
 
   pub fn candidate_fresh_record_boundary(stage: i64, index: i64) -> bool {
@@ -108,42 +116,44 @@ mod cpu CandidateFreshSource {
 
   pub fn candidate_fresh_stage_seed(stage: i64) -> i64 {
     if stage < 0 || stage > 4 { return -1; }
-    return candidate_fresh_state_pack(0, 0, 193 + ((stage + 1) * 17));
+    return candidate_fresh_state_pack(stage, 0, 0, 193 + ((stage + 1) * 17));
   }
 
   pub fn candidate_fresh_stage_step(state: i64, stage: i64, byte: i64) -> i64 {
-    let position: i64 = candidate_fresh_state_position(state);
+    let payload: i64 = candidate_fresh_state_payload(state, stage);
+    if payload < 0 || byte < 0 || byte > 255 { return -1; }
+    let position: i64 = candidate_fresh_state_position(payload);
+    if position >= candidate_fresh_source_length() || candidate_fresh_source_byte(position) != byte {
+      return -1;
+    }
     let boundary: bool = candidate_fresh_record_boundary(stage, position);
-    let count: i64 = candidate_fresh_state_count(state) + if boundary { 1 } else { 0 };
+    let count: i64 = candidate_fresh_state_count(payload) + if boundary { 1 } else { 0 };
     let event: i64 = candidate_fresh_stage_event(stage, position, byte);
-    let previous_hash: i64 = candidate_fresh_state_hash(state);
+    let previous_hash: i64 = candidate_fresh_state_hash(payload);
     let hash: i64 = if event == 0 {
       previous_hash
     } else {
       ((previous_hash * 257) + event + 1) % candidate_fresh_state_radix()
     };
-    let next: i64 = candidate_fresh_state_pack(position + 1, count, hash);
-    let valid: bool = state >= 0 && stage >= 0 && stage <= 4
-      && byte >= 0 && byte <= 255
-      && position >= 0 && position < candidate_fresh_source_length()
-      && candidate_fresh_source_byte(position) == byte;
-    return if valid { next } else { -1 };
+    return candidate_fresh_state_pack(stage, position + 1, count, hash);
   }
 
   pub fn candidate_fresh_stage_record_count(state: i64, stage: i64) -> i64 {
-    if state < 0 || stage < 0 || stage > 4 { return -1; }
-    return candidate_fresh_state_count(state);
+    let payload: i64 = candidate_fresh_state_payload(state, stage);
+    if payload < 0 { return -1; }
+    return candidate_fresh_state_count(payload);
   }
 
   pub fn candidate_fresh_stage_finish(state: i64, stage: i64) -> i64 {
-    if state < 0 || stage < 0 || stage > 4 { return -1; }
-    let position: i64 = candidate_fresh_state_position(state);
-    let count: i64 = candidate_fresh_state_count(state);
+    let payload: i64 = candidate_fresh_state_payload(state, stage);
+    if payload < 0 { return -1; }
+    let position: i64 = candidate_fresh_state_position(payload);
+    let count: i64 = candidate_fresh_state_count(payload);
     if position != candidate_fresh_source_length()
       || count != candidate_fresh_expected_count(stage) {
       return -1;
     }
-    return ((candidate_fresh_state_hash(state) * 129) + count) * 129 + position;
+    return ((candidate_fresh_state_hash(payload) * 129) + count) * 129 + position;
   }
 
   pub fn candidate_fresh_materialization_fold_unit(state: i64, value: i64) -> i64 {

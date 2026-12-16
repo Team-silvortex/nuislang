@@ -531,6 +531,15 @@ mod cpu Main {
     if sample_fold != 29408 || sample_bundle != 12678050 {
       return 70;
     }
+    // NIR and YIR have equal record counts, but their states are not interchangeable.
+    let nir_prefix: i64 = compiler_candidate_stage_fold(compiler_candidate_stage_seed(13), 13, 109);
+    if nir_prefix < 0 || compiler_candidate_bundle_fold(nir_prefix, 23, 0) != 0 {
+      return 84;
+    }
+    if compiler_candidate_stage_fold(nir_prefix, 14, 111) >= 0
+      || compiler_candidate_bundle_fold(nir_prefix, 24, 0) >= 0 {
+      return 85;
+    }
     if compiler_candidate_token_max_bytes() != 4194304 {
       return 74;
     }
