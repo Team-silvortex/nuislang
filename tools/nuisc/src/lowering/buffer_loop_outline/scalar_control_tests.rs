@@ -605,3 +605,90 @@ fn sibling_constants_keep_distinct_bindings_when_the_outer_suffix_folds() {
     assert_eq!(constants.len(), 2);
     assert_eq!(helpers.len() - guarded.len(), 1);
 }
+
+#[test]
+fn checked_record_calls_keep_prefix_reads_predicates_and_arguments_in_order() {
+    let template = r#"
+        mod cpu Main {
+          struct State { mode: i64, value: i64, stopped: bool }
+          fn next(mode: i64, byte: i64) -> i64 { print(1000 + mode); return mode + byte; }
+          fn digit(byte: i64) -> bool { return byte >= 48 && byte <= 57; }
+          fn decode(byte: i64) -> i64 {
+            if digit(byte) { return byte - 48; }
+            return byte - 87;
+          }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn push(state: State, mode: i64, code: i64) -> Result<State, i64> {
+            if code == 6 { return Result.Err(7); }
+            return Result.Ok(State { mode: mode, value: state.value + 48 / code, stopped: false });
+          }
+          fn consume(state: State, mode: i64, code: i64) -> State {
+            print(code);
+            match push(state, mode, code) {
+              Result.Ok(updated) => { return updated; }
+              Result.Err(_) => { return state; }
+            }
+          }
+          fn step(state: State, byte: i64) -> State {
+            if state.mode < 0 || state.stopped { return state; }
+            let mode: i64 = next(state.mode, byte);
+            if state.mode == 1 && byte == 9 { return consume(state, mode, 3); }
+            if state.mode == 2 { return consume(state, mode, decode(byte)); }
+            if state.mode == 3 && digit(byte) { return consume(state, mode, byte); }
+            return state;
+          }
+          fn main() -> i64 {
+            let result: State = step(State { mode: MODE, value: 4, stopped: STOP }, BYTE);
+            return result.value + result.mode;
+          }
+        }
+    "#;
+    for (mode, byte, stop, expected, reads) in [
+        (2, 48, true, Some(6), vec![]),
+        (1, 9, false, Some(30), vec![1001, 3]),
+        (1, 48, false, Some(5), vec![1001]),
+        (2, 49, false, Some(103), vec![1002, 1]),
+        (2, 54, false, Some(6), vec![1002, 6]),
+        (3, 50, false, Some(57), vec![1003, 50]),
+        (3, 58, false, Some(7), vec![1003]),
+        (2, 48, false, None, vec![]),
+    ] {
+        let source = template
+            .replace("MODE", &mode.to_string())
+            .replace("BYTE", &byte.to_string())
+            .replace("STOP", &stop.to_string());
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+        assert!(!llvm.contains("deferred lowering"), "{llvm}");
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let result = yir
+                    .functions
+                    .iter()
+                    .find(|f| f.name == "main")
+                    .unwrap()
+                    .result
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let emitted = trace
+                    .events
+                    .iter()
+                    .filter(|e| e.contains("cpu.print"))
+                    .map(|e| e.rsplit_once(' ').unwrap().1.parse::<i64>().unwrap())
+                    .collect::<Vec<_>>();
+                assert_eq!(emitted, reads);
+            } else {
+                let error = trace.err().expect("selected zero byte must trap");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+            yir.edges.reverse();
+            for function in &mut yir.functions {
+                function.body_nodes.reverse();
+            }
+        }
+    }
+}

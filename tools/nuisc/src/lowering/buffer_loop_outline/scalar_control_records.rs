@@ -160,14 +160,23 @@ pub(super) fn admitted(
             else {
                 return false;
             };
-            // Only an already catalogued predicate can supply a bool call.
-            let simple = ready(condition)
-                || matches!(condition, NirExpr::Call { args, .. } if args.iter().all(ready));
-            simple
-                && ty(condition) == Some(scalar_type("bool"))
+            predicate(condition, &scope, catalog, layouts)
                 && matches!(then_body.as_slice(), [NirStmt::Return(Some(value))] if selected(value))
                 && else_body.is_empty()
         })
+}
+
+// A logical tree can already be a guarded call by this point. Require
+// ready arguments and look up its exact bool type in the value catalog.
+fn predicate(
+    condition: &NirExpr,
+    scope: &Scope,
+    catalog: &ScalarHelpers,
+    layouts: &impl control_values::ValueLayouts,
+) -> bool {
+    (ready(condition) || matches!(condition, NirExpr::Call { args, .. } if args.iter().all(ready)))
+        && control_values::value_type(condition, scope, catalog, layouts)
+            == Some(scalar_type("bool"))
 }
 
 fn integer_tree(value: &NirExpr) -> bool {
@@ -194,4 +203,93 @@ fn integer_tree(value: &NirExpr) -> bool {
         }
     }
     true
+}
+
+// A dispatcher may also have earlier exits and a local decoder result.
+// Leave this surrounding flow intact and move only individual calls of
+// the form worker(record, integer, ...). The existing complete-dispatch
+// profile remains responsible for unary calls and record constructors.
+pub(super) fn selected_calls(
+    function: &NirFunction,
+    workers: &Workers,
+    catalog: &ScalarHelpers,
+    layouts: &impl control_values::ValueLayouts,
+) -> Option<BTreeSet<usize>> {
+    let params = workers.get(&function.name)?;
+    let input = function.params.first()?;
+    let (NirStmt::Return(Some(_)), prefix) = function.body.split_last()? else {
+        return None;
+    };
+    let mut scope = function
+        .params
+        .iter()
+        .map(|p| (p.name.clone(), p.ty.clone()))
+        .collect::<Scope>();
+    let mut sites = BTreeSet::new();
+    let mut cost = 1;
+    for (index, stmt) in prefix.iter().enumerate() {
+        if let NirStmt::Let {
+            name, ty: Some(ty), ..
+        } = stmt
+        {
+            if *ty != scalar_type("i64") || scope.insert(name.clone(), ty.clone()).is_some() {
+                return None;
+            }
+            cost += 1;
+            continue;
+        }
+        let NirStmt::If {
+            condition,
+            then_body,
+            else_body,
+        } = stmt
+        else {
+            return None;
+        };
+        let [NirStmt::Return(Some(exit))] = then_body.as_slice() else {
+            return None;
+        };
+        if !else_body.is_empty() {
+            return None;
+        }
+        let NirExpr::Call { callee, args } = exit else {
+            continue;
+        };
+        let Some(signature) = workers.get(callee) else {
+            continue;
+        };
+        let ty = |value| control_values::value_type(value, &scope, catalog, layouts);
+        if !predicate(condition, &scope, catalog, layouts)
+            || signature.len() < 2
+            || signature.len() != args.len()
+            || signature.first() != params.first()
+            || !matches!(args.first(), Some(NirExpr::Var(name)) if name==&input.name)
+            || !args[1..].iter().zip(&signature[1..]).all(|(arg, param)| {
+                param == &scalar_type("i64")
+                    && integer_argument(arg, catalog)
+                    && ty(arg).as_ref() == Some(param)
+            })
+        {
+            return None;
+        }
+        sites.insert(index);
+        cost += 2;
+    }
+    // Only the selected calls are outlined. No suffix or unselected exit
+    // is copied, and the same 32-statement bound applies to the plan.
+    (!sites.is_empty() && cost <= 32).then_some(sites)
+}
+
+fn scalar_call(value: &NirExpr, catalog: &ScalarHelpers) -> bool {
+    matches!(value, NirExpr::Call {callee,args}
+        if matches!(args.as_slice(),[arg] if ready(arg))
+            && catalog.get(callee).is_some_and(|helper| !helper.may_loop))
+}
+
+fn integer_argument(value: &NirExpr, catalog: &ScalarHelpers) -> bool {
+    ready(value)
+        || scalar_call(value, catalog)
+        || matches!(value,
+        NirExpr::Binary {op: NirBinaryOp::Add | NirBinaryOp::Sub | NirBinaryOp::Mul,lhs,rhs }
+            if (ready(lhs) && scalar_call(rhs,catalog)) || (scalar_call(lhs,catalog) && ready(rhs)))
 }
