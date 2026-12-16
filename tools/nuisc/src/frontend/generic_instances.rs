@@ -6,12 +6,51 @@ use nuis_semantics::model::{AstFunction, AstModule, NirFunction};
 use super::generic_rewrite::{GenericInstance, SpecializationCache};
 use super::FunctionSignature;
 
+struct HelperMethod<'a> {
+    provider: &'a AstModule,
+    trait_name: &'a str,
+    signature: FunctionSignature,
+    eligible: bool,
+}
+
+impl HelperMethod<'_> {
+    fn local_to(&self, scope: &AstModule) -> bool {
+        scope.domain == self.provider.domain && scope.unit == self.provider.unit
+    }
+
+    fn visible_to(&self, scope: &AstModule) -> bool {
+        self.local_to(scope)
+            || scope
+                .uses
+                .iter()
+                .any(|item| item.domain == self.provider.domain && item.unit == self.provider.unit)
+    }
+
+    // With multiple providers, require independent agreement from the
+    // template's direct bound and the concrete receiver. No new resolution
+    // rule for aliases, multiple bounds or competing visible implementations.
+    fn bound_by(&self, template: &AstFunction, instance: &GenericInstance) -> bool {
+        let [parameter] = template.generic_params.as_slice() else {
+            return false;
+        };
+        let [bound] = parameter.bounds.as_slice() else {
+            return false;
+        };
+        template.where_bounds.is_empty()
+            && bound.name == self.trait_name
+            && bound.generic_args.is_empty()
+            && !bound.is_ref
+            && !bound.is_optional
+            && matches!(instance.arguments.as_slice(), [ty] if self.signature.params.first() == Some(ty))
+    }
+}
+
 // Unqualified symbols may also denote different private declarations. Track
 // a defining module only when its template name is unambiguous in this project.
 pub(super) struct ProjectInstances<'a> {
     first: BTreeMap<String, (GenericInstance, usize)>,
-    owners: BTreeMap<String, Option<&'a AstModule>>,
-    imports: BTreeMap<String, Option<(&'a AstModule, FunctionSignature)>>,
+    owners: BTreeMap<String, Option<(&'a AstModule, &'a AstFunction)>>,
+    imports: BTreeMap<String, Vec<HelperMethod<'a>>>,
 }
 
 impl<'a> ProjectInstances<'a> {
@@ -30,7 +69,7 @@ impl<'a> ProjectInstances<'a> {
                     owners
                         .entry(name)
                         .and_modify(|owner| *owner = None)
-                        .or_insert(Some(scope));
+                        .or_insert(Some((scope, template)));
                 }
             }
         }
@@ -41,23 +80,24 @@ impl<'a> ProjectInstances<'a> {
         }
     }
 
-    // A second declaration makes the receiver lookup ambiguous, even if
-    // an individual implementation would not be eligible for early binding.
     pub(super) fn declare_method(
         &mut self,
         lookup: String,
         provider: &'a AstModule,
+        trait_name: &'a str,
         signature: &FunctionSignature,
         eligible: bool,
     ) {
-        self.imports
-            .entry(lookup)
-            .and_modify(|declaration| *declaration = None)
-            .or_insert_with(|| eligible.then(|| (provider, signature.clone())));
+        self.imports.entry(lookup).or_default().push(HelperMethod {
+            provider,
+            trait_name,
+            signature: signature.clone(),
+            eligible,
+        });
     }
 
-    // Only fill a missing lookup when the concrete public implementation is
-    // available both where the generic is defined and where it is requested.
+    // Resolve from the defining scope. A sibling imported by the entry alone
+    // must not intercept an unambiguous method of an imported template.
     pub(super) fn signatures<'s>(
         &self,
         scope: &AstModule,
@@ -66,35 +106,47 @@ impl<'a> ProjectInstances<'a> {
         signatures: &'s BTreeMap<String, FunctionSignature>,
     ) -> Cow<'s, BTreeMap<String, FunctionSignature>> {
         let mut table = Cow::Borrowed(signatures);
-        let Some(owner) = cache
-            .get(&function.name)
-            .and_then(|key| self.owners.get(&key.template))
-            .copied()
-            .flatten()
-        else {
+        let Some(instance) = cache.get(&function.name) else {
             return table;
         };
-        for (key, declaration) in &self.imports {
-            let Some((provider, signature)) = declaration else {
+        let Some(Some((owner, template))) = self.owners.get(&instance.template) else {
+            return table;
+        };
+        for (key, candidates) in &self.imports {
+            if candidates.iter().any(|item| !item.eligible) {
+                continue;
+            }
+            let mut visible = candidates.iter().filter(|item| item.visible_to(owner));
+            let Some(selected) = visible.next() else {
                 continue;
             };
-            let visible = |module: &AstModule| {
-                (module.domain == provider.domain && module.unit == provider.unit)
-                    || module
-                        .uses
-                        .iter()
-                        .any(|item| item.domain == provider.domain && item.unit == provider.unit)
-            };
-            if !visible(scope)
-                || !visible(owner)
-                || signatures.contains_key(key)
-                || signatures.contains_key(&signature.symbol_name)
+            if visible.next().is_some()
+                || !selected.visible_to(scope)
+                || (candidates.len() > 1 && !selected.bound_by(template, instance))
             {
+                continue;
+            }
+            let signature = &selected.signature;
+            if let Some(current) = signatures.get(key) {
+                // Replace only a lookup inherited from a different, invisible
+                // helper. Preserve local and explicitly visible declarations.
+                if current.symbol_name == signature.symbol_name
+                    || !candidates.iter().any(|item| {
+                        item.signature.symbol_name == current.symbol_name
+                            && !item.visible_to(owner)
+                            && !item.local_to(scope)
+                    })
+                {
+                    continue;
+                }
+            } else if signatures.contains_key(&signature.symbol_name) {
                 continue;
             }
             let local = table.to_mut();
             local.insert(key.clone(), signature.clone());
-            local.insert(signature.symbol_name.clone(), signature.clone());
+            local
+                .entry(signature.symbol_name.clone())
+                .or_insert_with(|| signature.clone());
         }
         table
     }

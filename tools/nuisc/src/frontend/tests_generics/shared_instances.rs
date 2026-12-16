@@ -179,3 +179,45 @@ fn a_consumer_import_is_not_a_declaration_in_the_template_module() {
         assert!(!calls_concrete_add(&m), "{uses}");
     }
 }
+
+#[test]
+fn a_sibling_implementation_outside_the_template_scope_cannot_intercept_a_method() {
+    let other = TRAIT
+        .replace("cpu A", "cpu C")
+        .replace("Addable", "Other")
+        .replace("lhs + rhs", "lhs - rhs");
+    for order in ["ACB", "ABC", "BAC", "BCA", "CAB", "CBA"] {
+        let uses: String = order
+            .chars()
+            .map(|unit| format!("use cpu {unit}; "))
+            .collect();
+        for body in ["part()", "twice(3) + part()"] {
+            let main = format!("{uses} mod cpu Main {{ fn main() -> i64 {{ return {body}; }} }}");
+            let module = project(&main, &[TRAIT, TWICE, &other]).unwrap();
+            assert_eq!(count(&module, "twice__i64"), 1, "{order} / {body}");
+            assert!(calls_concrete_add(&module), "{order} / {body}");
+        }
+    }
+}
+
+#[test]
+fn a_visible_spelling_alone_is_not_proof_of_the_declared_bound() {
+    let other = TRAIT.replace("cpu A", "cpu C").replace("Addable", "Other");
+    let main = "use cpu A; use cpu B; use cpu C; mod cpu Main {
+        fn main() -> i64 { return twice(3); }
+    }";
+    let part = TWICE.replace("return twice(4);", "return 8;");
+    // The entry sees C, but B does not. Neither B's import alone nor the
+    // caller's import alone supplies the missing matching implementation.
+    let wrong_bound = part.replace("T: Addable", "T: Other");
+    let both_visible = format!("use cpu C; {part}");
+    for helper in [&wrong_bound, &both_visible] {
+        let m = project(main, &[TRAIT, helper, &other]).unwrap();
+        let function = m.functions.iter().find(|f| f.name == "twice__i64").unwrap();
+        assert!(
+            matches!(&function.body[..], [nuis_semantics::model::NirStmt::Return(Some(
+            nuis_semantics::model::NirExpr::MethodCall { method, .. }
+        ))] if method == "add")
+        );
+    }
+}

@@ -431,7 +431,13 @@ pub(super) fn build_lowered_functions_and_impls(
                 let public = helper.traits.iter().any(|decl| {
                     decl.name == definition.trait_name && is_public_visibility(decl.visibility)
                 });
-                instances.declare_method(lookup.clone(), helper, &signature, explicit && public);
+                instances.declare_method(
+                    lookup.clone(),
+                    helper,
+                    &definition.trait_name,
+                    &signature,
+                    explicit && public && !signatures.contains_key(&lookup),
+                );
                 impl_signatures.insert(lookup, signature.clone());
                 impl_signatures.insert(symbol_name.clone(), signature);
                 if explicit {
