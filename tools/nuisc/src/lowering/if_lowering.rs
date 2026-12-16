@@ -277,6 +277,17 @@ pub(super) fn lower_if_pair(
         }
     }
 
+    if let Some(lowered) = if_lowering_chains::lower_match_payload_guard(
+        &condition_name,
+        condition_expr,
+        then_body,
+        else_body,
+        state,
+        bindings,
+    )? {
+        return Ok(lowered);
+    }
+
     if let Some(lowered) = lower_guard_return_with_surviving_binding(
         &condition_name,
         then_body,

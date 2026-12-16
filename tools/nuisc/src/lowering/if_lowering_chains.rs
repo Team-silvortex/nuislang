@@ -3,6 +3,137 @@ use super::if_lowering_effects::{
 };
 use super::*;
 
+// A pattern binding is already available inside the matching arm. Substituting
+// it into a logical guard would turn a ready field into a fresh, fallible
+// variant extraction on the RHS. Keep the binding local to this predicate.
+pub(super) fn lower_match_payload_guard(
+    matched: &str,
+    condition: &NirExpr,
+    then_body: &[NirStmt],
+    else_body: &[NirStmt],
+    state: &mut LoweringState<'_>,
+    bindings: &BTreeMap<String, String>,
+) -> Result<Option<LoweredIfOutcome>, String> {
+    let NirExpr::VariantIs { base, variant } = condition else {
+        return Ok(None);
+    };
+    let [NirStmt::Let { name, value, .. }, NirStmt::If {
+        condition: predicate,
+        then_body: early,
+        else_body: other,
+    }, tail @ ..] = then_body
+    else {
+        return Ok(None);
+    };
+    let NirExpr::VariantFieldAccess {
+        base: source,
+        variant: tag,
+        ..
+    } = value
+    else {
+        return Ok(None);
+    };
+    let NirExpr::Binary {
+        op: NirBinaryOp::And | NirBinaryOp::Or,
+        lhs,
+        rhs,
+    } = predicate
+    else {
+        return Ok(None);
+    };
+    let [NirStmt::Return(Some(code @ NirExpr::Int(_)))] = early.as_slice() else {
+        return Ok(None);
+    };
+    if !other.is_empty()
+        || !matches!(base.as_ref(), NirExpr::Var(_))
+        || source != base
+        || tag != variant
+        || !core_exprs::eager_logical_rhs(predicate)
+        || !starts_with_bound_field(lhs, name)
+        || !starts_with_bound_field(rhs, name)
+    {
+        return Ok(None);
+    }
+    let success = match tail {
+        // A guard_return must never return from an inlined helper's caller.
+        [] if state.call_stack.len() == 1 => None,
+        [NirStmt::Return(Some(expr))] if core_exprs::eager_logical_rhs(expr) => Some(expr),
+        _ => return Ok(None),
+    };
+    let Some(error) = match_error_value(else_body, base, variant, state) else {
+        return Ok(None);
+    };
+    let error = lower_expr(error, state, bindings)?;
+    let mut local = bindings.clone();
+    local.insert(name.clone(), lower_expr(value, state, bindings)?);
+    let predicate = lower_expr(predicate, state, &local)?;
+    // A nonmatching payload can be delayed. Resolve it as an unselected
+    // value before using the predicate as a condition. The error arm always
+    // exits, and supplies its own result.
+    let always = lower_expr(&NirExpr::Bool(true), state, bindings)?;
+    let exits = lower_select(matched.to_owned(), predicate, always, state)?;
+    let code = lower_expr(code, state, bindings)?;
+    let result = lower_select(matched.to_owned(), code, error, state)?;
+    if let Some(success) = success {
+        // Keep this dependency separate: a lazy select discards the delayed
+        // dependencies of its unselected input, including the predicate's binding.
+        let success = loop_purity::substitute_branch_binding(success, name, value);
+        let success = lower_expr(&success, state, bindings)?;
+        Ok(Some(LoweredIfOutcome::Returned(lower_select(
+            exits, result, success, state,
+        )?)))
+    } else {
+        lower_guard_return(exits, result, state);
+        Ok(Some(LoweredIfOutcome::Continued))
+    }
+}
+
+// The leftmost operand is unconditional, including in a chain of || or &&.
+// Require it to need this same snapshot before any RHS could be skipped.
+fn starts_with_bound_field(mut expr: &NirExpr, name: &str) -> bool {
+    while let NirExpr::Binary { lhs, .. } = expr {
+        expr = lhs;
+    }
+    matches!(expr, NirExpr::FieldAccess { base, .. }
+        if matches!(base.as_ref(), NirExpr::Var(bound) if bound == name))
+}
+
+// Inspect the fallback without emitting speculative nodes. A payload is
+// available on this edge only for the complementary case of a two-way match.
+fn match_error_value<'a>(
+    stmts: &'a [NirStmt],
+    base: &NirExpr,
+    variant: &str,
+    state: &LoweringState<'_>,
+) -> Option<&'a NirExpr> {
+    match stmts {
+        [NirStmt::Return(Some(value @ NirExpr::Int(_)))] => Some(value),
+        [NirStmt::Let { name, value, .. }, NirStmt::Return(Some(NirExpr::Var(returned)))]
+            if name == returned =>
+        {
+            let NirExpr::VariantFieldAccess {
+                base: source,
+                variant: tag,
+                ..
+            } = value
+            else {
+                return None;
+            };
+            let (parent, active) = variant.rsplit_once('.')?;
+            let (other_parent, other) = tag.rsplit_once('.')?;
+            let variants = &state.enum_defs.get(parent)?.variants;
+            (base == source.as_ref()
+                && parent == other_parent
+                && active != other
+                && variants.len() == 2
+                && variants.iter().any(|v| v.name == active)
+                && variants.iter().any(|v| v.name == other))
+            .then_some(value)
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn lower_return_if_chain(
     stmts: &[NirStmt],
     state: &mut LoweringState<'_>,

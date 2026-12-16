@@ -1,6 +1,137 @@
 use super::lower_nir_to_yir_builtin_cpu;
 use crate::frontend::parse_nuis_module;
 
+fn check_match_result(source: &str, expected: i64, matched: bool) {
+    let yir = crate::pipeline::compile_source(source).unwrap().yir;
+    let trace = yir_exec::execute_module(&yir).unwrap();
+    let result = yir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .unwrap()
+        .result
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        trace.values[&result.node],
+        yir_core::Value::Int(expected),
+        "{source}"
+    );
+    let tag = yir
+        .nodes
+        .iter()
+        .find(|n| n.op.instruction == "variant_is" && n.op.args[1] == "Read.Ok")
+        .unwrap();
+    assert_eq!(trace.values[&tag.name], yir_core::Value::Bool(matched));
+    // A union can retain both slots for guarded selects. Only a concrete
+    // wrong variant must leave its unselected projection unresolved.
+    if let yir_core::Value::Struct(active) = &trace.values[&tag.op.args[0]] {
+        for node in &yir.nodes {
+            if node.op.instruction == "variant_field" && node.op.args[0] == tag.op.args[0] {
+                assert_eq!(
+                    trace.values.contains_key(&node.name),
+                    node.op.args[1] == active.type_name
+                );
+            }
+        }
+    }
+    let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+    assert!(!llvm.contains("deferred lowering for cpu.select"), "{llvm}");
+}
+
+#[test]
+fn match_payload_in_logical_guard_preserves_success_and_error_paths() {
+    let source = r#"
+        mod cpu Main {
+          struct Token { start: i64, end: i64 }
+          enum Read { Ok(Token), Err(i64) }
+          fn read(start: i64, end: i64) -> Read {
+            if end == 0 { return Read.Err(37); }
+            return Read.Ok(Token { start: start, end: end });
+          }
+          fn width(result: Read) -> i64 {
+            match result {
+              Read.Ok(token) => {
+                if CHECK { return 21; }
+                return token.end - token.start;
+              }
+              Read.Err(code) => { return code; }
+            }
+          }
+          fn main() -> i64 { return width(INPUT); }
+        }
+    "#;
+    for (input, matched, or_result, and_result) in [
+        ("read(0, 4)", true, 4, 4),
+        ("read(0, 3)", true, 21, 21),
+        ("read(1, 3)", true, 21, 2),
+        ("read(1, 4)", true, 21, 3),
+        ("read(0, 0)", false, 37, 37),
+        ("Read.Err(38)", false, 38, 38),
+        ("Read.Ok(Token { start: 0, end: 4 })", true, 4, 4),
+    ] {
+        for (check, expected) in [
+            ("token.start != 0 || token.end != 4", or_result),
+            ("token.start == 0 && token.end != 4", and_result),
+        ] {
+            let source = source.replace("INPUT", input).replace("CHECK", check);
+            check_match_result(&source, expected, matched);
+        }
+    }
+
+    let rhs_only = source
+        .replace("width(result: Read)", "width(result: Read, skip: bool)")
+        .replace("INPUT", "read(1, 4), true")
+        .replace("CHECK", "skip || token.end != 4");
+    let error = crate::pipeline::compile_source(&rhs_only)
+        .err()
+        .expect("the LHS does not establish a ready payload");
+    assert!(
+        error.contains("short-circuit RHS requires guarded lowering"),
+        "{error}"
+    );
+
+    for op in ["/", "%"] {
+        let source = source.replace("INPUT", "read(1, 4)").replace(
+            "CHECK",
+            &format!("token.start != 0 || token.end {op} 0 != 4"),
+        );
+        let error = crate::pipeline::compile_source(&source)
+            .err()
+            .expect("checked arithmetic must stay guarded");
+        assert!(
+            error.contains("conditional fallible return requires guarded helper lowering"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn match_payload_in_logical_guard_only_continues_after_success() {
+    let source = r#"
+        mod cpu Main {
+          struct Token { kind: i64, start: i64, end: i64 }
+          enum Read { Ok(Token), Empty }
+          fn read(end: i64) -> Read {
+            if end == 0 { return Read.Empty; }
+            return Read.Ok(Token { kind: 1, start: 0, end: end });
+          }
+          fn main() -> i64 {
+            match read(INPUT) {
+              Read.Ok(token) => {
+                if token.kind != 1 || token.start != 0 || token.end != 4 { return 21; }
+              }
+              Read.Empty => { return 37; }
+            }
+            return 4;
+          }
+        }
+    "#;
+    for (input, expected) in [("4", 4), ("3", 21), ("0", 37)] {
+        check_match_result(&source.replace("INPUT", input), expected, input != "0");
+    }
+}
+
 #[test]
 fn lowers_nested_value_struct_parameters_through_flattened_helper_abi() {
     let module = parse_nuis_module(
