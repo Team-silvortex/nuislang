@@ -265,7 +265,16 @@ pub(crate) fn render_stage_neutral_token_stream(input: &str) -> Result<String, S
 }
 
 pub(crate) fn verify_stage_neutral_token_stream(input: &str, rendered: &str) -> Result<(), String> {
-    lexer::verify_stage_neutral_token_stream(input, rendered)
+    lexer::verify_stage_neutral_token_stream(input, rendered).map(drop)
+}
+
+/// Parse the actual decoded handoff after checking its canonical bytes against
+/// the independent lexer. No project plan or earlier compiler payload is used.
+pub fn parse_nuis_ast_with_token_stream(input: &str) -> Result<(String, AstModule), String> {
+    let stream = render_stage_neutral_token_stream(input)?;
+    let decoded = lexer::verify_stage_neutral_token_stream(input, &stream)?;
+    let ast = parser::Parser::new(decoded).parse_module()?;
+    Ok((stream, ast))
 }
 
 pub fn lower_ast_to_nir(module: &AstModule) -> Result<NirModule, String> {

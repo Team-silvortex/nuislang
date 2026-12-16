@@ -153,7 +153,10 @@ fn render_reference_tokens(tokens: Vec<Token>) -> String {
     out
 }
 
-pub(super) fn verify_stage_neutral_token_stream(input: &str, rendered: &str) -> Result<(), String> {
+pub(super) fn verify_stage_neutral_token_stream(
+    input: &str,
+    rendered: &str,
+) -> Result<Vec<Token>, String> {
     let expected = tokenize_reference(input)?;
     let decoded = parse_stage_neutral_token_stream(rendered)?;
     if decoded != expected {
@@ -162,7 +165,7 @@ pub(super) fn verify_stage_neutral_token_stream(input: &str, rendered: &str) -> 
     if render_reference_tokens(expected) != rendered {
         return Err("stage-neutral token stream is not canonically rendered".to_owned());
     }
-    Ok(())
+    Ok(decoded)
 }
 
 fn parse_stage_neutral_token_stream(source: &str) -> Result<Vec<Token>, String> {

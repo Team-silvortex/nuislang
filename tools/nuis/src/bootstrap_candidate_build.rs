@@ -72,9 +72,9 @@ fn handle_bootstrap_candidate_build_with_cache(
         )
     })?;
     if reuse_compile_cache {
-        handle_bootstrap_candidate_probe(input, stage0_dir.clone())?;
+        handle_bootstrap_candidate_probe(input.clone(), stage0_dir.clone())?;
     } else {
-        handle_bootstrap_clean_candidate_probe(input, stage0_dir.clone())?;
+        handle_bootstrap_clean_candidate_probe(input.clone(), stage0_dir.clone())?;
     }
 
     let stage0_path = stage0_dir.join(COMPILER_COMPONENT_BUILD_FILE);
@@ -87,9 +87,14 @@ fn handle_bootstrap_candidate_build_with_cache(
         read_compiler_stage_handoff(&stage0_dir.join(&stage0.stage_handoff_file))
             .map_err(|error| format!("failed to verify stage0 handoff: {error}"))?;
 
-    let adapter = run_candidate_adapter(&stage0_dir, &candidate_dir, &stage0_handoff)?;
     let candidate_handoff =
-        materialize_candidate_handoff(&candidate_dir, &stage0_handoff, &stage0_payloads)?;
+        materialize_candidate_handoff(&input, &candidate_dir, &stage0_handoff, &stage0_payloads)?;
+    let adapter = run_candidate_adapter(&stage0_dir, &candidate_dir, &candidate_handoff)?;
+    fs::write(
+        candidate_dir.join(STAGE_HANDOFF_FILE),
+        render_compiler_stage_handoff(&candidate_handoff),
+    )
+    .map_err(|error| format!("failed to write candidate handoff: {error}"))?;
     copy_component_payloads(&stage0_dir, &candidate_dir, &stage0)?;
     let candidate_image =
         fs::read(stage0_dir.join(&stage0.native_binary_file)).map_err(|error| {
@@ -462,6 +467,7 @@ fn handle_bootstrap_candidate_build_with_cache(
 }
 
 fn materialize_candidate_handoff(
+    project: &Path,
     candidate_dir: &Path,
     stage0_handoff: &nuis_artifact::CompilerStageHandoff,
     payloads: &[nuis_artifact::VerifiedCompilerStagePayload],
@@ -469,24 +475,32 @@ fn materialize_candidate_handoff(
     if stage0_handoff.records.len() != payloads.len() {
         return Err("stage0 handoff payload count changed before candidate production".to_owned());
     }
-    for (record, payload) in stage0_handoff.records.iter().zip(payloads) {
-        fs::write(candidate_dir.join(&record.payload_file), &payload.bytes).map_err(|error| {
-            format!(
-                "failed to materialize candidate stage payload `{}`: {error}",
-                record.payload_file
-            )
-        })?;
-    }
-    let inputs = stage0_handoff
-        .records
-        .iter()
-        .zip(payloads)
-        .map(|(record, payload)| CompilerStagePayloadInput {
+    // The host rebuilds the entry front end. Stage0 still supplies the linked
+    // NIR and YIR and is the required byte-for-byte reference for all stages.
+    let source = nuisc::project::read_project_entry_source(project)?;
+    let (tokens, module) = nuisc::frontend::parse_nuis_ast_with_token_stream(&source)
+        .map_err(|error| format!("failed to rebuild candidate entry front end: {error}"))?;
+    let ast = nuisc::render::render_ast(&module);
+    let mut inputs = Vec::with_capacity(payloads.len());
+    for (record, reference) in stage0_handoff.records.iter().zip(payloads) {
+        let bytes = match record.stage {
+            CompilerStageKind::Source => source.as_bytes(),
+            CompilerStageKind::Tokens => tokens.as_bytes(),
+            CompilerStageKind::Ast => ast.as_bytes(),
+            CompilerStageKind::Nir | CompilerStageKind::Yir => &reference.bytes,
+        };
+        if reference.stage != record.stage || bytes != reference.bytes {
+            return Err(format!(
+                "candidate `{}` payload differs from the verified stage0 handoff",
+                record.stage.as_str()
+            ));
+        }
+        inputs.push(CompilerStagePayloadInput {
             stage: record.stage,
             payload_file: &record.payload_file,
-            bytes: &payload.bytes,
-        })
-        .collect::<Vec<_>>();
+            bytes,
+        });
+    }
     let handoff = build_compiler_stage_handoff(
         CANDIDATE_PRODUCER_ID,
         &stage0_handoff.module_domain,
@@ -494,11 +508,23 @@ fn materialize_candidate_handoff(
         &inputs,
     )
     .map_err(|error| format!("failed to build candidate handoff: {error}"))?;
-    fs::write(
-        candidate_dir.join(STAGE_HANDOFF_FILE),
-        render_compiler_stage_handoff(&handoff),
-    )
-    .map_err(|error| format!("failed to write candidate handoff: {error}"))?;
+    if handoff.bundle_sha256 != stage0_handoff.bundle_sha256 {
+        return Err("candidate handoff differs from the verified stage0 bundle".to_owned());
+    }
+    fs::create_dir_all(candidate_dir).map_err(|error| {
+        format!(
+            "failed to create candidate output `{}`: {error}",
+            candidate_dir.display()
+        )
+    })?;
+    for input in inputs {
+        fs::write(candidate_dir.join(input.payload_file), input.bytes).map_err(|error| {
+            format!(
+                "failed to materialize candidate stage payload `{}`: {error}",
+                input.payload_file
+            )
+        })?;
+    }
     Ok(handoff)
 }
 
@@ -518,3 +544,7 @@ fn copy_component_payloads(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "bootstrap_candidate_handoff_tests.rs"]
+mod handoff_tests;
