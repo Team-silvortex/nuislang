@@ -86,14 +86,19 @@ does not evaluate either operand.
 
 An explicitly built candidate `nuisc` calls the native function in
 [`token_hex.ns`](../../tools/nuisc/components/token_hex.ns) when writing the
-canonical token handoff during an AOT build. Nuis owns every byte of all seven
-record kinds: the label, TAB when present, payload and final LF. Text payloads
+canonical token handoff during an AOT build. Nuis writes the complete
+`nuis-token-stream-v1` header with its LF, including for an empty token
+sequence. It also writes every byte of all seven record kinds, including the
+label, TAB when present, payload and final LF. Text payloads
 are lowercase hex, integers are signed decimal, symbols are unsigned Unicode
 scalar values in decimal, and an arrow is just `arrow\n`. Empty text still
-gets its TAB and LF. The stream header is separate and still Rust-owned.
+gets its TAB and LF.
 
-The private scalar ABI takes the token kind (the same IDs as
-`StdCompilerTokenEmit`), chunk index, numeric value, and next available byte
+The private scalar ABI uses selector zero for the header with no payload.
+Selectors 1 through 7 keep the token kind IDs of `StdCompilerTokenEmit`.
+Rust checks the returned header against the protocol before appending
+records. Header and record completion have separate trace lines. The
+remaining arguments are the chunk index, numeric value, and next available byte
 (-1 for end of input). The low 32 return bits are up to four ASCII bytes in
 least-significant-byte-first order; the upper bits request continue (0),
 consume one byte (1), or finish (2). Rust checks the cursor, validates and

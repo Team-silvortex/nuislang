@@ -54,7 +54,9 @@ for source in tools/nuisc/components/*.ns; do
         echo "stage0 unexpectedly used Nuis frontend components for $name" >&2
         exit 1
     fi
-    for marker in 'token-scan: selected nuis/ascii_identifier_span_v1' 'token-handoff: completed nuis/token_record_chunk_v1'; do
+    for marker in 'token-scan: selected nuis/ascii_identifier_span_v1' \
+        'token-handoff: verified nuis/token_record_chunk_v1 header' \
+        'token-handoff: completed nuis/token_record_chunk_v1'; do
         grep -Fxq "$marker" "$native/log" || { echo "missing seed evidence for $name: $marker" >&2; exit 1; }
     done
     if [[ $name == comparison_op ]]; then

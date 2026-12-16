@@ -70,6 +70,7 @@ trap 'rm -rf "$work"' EXIT
 name=argv_runtime_demo
 demo="$root/examples/projects/tooling/$name"
 marker='token-handoff: completed nuis/token_record_chunk_v1'
+header_marker='token-handoff: verified nuis/token_record_chunk_v1 header'
 scan_marker='token-scan: selected nuis/ascii_identifier_span_v1'
 integer_marker='token-scan: selected nuis/decimal_span_v1 integer'
 fraction_marker='token-scan: selected nuis/decimal_span_v1 fraction'
@@ -106,6 +107,7 @@ require_native() {
     grep -Fxq "$scan_marker" "$1/log" || { echo "no native identifier scan: $1" >&2; return 1; }
     grep -Fxq "$integer_marker" "$1/log" || { echo "no native decimal scan: $1" >&2; return 1; }
     grep -Fxq "$value_marker" "$1/log" || { echo "no native integer conversion: $1" >&2; return 1; }
+    grep -Fxq "$header_marker" "$1/log" || { echo "no native stream header: $1" >&2; return 1; }
     grep -Fxq "$marker" "$1/log" || { echo "no native encoder invocation: $1" >&2; return 1; }
 }
 
