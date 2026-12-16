@@ -76,7 +76,7 @@ fn main() {
             "equality_op",
             "nuis_fn_equality_op_v1,nuis_fn_assignment_op_v1",
         ),
-        ("logical_op", "nuis_fn_logical_op_v1"),
+        ("logical_op", "nuis_fn_logical_op_v1,nuis_fn_unary_op_v1"),
         ("quoted_string", "nuis_fn_quoted_string_span_v1"),
         ("string_unescape", "nuis_fn_string_unescape_v1"),
     ] {

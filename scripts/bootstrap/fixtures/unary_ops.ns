@@ -1,0 +1,9 @@
+mod cpu Main {
+  fn main() -> i64 {
+    let nil: ref Node? = null();
+    let head: ref Node = alloc_node(7, nil);
+    if !head { return 0; }
+    let value: i64 = *head;
+    return - /* prefix */ -value * 3 - 2;
+  }
+}

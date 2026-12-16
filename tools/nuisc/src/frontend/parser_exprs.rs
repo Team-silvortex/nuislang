@@ -115,27 +115,10 @@ impl Parser {
             let value = self.parse_unary()?;
             return Ok(AstExpr::Await(Box::new(value)));
         }
-        if self.peek_symbol('!') {
-            self.expect_symbol('!')?;
+        if let Some(op) = self.consume_unary_op()? {
             let operand = self.parse_unary()?;
             return Ok(AstExpr::Unary {
-                op: nuis_semantics::model::AstUnaryOp::Not,
-                operand: Box::new(operand),
-            });
-        }
-        if self.peek_symbol('-') {
-            self.expect_symbol('-')?;
-            let operand = self.parse_unary()?;
-            return Ok(AstExpr::Unary {
-                op: nuis_semantics::model::AstUnaryOp::Neg,
-                operand: Box::new(operand),
-            });
-        }
-        if self.peek_symbol('*') {
-            self.expect_symbol('*')?;
-            let operand = self.parse_unary()?;
-            return Ok(AstExpr::Unary {
-                op: nuis_semantics::model::AstUnaryOp::Deref,
+                op,
                 operand: Box::new(operand),
             });
         }

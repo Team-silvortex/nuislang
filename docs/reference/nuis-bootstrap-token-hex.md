@@ -76,6 +76,13 @@ The [arithmetic probe](../../scripts/bootstrap/fixtures/arithmetic_ops.ns)
 requires all six selections during both `check` and cold `compile`. Both
 executables must return 23, with identical handoffs and LLVM IR. Each
 operator missing its right operand must give the same diagnostic on both paths.
+The [prefix probe](../../scripts/bootstrap/fixtures/unary_ops.ns) requires all
+three unary selections during `check` and cold `compile`. It reads an ordinary
+local node, negates its value twice and uses infix multiplication and
+subtraction. The two builds must agree on the handoff and LLVM IR, and both
+executables must return 19. For each prefix operator, missing operands and
+incorrect operand types must produce identical diagnostics.
+
 The equality component's standalone entry mixes all six assignments, negation,
 comparisons and both equality operators (including comments between tokens).
 Both compilers must produce identical handoffs and executables returning 12.
@@ -1919,6 +1926,8 @@ comparisons and all six arithmetic and XOR operators. The candidate must
 recognize both `==` and `!=` while manufacturing the equality component and
 while cold-building the selected strict showcase registration. Manufacturing
 the equality component also requires all six statement assignment traces.
+The identifier and token writer components exercise prefix `!` and `-`
+during manufacture. The separate application probe covers prefix `*`.
 Likewise both logical operators must be consumed during manufacture of their
 own component and while compiling the showcase.
 A fresh Cargo artifact alone is not

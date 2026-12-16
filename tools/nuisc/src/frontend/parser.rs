@@ -47,6 +47,8 @@ mod parser_test_metadata;
 mod parser_tokens;
 #[path = "parser_types.rs"]
 mod parser_types;
+#[path = "parser_unary_op.rs"]
+mod unary_op;
 
 pub struct Parser {
     tokens: Vec<Token>,

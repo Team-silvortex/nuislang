@@ -90,6 +90,10 @@ arithmetic_markers=()
 for op in xor add sub mul div rem; do
     arithmetic_markers+=("expression-parse: selected nuis/arithmetic_op_v1 $op")
 done
+unary_markers=()
+for op in not neg deref; do
+    unary_markers+=("expression-parse: selected nuis/unary_op_v1 $op")
+done
 assignment_markers=()
 for op in assign add sub mul div rem; do
     assignment_markers+=("statement-parse: selected nuis/assignment_op_v1 $op")
@@ -155,6 +159,8 @@ cp "$root/tools/nuisc/components/comparison_op.ns" "$work/comparisons.ns"
 check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison"
 cp "$root/scripts/bootstrap/fixtures/arithmetic_ops.ns" "$work/arithmetic.ns"
 check_scanners "$2" "$work/arithmetic.ns" "${arithmetic_markers[@]}"
+cp "$root/scripts/bootstrap/fixtures/unary_ops.ns" "$work/unary.ns"
+check_scanners "$2" "$work/unary.ns" "${unary_markers[@]}"
 cp "$root/tools/nuisc/components/equality_op.ns" "$work/equality.ns"
 check_scanners "$2" "$work/equality.ns" "$equal_marker" "$unequal_marker" "${assignment_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/logical_effects.ns" "$work/logical_effects.ns"
@@ -208,6 +214,14 @@ compare_rejection "$1" "$2" 'found symbol `;`'
 for symbol in '^' '+' '-' '*' '/' '%'; do
     printf 'mod cpu Main { fn main() -> i64 { return 1 %s ; } }\n' "$symbol" >"$work/rejected.ns"
     compare_rejection "$1" "$2" 'found symbol `;`'
+done
+for symbol in '!' '-' '*'; do
+    printf 'mod cpu Main { fn main() -> i64 { return %s ; } }\n' "$symbol" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" 'found symbol `;`'
+done
+for expr in '!1' '-true' '*7'; do
+    printf 'mod cpu Main { fn main() -> i64 { return %s; } }\n' "$expr" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" "unary \`${expr:0:1}\` currently expects"
 done
 for op in '=' '+=' '-=' '*=' '/=' '%='; do
     printf 'mod cpu Main { fn main() -> i64 { let mut x: i64 = 1; x %s ; return x; } }\n' "$op" >"$work/rejected.ns"
@@ -313,6 +327,12 @@ build_standalone "$1" arithmetic-stage0 arithmetic 23
 compare_handoffs "$work/arithmetic-stage0/out" "$work/arithmetic-candidate/out" arithmetic
 cmp "$work/arithmetic-stage0/out/arithmetic.ll" "$work/arithmetic-candidate/out/arithmetic.ll"
 echo "expression-parse: arithmetic and XOR handoffs and LLVM identical; both binaries returned 23"
+
+build_standalone "$2" unary-candidate unary 19 "${unary_markers[@]}"
+build_standalone "$1" unary-stage0 unary 19
+compare_handoffs "$work/unary-stage0/out" "$work/unary-candidate/out" unary
+cmp "$work/unary-stage0/out/unary.ll" "$work/unary-candidate/out/unary.ll"
+echo "expression-parse: prefix and infix handoffs and LLVM identical; both binaries returned 19"
 
 build_standalone "$2" equality-candidate equality 12 "$equal_marker" "$unequal_marker" "${assignment_markers[@]}"
 build_standalone "$1" equality-stage0 equality 12

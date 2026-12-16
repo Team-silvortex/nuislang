@@ -72,8 +72,7 @@ tighter levels in a comparison operand. It takes one symbol scalar and a
 level (1 for `^`, 2 for `+` or `-`, 3 for `*`, `/` or `%`). Zero leaves the
 cursor in place. Tags 1 through 6 select those operators in order. Rust
 checks the spelling and level before consuming a token and still builds the
-left-associated tree. Prefix negation and dereference keep their own
-parsers. A speculative expression parse can be rolled back
+left-associated tree. A speculative expression parse can be rolled back
 before an assignment, so a trace alone does not establish the final AST.
 Both leaves come from one cold seed invocation. This is a private compiler
 interface and leaves the bootstrap language subset and stage handoff intact.
@@ -100,6 +99,15 @@ pairs of ampersands or pipes. The AND and OR parser levels consume only their
 own operator, so `a || b && c` still groups as `a || (b && c)`. A lone
 `|` in a match pattern never goes through the expression parser. Recognition
 does not evaluate either operand.
+
+The same module supplies `unary_op_v1` for the start of an operand. The
+parser handles the `await` keyword first. For a symbol, tags 1, 2 and 3
+select `!`, `-` and `*` respectively. Zero leaves the cursor in place.
+Rust checks the selected spelling and parses the operand recursively.
+In `a * *p - -b` the infix leaf recognizes multiplication and subtraction,
+and the prefix leaf recognizes dereference and numeric negation. Type
+checking, overload resolution, evaluation and dereference rules stay in
+their existing stages.
 
 ## Token handoff
 

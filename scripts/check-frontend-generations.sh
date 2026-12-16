@@ -61,6 +61,16 @@ for source in tools/nuisc/components/*.ns; do
         'token-handoff: completed nuis/token_record_chunk_v1'; do
         grep -Fxq "$marker" "$native/log" || { echo "missing seed evidence for $name: $marker" >&2; exit 1; }
     done
+    if [[ $name == ascii_identifier ]]; then
+        grep -Fxq 'expression-parse: selected nuis/unary_op_v1 not' "$native/log" || {
+            echo "missing native logical negation while manufacturing $name" >&2; exit 1;
+        }
+    fi
+    if [[ $name == token_hex ]]; then
+        grep -Fxq 'expression-parse: selected nuis/unary_op_v1 neg' "$native/log" || {
+            echo "missing native numeric negation while manufacturing $name" >&2; exit 1;
+        }
+    fi
     if [[ $name == comparison_op ]]; then
         for width in 1 2; do
             grep -Fxq "expression-parse: selected nuis/comparison_op_v1 width=$width" "$native/log" || {
