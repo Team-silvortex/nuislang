@@ -68,3 +68,32 @@ fn different_arguments_remain_distinct_and_all_call_sites_are_checked() {
     let error = project(ENTRY, &[CORE, &bad]).unwrap_err();
     assert!(error.contains("expects `i64`, found `bool`"), "{error}");
 }
+
+const LOCAL: &str = r#"mod cpu Main {
+    trait Addable { fn add(lhs: Self, rhs: Self) -> Self; }
+    impl Addable for i64 { fn add(lhs: i64, rhs: i64) -> i64 { return lhs + rhs; } }
+    fn twice<T: Addable>(v: T) -> T { return EXPR; }
+    fn main() -> i64 { return twice(7); }
+}"#;
+
+#[test]
+fn specialized_method_rejects_extra_arguments_before_pairing_with_parameters() {
+    for expr in ["v.add(v, v)", "Addable.add(v, v, v)"] {
+        let err = project(&LOCAL.replace("EXPR", expr), &[]).unwrap_err();
+        assert!(err.contains("expects 2 args, found 3"), "{expr}: {err}");
+    }
+}
+
+#[test]
+fn specialized_method_checks_the_argument_after_the_receiver() {
+    for expr in ["v.add(true)", "Addable.add(v, true)"] {
+        let err = project(&LOCAL.replace("EXPR", expr), &[]).unwrap_err();
+        assert!(
+            err.contains("argument 2 expects `i64`, found `bool`"),
+            "{expr}: {err}"
+        );
+    }
+    for expr in ["v.add(v)", "Addable.add(v, v)"] {
+        project(&LOCAL.replace("EXPR", expr), &[]).unwrap();
+    }
+}

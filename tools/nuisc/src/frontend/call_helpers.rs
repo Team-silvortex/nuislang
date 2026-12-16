@@ -222,6 +222,34 @@ pub(super) fn ensure_call_arg_matches_param(input: CallArgParamCheck<'_>) -> Res
     ))
 }
 
+// Arity is checked at lookup so each source form keeps its own diagnostic.
+pub(super) fn checked_impl_call(
+    signature: &FunctionSignature,
+    lowered_args: Vec<NirExpr>,
+    bindings: &BTreeMap<String, NirTypeRef>,
+    signatures: &BTreeMap<String, FunctionSignature>,
+    struct_table: &BTreeMap<String, NirStructDef>,
+) -> Result<NirExpr, String> {
+    debug_assert_eq!(signature.params.len(), lowered_args.len());
+    for (arg_index, (arg, expected_param)) in lowered_args.iter().zip(&signature.params).enumerate()
+    {
+        ensure_call_arg_matches_param(CallArgParamCheck {
+            callee: &signature.symbol_name,
+            arg_index,
+            arg,
+            expected_param,
+            bindings,
+            signatures,
+            struct_table,
+            is_extern: signature.is_extern,
+        })?;
+    }
+    Ok(NirExpr::Call {
+        callee: signature.symbol_name.clone(),
+        args: lowered_args,
+    })
+}
+
 pub(super) fn lower_extern_call_arg_for_param(
     arg: NirExpr,
     expected_param: &NirTypeRef,

@@ -60,6 +60,33 @@ pub(super) fn lower_method_call_with_async(
             })
         };
     }
+    // The receiver has already been lowered for lookup. Both spellings
+    // must check the full source arity before pairing the remaining arguments
+    // with parameters, and use the same type checks as a direct call.
+    let lower_impl_call = |signature: &FunctionSignature,
+                           receiver: NirExpr,
+                           remaining: &[AstExpr],
+                           context: &str|
+     -> Result<NirExpr, String> {
+        let actual = remaining.len() + 1;
+        if signature.params.len() != actual {
+            return Err(format!(
+                "{context} expects {} args, found {actual}",
+                signature.params.len()
+            ));
+        }
+        let mut lowered_args = vec![receiver];
+        for (arg, param) in remaining.iter().zip(signature.params.iter().skip(1)) {
+            lowered_args.push(lower_method_expr!(arg, Some(param))?);
+        }
+        crate::frontend::call_helpers::checked_impl_call(
+            signature,
+            lowered_args,
+            bindings,
+            signatures,
+            struct_table,
+        )
+    };
     let receiver_expected = crate::frontend::receiver_expected::explicit_receiver_expected_nir_type(
         receiver,
         generic_args,
@@ -177,28 +204,15 @@ pub(super) fn lower_method_call_with_async(
                     crate::frontend::impl_method_symbol_names(&receiver_name, &receiver_ty, method)
                 {
                     if let Some(signature) = signatures.get(&symbol_name) {
-                        let mut lowered_args = vec![lowered_first_arg.clone()];
-                        lowered_args.extend(
-                            args.iter()
-                                .skip(1)
-                                .zip(signature.params.iter().skip(1))
-                                .map(|(arg, expected_param)| {
-                                    lower_method_expr!(arg, Some(expected_param))
-                                })
-                                .collect::<Result<Vec<_>, _>>()?,
+                        return lower_impl_call(
+                            signature,
+                            lowered_first_arg,
+                            &args[1..],
+                            &format!(
+                                "trait method `{signature_key}` for `{}`",
+                                receiver_ty.render()
+                            ),
                         );
-                        if signature.params.len() != lowered_args.len() {
-                            return Err(format!(
-                                "trait method `{signature_key}` for `{}` expects {} args, found {}",
-                                receiver_ty.render(),
-                                signature.params.len(),
-                                lowered_args.len()
-                            ));
-                        }
-                        return Ok(NirExpr::Call {
-                            callee: signature.symbol_name.clone(),
-                            args: lowered_args,
-                        });
                     }
                 }
                 return Err(format!(
@@ -239,26 +253,12 @@ pub(super) fn lower_method_call_with_async(
         }
         for signature_key in crate::frontend::impl_method_lookup_keys(&receiver_ty, method) {
             if let Some(signature) = signatures.get(&signature_key) {
-                let mut lowered_args = vec![lowered_receiver.clone()];
-                lowered_args.extend(
-                    args.iter()
-                        .zip(signature.params.iter().skip(1))
-                        .map(|(arg, expected_param)| lower_method_expr!(arg, Some(expected_param)))
-                        .collect::<Result<Vec<_>, _>>()?,
+                return lower_impl_call(
+                    signature,
+                    lowered_receiver,
+                    args,
+                    &format!("method `{method}` for `{}`", receiver_ty.render()),
                 );
-                if signature.params.len() != lowered_args.len() {
-                    return Err(format!(
-                        "method `{}` for `{}` expects {} args, found {}",
-                        method,
-                        receiver_ty.render(),
-                        signature.params.len(),
-                        lowered_args.len()
-                    ));
-                }
-                return Ok(NirExpr::Call {
-                    callee: signature.symbol_name.clone(),
-                    args: lowered_args,
-                });
             }
         }
     }
