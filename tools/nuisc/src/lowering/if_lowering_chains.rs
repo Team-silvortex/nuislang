@@ -145,6 +145,92 @@ fn complementary_variants(first: &str, second: &str, state: &LoweringState<'_>) 
         })
 }
 
+// An empty success arm continues in the current frame. The error arm
+// can appear on either side of an exhaustive two-variant Result test.
+pub(in crate::lowering) fn lower_scalar_error_exit(
+    condition: &NirExpr,
+    then_body: &[NirStmt],
+    else_body: &[NirStmt],
+    state: &mut LoweringState<'_>,
+    bindings: &BTreeMap<String, String>,
+) -> Result<bool, String> {
+    let NirExpr::VariantIs { base, variant } = condition else {
+        return Ok(false);
+    };
+    let arm = match (then_body, else_body) {
+        ([], arm) | (arm, []) => arm,
+        _ => return Ok(false),
+    };
+    let [NirStmt::Let {
+        name,
+        ty: Some(ty),
+        value: projection,
+    }, NirStmt::Return(Some(exit))] = arm
+    else {
+        return Ok(false);
+    };
+    let NirExpr::VariantFieldAccess {
+        base: source,
+        variant: tag,
+        field,
+    } = projection
+    else {
+        return Ok(false);
+    };
+    let Some(result) = tag.strip_suffix(".Err") else {
+        return Ok(false);
+    };
+    let ok = format!("{result}.Ok");
+    let tested = if then_body.is_empty() { &ok } else { tag };
+    if state.call_stack.len() != 1
+        || !matches!(base.as_ref(), NirExpr::Var(_))
+        || source != base
+        || field != "value"
+        || result.rsplit('.').next() != Some("Result")
+        || variant != tested
+        || !complementary_variants(&ok, tag, state)
+        || ty.is_optional
+        || ty.is_ref
+        || !ty.generic_args.is_empty()
+        || ty.scalar_kind() != Some(NirScalarKind::I64)
+    {
+        return Ok(false);
+    }
+    // Only the bound code and a literal offset are total here. Calls
+    // and checked arithmetic still require a guarded helper.
+    let bound = match exit {
+        NirExpr::Var(bound) => bound,
+        NirExpr::Binary {
+            op: NirBinaryOp::Add,
+            lhs,
+            rhs,
+        } => match (lhs.as_ref(), rhs.as_ref()) {
+            (NirExpr::Int(_), NirExpr::Var(n)) | (NirExpr::Var(n), NirExpr::Int(_)) => n,
+            _ => return Ok(false),
+        },
+        _ => return Ok(false),
+    };
+    if bound != name {
+        return Ok(false);
+    }
+    let failed = lower_expr(
+        &NirExpr::VariantIs {
+            base: base.clone(),
+            variant: tag.clone(),
+        },
+        state,
+        bindings,
+    )?;
+    let code = lower_expr(projection, state, bindings)?;
+    // guard_return consumes both inputs. Resolve the inactive projection
+    // with a lazy select before any arithmetic can depend on it.
+    let zero = lower_expr(&NirExpr::Int(0), state, bindings)?;
+    let selected = lower_select(failed.clone(), code, zero, state)?;
+    let value = lower_expr(exit, state, &BTreeMap::from([(name.clone(), selected)]))?;
+    lower_guard_return(failed, value, state);
+    Ok(true)
+}
+
 // Inspect the fallback without emitting speculative nodes.
 fn match_exit_value<'a>(
     stmts: &'a [NirStmt],

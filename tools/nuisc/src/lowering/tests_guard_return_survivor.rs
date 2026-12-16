@@ -392,3 +392,90 @@ fn lowers_dynamic_try_result_continuation_as_result_level_select() {
         "expected dynamic `?` continuation to select whole Result variants"
     );
 }
+
+#[test]
+fn empty_ok_arms_continue_when_success_is_first() {
+    check_empty_success_arms(false);
+}
+
+#[test]
+fn empty_ok_arms_continue_when_error_is_first() {
+    check_empty_success_arms(true);
+}
+
+fn check_empty_success_arms(error_first: bool) {
+    let arms = |offset| {
+        let ok = "Result.Ok(_) => {}";
+        let err = format!("Result.Err(error) => {{ return {offset} + error; }}");
+        if error_first {
+            format!("{err} {ok}")
+        } else {
+            format!("{ok} {err}")
+        }
+    };
+    let template = r#"
+        mod cpu Main {
+          struct Summary { status: i64, hash: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn finish(input: Summary) -> Result<i64, i64> {
+            print(input.hash);
+            if input.status != 0 { return Result.Err(input.status); }
+            return Result.Ok(input.hash);
+          }
+          fn main() -> i64 {
+            let ast: Summary = Summary { status: FIRST, hash: 2 };
+            let nir: Summary = Summary { status: SECOND, hash: 3 };
+            match finish(ast) { AST_ARMS }
+            match finish(nir) { NIR_ARMS }
+            print(99);
+            return 0;
+          }
+        }
+    "#;
+    let template = template
+        .replace("AST_ARMS", &arms(40))
+        .replace("NIR_ARMS", &arms(50));
+    for (first, second, exit, expected, prints) in [
+        (0, 0, "40 + error", 0, vec!["2", "3", "99"]),
+        (0, 4, "40 + error", 54, vec!["2", "3"]),
+        (3, 4, "40 + error", 43, vec!["2"]),
+        (3, 0, "error", 3, vec!["2"]),
+        (3, 0, "error + 40", 43, vec!["2"]),
+        (-1, 0, "40 + error", 39, vec!["2"]),
+    ] {
+        let source = template
+            .replace("40 + error", exit)
+            .replace("FIRST", &first.to_string())
+            .replace("SECOND", &second.to_string());
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir).unwrap();
+            let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+            let result = entry.result.as_ref().unwrap();
+            assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+            let emitted = trace
+                .events
+                .iter()
+                .filter(|e| e.contains("cpu.print"))
+                .map(|e| e.rsplit_once(' ').unwrap().1)
+                .collect::<Vec<_>>();
+            assert_eq!(emitted, prints);
+            yir.nodes.reverse();
+            yir.edges.reverse();
+            for function in &mut yir.functions {
+                function.body_nodes.reverse();
+            }
+        }
+    }
+    let checked = template
+        .replace("FIRST", "0")
+        .replace("SECOND", "0")
+        .replace("40 + error", "40 / error");
+    let error = crate::pipeline::compile_source(&checked)
+        .err()
+        .expect("a checked expression still needs guarded helper lowering");
+    assert!(
+        error.contains("conditional fallible return requires guarded helper lowering"),
+        "{error}"
+    );
+}

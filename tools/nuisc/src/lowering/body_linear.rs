@@ -146,6 +146,14 @@ fn lower_stmts(
                     index += 1;
                     continue;
                 }
+                if frame_body
+                    && if_lowering::lower_scalar_error_exit(
+                        condition, then_body, else_body, state, bindings,
+                    )?
+                {
+                    index += 1;
+                    continue;
+                }
                 if let Some(returned) = lower_early_return_continuation_if(
                     condition,
                     then_body,
