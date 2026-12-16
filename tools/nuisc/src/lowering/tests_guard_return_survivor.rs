@@ -479,3 +479,127 @@ fn check_empty_success_arms(error_first: bool) {
         "{error}"
     );
 }
+
+#[test]
+fn scalar_try_preserves_the_first_error_before_a_record_guard() {
+    let template = r#"
+        mod cpu Main {
+          struct Page { key: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn identity(page: Page) -> Result<INPUT, i64> {
+            if page.key == 0 { return Result.Err(19); }
+            return Result.Ok(COMPUTED);
+          }
+          fn forward(page: Page) -> Result<OUTPUT, i64> {
+            let saved: INPUT = identity(page)?;
+            if READ != page.key || READ != 7 { return Result.Err(3); }
+            return Result.Ok(SUCCESS);
+          }
+          fn main() -> i64 {
+            match forward(Page { key: KEY }) {
+              Result.Ok(value) => { return PAYLOAD; }
+              Result.Err(code) => { return code; }
+            }
+          }
+        }
+    "#;
+    for (input, computed, read) in [
+        ("i64", "49 / page.key", "saved"),
+        ("Page", "Page { key: 49 / page.key }", "saved.key"),
+    ] {
+        for (output, success, payload) in
+            [("Page", "page", "value.key"), ("i64", "page.key", "value")]
+        {
+            let program = template
+                .replace("INPUT", input)
+                .replace("COMPUTED", computed)
+                .replace("READ", read)
+                .replace("OUTPUT", output)
+                .replace("SUCCESS", success)
+                .replace("PAYLOAD", payload);
+            for (key, expected) in [(0, 19), (1, 3), (7, 7)] {
+                let source = program.replace("KEY", &key.to_string());
+                let module = crate::pipeline::compile_source(&source).unwrap();
+                assert!(!module.llvm_ir.contains("deferred lowering"));
+                let trace = yir_exec::execute_module(&module.yir).unwrap();
+                let main = module
+                    .yir
+                    .functions
+                    .iter()
+                    .find(|f| f.name == "main")
+                    .unwrap();
+                let result = main.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+            }
+        }
+    }
+}
+
+#[test]
+fn scalar_try_only_runs_the_selected_record_continuation() {
+    let template = r#"
+        mod cpu Main {
+          struct Page { key: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn read(page: Page, divisor: i64) -> Result<i64, i64> {
+            print(divisor);
+            if divisor == 13 { return Result.Err(23); }
+            if page.key == 0 { return Result.Err(19); }
+            return Result.Ok(49 / divisor);
+          }
+          fn forward(page: Page) -> Result<Page, i64> {
+            let first: i64 = read(page, 7)?;
+            let second: i64 = read(Page { key: 7 }, DIVISOR)?;
+            if first != page.key || first != second { return Result.Err(3); }
+            return Result.Ok(page);
+          }
+          fn main() -> i64 {
+            match forward(Page { key: KEY }) {
+              Result.Ok(value) => { return value.key; }
+              Result.Err(code) => { return code; }
+            }
+          }
+        }
+    "#;
+    for (key, divisor, expected, effects) in [
+        (0, 13, Some(19), vec!["7"]),
+        (0, 0, Some(19), vec!["7"]),
+        (7, 13, Some(23), vec!["7", "13"]),
+        (7, 1, Some(3), vec!["7", "1"]),
+        (7, 7, Some(7), vec!["7", "7"]),
+        (7, 0, None, vec![]),
+    ] {
+        let source = template
+            .replace("KEY", &key.to_string())
+            .replace("DIVISOR", &divisor.to_string());
+        let module = crate::pipeline::compile_source(&source).unwrap();
+        assert!(!module.llvm_ir.contains("deferred lowering"));
+        let mut yir = module.yir;
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let main = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                assert_eq!(
+                    trace.values[&main.result.as_ref().unwrap().node],
+                    yir_core::Value::Int(expected)
+                );
+                let calls = trace
+                    .events
+                    .iter()
+                    .filter(|s| s.contains("effect cpu.print "))
+                    .map(|s| s.rsplit_once(' ').unwrap().1)
+                    .collect::<Vec<_>>();
+                assert_eq!(calls, effects);
+            } else {
+                let error = trace.err().expect("selected division must still run");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+            yir.edges.reverse();
+            for function in &mut yir.functions {
+                function.body_nodes.reverse();
+            }
+        }
+    }
+}

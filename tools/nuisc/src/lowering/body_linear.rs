@@ -121,17 +121,19 @@ fn lower_stmts(
                 then_body,
                 else_body,
             } => {
-                let forwarded = if frame_body {
-                    record_try::before_call(&stmts[..index], stmt, &stmts[index + 1..], state)
+                let exit = if frame_body {
+                    record_try::before_continuation(
+                        &stmts[..index],
+                        stmt,
+                        &stmts[index + 1..],
+                        state,
+                    )
                 } else {
                     None
                 };
-                if let Some(source) = forwarded {
-                    let value = bindings
-                        .get(source)
-                        .cloned()
-                        .ok_or_else(|| format!("missing Result binding `{source}`"))?;
+                if let Some(exit) = exit {
                     let failed = lower_expr(condition, state, bindings)?;
+                    let value = exit.lower(&failed, state, bindings)?;
                     lower_guard_return(failed, value, state);
                     let guard = state
                         .last_effect_anchor
@@ -139,8 +141,7 @@ fn lower_stmts(
                         .expect("guard_return is an effect");
                     let start = state.yir.nodes.len();
                     let edges = state.yir.edges.len();
-                    // Order the projection explicitly. The next direct call
-                    // already orders its arguments after the effect anchor.
+                    // Project the success value only after the error exit.
                     lower_inline_stmts(else_body, state, bindings, const_bindings)?;
                     edge_helpers::order_emitted_roots_after(state, start, edges, &guard);
                     index += 1;
