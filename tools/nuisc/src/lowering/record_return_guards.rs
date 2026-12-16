@@ -62,6 +62,24 @@ fn classify(expr: &NirExpr, tagged: bool, state: &LoweringState<'_>) -> Option<T
             };
             (lhs.as_ref(), kind)
         }
+        NirExpr::Binary {
+            op: NirBinaryOp::Lt | NirBinaryOp::Le | NirBinaryOp::Gt | NirBinaryOp::Ge,
+            lhs,
+            rhs,
+        } if tagged => {
+            // Only classify the call here. Lower the unmodified comparison
+            // behind the preceding guard, keeping its original operand order.
+            let (call, peer) = match (lhs.as_ref(), rhs.as_ref()) {
+                (call @ NirExpr::Call { .. }, peer) | (peer, call @ NirExpr::Call { .. }) => {
+                    (call, peer)
+                }
+                _ => return None,
+            };
+            if !core_exprs::eager_logical_rhs(peer) {
+                return None;
+            }
+            (call, NirScalarKind::I64)
+        }
         NirExpr::Call { .. } if tagged => (expr, NirScalarKind::Bool),
         _ => return None,
     };

@@ -536,6 +536,80 @@ fn result_error_guard_preserves_record_tests_and_fallible_continuation() {
 }
 
 #[test]
+fn tagged_page_bounds_only_read_the_selected_record_count() {
+    let source = r#"
+        mod cpu Main {
+          struct Pages { width: i64, size: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          enum Option<T> { Some(T), None }
+          fn pages(value: Pages) -> Option<i64> {
+            if value.size < 0 { return Option.None; }
+            return Option.Some(value.size / value.width);
+          }
+          fn count(value: Pages) -> i64 {
+            print(value.size);
+            match pages(value) {
+              Option.Some(number) => { return number; }
+              Option.None => { return -1; }
+            }
+          }
+          fn identity(value: Pages, index: i64) -> Result<i64, i64> {
+            if value.size < 0 { return Result.Err(3); }
+            if index < 0 || BOUNDS { return Result.Err(2); }
+            return Result.Ok(10 + index);
+          }
+          fn main() -> i64 {
+            match identity(Pages { width: WIDTH, size: SIZE }, INDEX) {
+              Result.Ok(number) => { return number; }
+              Result.Err(code) => { return code; }
+            }
+          }
+        }
+    "#;
+    for bound in ["index >= count(value)", "count(value) <= index"] {
+        for (width, size, index, expected, reads) in [
+            (0, 48, -1, Some(2), 0),
+            (0, -1, 0, Some(3), 0),
+            (12, 48, 3, Some(13), 1),
+            (12, 48, 4, Some(2), 1),
+            (0, 48, 3, None, 1),
+        ] {
+            let input = source
+                .replace("BOUNDS", bound)
+                .replace("WIDTH", &width.to_string())
+                .replace("SIZE", &size.to_string())
+                .replace("INDEX", &index.to_string());
+            let mut yir = crate::pipeline::compile_source(&input).unwrap().yir;
+            for _ in 0..2 {
+                let trace = yir_exec::execute_module(&yir);
+                if let Some(expected) = expected {
+                    let trace = trace.unwrap();
+                    let main = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                    let result = main.result.as_ref().unwrap();
+                    assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                    assert_eq!(
+                        trace
+                            .events
+                            .iter()
+                            .filter(|e| e.contains("cpu.print"))
+                            .count(),
+                        reads
+                    );
+                } else {
+                    let error = trace.err().expect("the selected count divides by zero");
+                    assert!(error.contains("by zero"), "{error}");
+                }
+                yir.nodes.reverse();
+                yir.edges.reverse();
+                for function in &mut yir.functions {
+                    function.body_nodes.reverse();
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn checked_result_arms_keep_direct_tails_and_prefix_bindings() {
     let template = r#"
         mod cpu Main {
