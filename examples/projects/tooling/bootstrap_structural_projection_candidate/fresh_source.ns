@@ -33,22 +33,40 @@ mod cpu CandidateFreshSource {
     return (word / power) % 256;
   }
 
-  pub fn candidate_fresh_state_position(state: i64) -> i64 {
-    return state / (candidate_fresh_count_radix() * candidate_fresh_state_radix());
+  // Private progress packs the byte position, whether a word is open, the
+  // semantic event ordinal (0..14), and the return digit plus one (0 = absent).
+  fn candidate_fresh_progress(payload: i64) -> i64 {
+    return payload / (candidate_fresh_count_radix() * candidate_fresh_state_radix());
   }
 
-  pub fn candidate_fresh_state_count(state: i64) -> i64 {
-    return (state / candidate_fresh_state_radix()) % candidate_fresh_count_radix();
+  fn candidate_fresh_position(progress: i64) -> i64 {
+    return progress / 512;
   }
 
-  pub fn candidate_fresh_state_hash(state: i64) -> i64 {
-    return state % candidate_fresh_state_radix();
+  fn candidate_fresh_in_word(progress: i64) -> bool {
+    return (progress / 256) % 2 == 1;
+  }
+
+  fn candidate_fresh_ordinal(progress: i64) -> i64 {
+    return (progress / 16) % 16;
+  }
+
+  fn candidate_fresh_operand(progress: i64) -> i64 {
+    return progress % 16 - 1;
+  }
+
+  fn candidate_fresh_state_count(payload: i64) -> i64 {
+    return (payload / candidate_fresh_state_radix()) % candidate_fresh_count_radix();
+  }
+
+  fn candidate_fresh_state_hash(payload: i64) -> i64 {
+    return payload % candidate_fresh_state_radix();
   }
 
   // The adapter only passes this opaque state back. Bind its low three bits to
   // the stage, keeping the tag out of the v1 record count and identity fold.
-  pub fn candidate_fresh_state_pack(stage: i64, position: i64, count: i64, hash: i64) -> i64 {
-    let payload: i64 = ((position * candidate_fresh_count_radix()) + count)
+  fn candidate_fresh_state_pack(stage: i64, progress: i64, count: i64, hash: i64) -> i64 {
+    let payload: i64 = ((progress * candidate_fresh_count_radix()) + count)
       * candidate_fresh_state_radix() + hash;
     return payload * 8 + stage + 1;
   }
@@ -58,53 +76,22 @@ mod cpu CandidateFreshSource {
     return state / 8;
   }
 
-  pub fn candidate_fresh_record_boundary(stage: i64, index: i64) -> bool {
-    if stage == 0 {
-      return index == 14 || index == 35 || index == 49
-        || index == 53 || index == 55;
-    }
-    if stage == 1 {
-      return index == 2 || index == 6 || index == 11 || index == 13
-        || index == 18 || index == 23 || index == 24 || index == 25
-        || index == 28 || index == 32 || index == 34 || index == 45
-        || index == 47 || index == 48 || index == 52 || index == 54;
-    }
-    if stage == 2 {
-      return index == 13 || index == 34 || index == 48
-        || index == 52 || index == 54;
-    }
-    return index == 13 || index == 34 || index == 47
-      || index == 48 || index == 52 || index == 54;
+  fn candidate_fresh_word_byte(byte: i64) -> bool {
+    return (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
+      || (byte >= 48 && byte <= 57) || byte == 95;
   }
 
-  pub fn candidate_fresh_semantic_event(base: i64, index: i64) -> i64 {
-    if index == 2 { return base + 1; }
-    if index == 6 { return base + 2; }
-    if index == 11 { return base + 3; }
-    if index == 13 { return base + 4; }
-    if index == 18 { return base + 5; }
-    if index == 23 { return base + 6; }
-    if index == 28 { return base + 7; }
-    if index == 32 { return base + 8; }
-    if index == 34 { return base + 9; }
-    if index == 45 { return base + 10; }
-    if index == 47 { return base + 11; }
-    if index == 48 { return base + 12; }
-    if index == 52 { return base + 13; }
-    if index == 54 { return base + 14; }
-    return 0;
-  }
-
-  pub fn candidate_fresh_stage_event(stage: i64, index: i64, byte: i64) -> i64 {
+  fn candidate_fresh_stage_event(
+    stage: i64, byte: i64, punctuation: bool, semantic: bool, ordinal: i64
+  ) -> i64 {
     if stage == 0 { return byte + 1; }
     if stage == 1 {
       if byte == 10 || byte == 32 { return 0; }
-      if candidate_fresh_record_boundary(stage, index) { return byte + 1001; }
+      if punctuation { return byte + 1001; }
       return byte + 1;
     }
-    if stage == 2 { return candidate_fresh_semantic_event(200, index); }
-    if stage == 3 { return candidate_fresh_semantic_event(300, index); }
-    return candidate_fresh_semantic_event(400, index);
+    if semantic { return stage * 100 + ordinal; }
+    return 0;
   }
 
   pub fn candidate_fresh_expected_count(stage: i64) -> i64 {
@@ -122,35 +109,76 @@ mod cpu CandidateFreshSource {
   pub fn candidate_fresh_stage_step(state: i64, stage: i64, byte: i64) -> i64 {
     let payload: i64 = candidate_fresh_state_payload(state, stage);
     if payload < 0 || byte < 0 || byte > 255 { return -1; }
-    let position: i64 = candidate_fresh_state_position(payload);
+    let progress: i64 = candidate_fresh_progress(payload);
+    let position: i64 = candidate_fresh_position(progress);
     if position >= candidate_fresh_source_length() || candidate_fresh_source_byte(position) != byte {
       return -1;
     }
-    let boundary: bool = candidate_fresh_record_boundary(stage, position);
+
+    // V1 has ASCII words, spaces, LF, braces, a semicolon, () and ->.
+    // Only the '>' ends the arrow. Parentheses contribute no semantic event.
+    let word: bool = candidate_fresh_word_byte(byte);
+    let was_word: bool = candidate_fresh_in_word(progress);
+    let starts_word: bool = word && !was_word;
+    let node: bool = byte == 123 || byte == 125 || byte == 59;
+    let punctuation: bool = node || byte == 40 || byte == 41 || byte == 62;
+    let semantic: bool = stage >= 2 && (starts_word || node || byte == 62);
+    let ordinal: i64 = candidate_fresh_ordinal(progress) + if semantic { 1 } else { 0 };
+    // The type i64 stays a single word. Only the standalone digit emits a
+    // literal record in NIR/YIR. Zero must remain distinct from no literal.
+    let literal: bool = stage >= 3 && starts_word && byte >= 48 && byte <= 57;
+    let previous_operand: i64 = candidate_fresh_operand(progress);
+    if ordinal > 14 || (literal && previous_operand >= 0) { return -1; }
+    let operand: i64 = if literal { byte - 48 } else { previous_operand };
+    let boundary: bool = (stage == 0 && byte == 10)
+      || (stage == 1 && (starts_word || punctuation))
+      || (stage >= 2 && (node || literal));
     let count: i64 = candidate_fresh_state_count(payload) + if boundary { 1 } else { 0 };
-    let event: i64 = candidate_fresh_stage_event(stage, position, byte);
-    let previous_hash: i64 = candidate_fresh_state_hash(payload);
+
+    // The last byte in a word receives the +1000 token marker. Delay this
+    // additive term until its delimiter arrives, before folding the delimiter.
+    let partial: i64 = candidate_fresh_state_hash(payload);
+    let previous_hash: i64 = if stage == 1 && was_word && !word {
+      (partial + 1000) % candidate_fresh_state_radix()
+    } else { partial };
+    let event: i64 = candidate_fresh_stage_event(stage, byte, punctuation, semantic, ordinal);
     let hash: i64 = if event == 0 {
       previous_hash
     } else {
       ((previous_hash * 257) + event + 1) % candidate_fresh_state_radix()
     };
-    return candidate_fresh_state_pack(stage, position + 1, count, hash);
+    let cursor: i64 = (position + 1) * 2 + if word { 1 } else { 0 };
+    let next: i64 = (cursor * 16 + ordinal) * 16 + operand + 1;
+    return candidate_fresh_state_pack(stage, next, count, hash);
   }
 
   pub fn candidate_fresh_stage_record_count(state: i64, stage: i64) -> i64 {
     let payload: i64 = candidate_fresh_state_payload(state, stage);
     if payload < 0 { return -1; }
-    return candidate_fresh_state_count(payload);
+    let progress: i64 = candidate_fresh_progress(payload);
+    let count: i64 = candidate_fresh_state_count(payload);
+    // Prefix queries report completed tokens. Only this partial readout
+    // needs the next permitted byte. The fold consumes actual bytes only.
+    let position: i64 = candidate_fresh_position(progress);
+    if stage == 1 && candidate_fresh_in_word(progress)
+      && position < candidate_fresh_source_length() {
+      if candidate_fresh_word_byte(candidate_fresh_source_byte(position)) { return count - 1; }
+    }
+    return count;
   }
 
   pub fn candidate_fresh_stage_finish(state: i64, stage: i64) -> i64 {
     let payload: i64 = candidate_fresh_state_payload(state, stage);
     if payload < 0 { return -1; }
-    let position: i64 = candidate_fresh_state_position(payload);
+    let progress: i64 = candidate_fresh_progress(payload);
+    let position: i64 = candidate_fresh_position(progress);
     let count: i64 = candidate_fresh_state_count(payload);
+    let operand: i64 = candidate_fresh_operand(progress);
     if position != candidate_fresh_source_length()
-      || count != candidate_fresh_expected_count(stage) {
+      || count != candidate_fresh_expected_count(stage)
+      || candidate_fresh_in_word(progress)
+      || (stage >= 2 && candidate_fresh_ordinal(progress) != 14)
+      || (stage >= 3 && (operand < 0 || operand > 9)) {
       return -1;
     }
     return ((candidate_fresh_state_hash(payload) * 129) + count) * 129 + position;
@@ -166,10 +194,14 @@ mod cpu CandidateFreshSource {
 
   pub fn candidate_fresh_materialization_fold(
     source_identity: i64,
-    yir_identity: i64
+    yir_identity: i64,
+    operand: i64
   ) -> i64 {
     let fold0: i64 = candidate_fresh_materialization_fold_unit(541, 1);
-    let fold1: i64 = candidate_fresh_materialization_fold_unit(fold0, 56);
+    let fold1: i64 = candidate_fresh_materialization_fold_unit(
+      fold0,
+      candidate_fresh_source_length()
+    );
     let fold2: i64 = candidate_fresh_materialization_fold_unit(
       fold1,
       source_identity % 2147483629
@@ -181,7 +213,7 @@ mod cpu CandidateFreshSource {
     let fold4: i64 = candidate_fresh_materialization_fold_unit(fold3, 1);
     let fold5: i64 = candidate_fresh_materialization_fold_unit(fold4, 1);
     let fold6: i64 = candidate_fresh_materialization_fold_unit(fold5, 1);
-    let fold7: i64 = candidate_fresh_materialization_fold_unit(fold6, 7);
+    let fold7: i64 = candidate_fresh_materialization_fold_unit(fold6, operand);
     let fold8: i64 = candidate_fresh_materialization_fold_unit(fold7, 0);
     let fold9: i64 = candidate_fresh_materialization_fold_unit(fold8, 0);
     let fold10: i64 = candidate_fresh_materialization_fold_unit(fold9, 0);
@@ -200,16 +232,18 @@ mod cpu CandidateFreshSource {
     let source_identity: i64 = candidate_fresh_stage_finish(source_state, 0);
     let yir_identity: i64 = candidate_fresh_stage_finish(yir_state, 4);
     if source_identity <= 0 || yir_identity <= 0 { return -1; }
+    let yir_progress: i64 = candidate_fresh_progress(candidate_fresh_state_payload(yir_state, 4));
+    let operand: i64 = candidate_fresh_operand(yir_progress);
     if selector == 0 { return 1; }
     if selector == 1 { return candidate_fresh_source_length(); }
     if selector == 2 { return source_identity; }
     if selector == 3 { return yir_identity; }
     if selector >= 4 && selector <= 6 { return 1; }
-    if selector == 7 { return 7; }
+    if selector == 7 { return operand; }
     if selector >= 8 && selector <= 11 { return 0; }
     if selector == 12 { return candidate_fresh_entry_symbol_identity(); }
     if selector == 13 {
-      return candidate_fresh_materialization_fold(source_identity, yir_identity);
+      return candidate_fresh_materialization_fold(source_identity, yir_identity, operand);
     }
     return -1;
   }
