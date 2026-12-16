@@ -1,7 +1,7 @@
 # Compiler ownership slices: source spans, comparisons and token records
 
-A seeded compiler can use Nuis to scan source, recognize operators and write
-the canonical token stream. Cargo builds the Rust host. The independent
+A seeded compiler can use Nuis to scan source, recognize operators, resolve
+expression name suffixes and write the canonical token stream. Cargo builds the Rust host. The independent
 reader still checks the complete stream against the original source.
 See [Frontend components](nuis-bootstrap-frontend-components.md) for the
 private interfaces, input bounds and division of work. The CPU checks
@@ -42,7 +42,9 @@ After rebuilding the default, the temporary stage0 copy can be discarded.
 The smoke first runs `nuisc check` on the argv CLI, a float task and a text
 output program. Traces must show native identifier, symbol, arrow, decimal
 and quote scans, integer conversion and escape decoding without record
-writing. A plain literal must skip escape decoding. The smoke compares
+writing. The comparison source and arithmetic probe together must exercise
+all eight ASCII start categories. A nested comment missing its outer
+terminator must give the same error on both paths. A plain literal must skip escape decoding. The smoke compares
 diagnostics for an invalid identifier, an
 overflowing integer followed by a dot, a zero-padded overflow after a minus
 sign, and EOF immediately after an escaped quote. A separate trace checks that

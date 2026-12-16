@@ -64,7 +64,7 @@ fn main() {
         ("token_hex", "nuis_fn_token_record_chunk_v1"),
         (
             "ascii_identifier",
-            "nuis_fn_ascii_identifier_span_v1,nuis_fn_ascii_symbol_v1",
+            "nuis_fn_ascii_identifier_span_v1,nuis_fn_ascii_symbol_v1,nuis_fn_ascii_token_start_v1",
         ),
         ("decimal_span", "nuis_fn_decimal_span_v1"),
         ("decimal_i64", "nuis_fn_decimal_i64_v1"),

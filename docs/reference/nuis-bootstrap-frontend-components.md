@@ -7,10 +7,18 @@ describe how to exercise them.
 
 ## Source scanning
 
-Before parsing, the opt-in compiler uses
-[`ascii_identifier.ns`](../../tools/nuisc/components/ascii_identifier.ns) to
-recognize ASCII identifiers: letters or underscore first, with digits allowed
-after the first byte. The scanner receives four source bytes, least significant
+At an ASCII token boundary, the opt-in compiler calls `ascii_token_start_v1`
+from [`ascii_identifier.ns`](../../tools/nuisc/components/ascii_identifier.ns).
+The first byte and up to two lookahead bytes distinguish an identifier,
+number, symbol, quoted string, whitespace, line comment, documentation record
+or block comment. Missing lookahead is -1. For example, `/` starts a symbol,
+`//` and `///` have different roles, and `/*` enters the nested comment
+scanner. The host checks the selected spelling before consuming delimiters.
+Rust retains Unicode whitespace handling, scanning inside comments and the
+inline WGSL rule. The independent handoff reader uses Rust on every start.
+
+The same module recognizes ASCII identifiers with a letter or underscore
+first and digits permitted after the first byte. The scanner receives four source bytes, least significant
 first, and a start/continuation flag. It returns the number accepted before
 the first nonmatching byte. A partial final window is zero-padded; Rust checks
 the count against the actual window and splits only on a UTF-8 boundary. No

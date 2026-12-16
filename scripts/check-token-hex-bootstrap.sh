@@ -94,6 +94,11 @@ unary_markers=()
 for op in not neg deref; do
     unary_markers+=("expression-parse: selected nuis/unary_op_v1 $op")
 done
+start_markers=()
+for kind in word number symbol quote space line doc; do
+    start_markers+=("token-scan: selected nuis/ascii_token_start_v1 $kind")
+done
+block_marker='token-scan: selected nuis/ascii_token_start_v1 block'
 name_markers=()
 for step in bare call literal type-args restore; do
     name_markers+=("expression-parse: selected nuis/name_suffix_v1 $step")
@@ -160,9 +165,9 @@ check_scanners "$2" "$work/check-project" "$scan_marker" "$symbol_marker" "$arro
 cp "$root/examples/projects/task/task_float_context_demo/main.ns" "$work/floats.ns"
 check_scanners "$2" "$work/floats.ns" "$integer_marker" "$fraction_marker"
 cp "$root/tools/nuisc/components/comparison_op.ns" "$work/comparisons.ns"
-check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison"
+check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison" "${start_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/arithmetic_ops.ns" "$work/arithmetic.ns"
-check_scanners "$2" "$work/arithmetic.ns" "${arithmetic_markers[@]}"
+check_scanners "$2" "$work/arithmetic.ns" "${arithmetic_markers[@]}" "$block_marker"
 cp "$root/scripts/bootstrap/fixtures/name_suffix.ns" "$work/names.ns"
 check_scanners "$2" "$work/names.ns" "${name_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/unary_ops.ns" "$work/unary.ns"
@@ -213,6 +218,8 @@ fi
 grep -Fxq "$overflow_marker" "$work/range.log" || { echo "missing native integer overflow trace" >&2; exit 1; }
 printf '%s' 'mod cpu Main { fn main() { print("abc\"' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'unterminated string literal'
+printf '%s\n' 'mod cpu Main { /* one /* two */ }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'unterminated block comment'
 printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 < /* gap */ = = 2; } }' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'found symbol `=`'
 printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 >; } }' >"$work/rejected.ns"
@@ -331,12 +338,12 @@ build_standalone "$1" scanner-stage0 scanner 4
 compare_handoffs "$work/scanner-stage0/out" "$work/scanner-candidate/out" scanner
 echo "token-scan: both compilers preserved the scanner's four-byte span after its enum field"
 
-build_standalone "$2" comparison-candidate comparisons 6 "$single_comparison" "$paired_comparison"
+build_standalone "$2" comparison-candidate comparisons 6 "$single_comparison" "$paired_comparison" "${start_markers[@]}"
 build_standalone "$1" comparison-stage0 comparisons 6
 compare_handoffs "$work/comparison-stage0/out" "$work/comparison-candidate/out" comparisons
 echo "expression-parse: cold comparison component handoffs identical; both binaries returned 6"
 
-build_standalone "$2" arithmetic-candidate arithmetic 23 "${arithmetic_markers[@]}"
+build_standalone "$2" arithmetic-candidate arithmetic 23 "${arithmetic_markers[@]}" "$block_marker"
 build_standalone "$1" arithmetic-stage0 arithmetic 23
 compare_handoffs "$work/arithmetic-stage0/out" "$work/arithmetic-candidate/out" arithmetic
 cmp "$work/arithmetic-stage0/out/arithmetic.ll" "$work/arithmetic-candidate/out/arithmetic.ll"

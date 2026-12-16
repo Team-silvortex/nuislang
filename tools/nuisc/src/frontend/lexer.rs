@@ -2,12 +2,16 @@ use std::str::Chars;
 
 #[path = "ascii_symbol.rs"]
 mod ascii_symbol;
+#[path = "ascii_token_start.rs"]
+mod ascii_token_start;
 #[path = "decimal_scan.rs"]
 mod decimal_scan;
 #[path = "identifier_scan.rs"]
 mod identifier_scan;
 #[path = "quoted_string.rs"]
 mod quoted_string;
+
+use ascii_token_start::Start;
 
 // Unlike Peekable, Chars keeps the exact remaining source slice after lookahead.
 trait PeekChar {
@@ -33,6 +37,7 @@ pub enum Token {
 pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     tokenize_with(
         input,
+        ascii_token_start::selected,
         identifier_scan::selected,
         ascii_symbol::selected,
         decimal_scan::selected_literal,
@@ -43,6 +48,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
 fn tokenize_reference(input: &str) -> Result<Vec<Token>, String> {
     tokenize_with(
         input,
+        ascii_token_start::reference,
         identifier_scan::reference,
         ascii_symbol::reference,
         decimal_scan::reference_literal,
@@ -52,6 +58,7 @@ fn tokenize_reference(input: &str) -> Result<Vec<Token>, String> {
 
 fn tokenize_with(
     input: &str,
+    token_start: impl Fn(char, &str) -> Result<Start, String>,
     identifier_span: impl Fn(&str) -> Result<usize, String>,
     symbol: impl Fn(char, Option<char>) -> Result<Token, String>,
     decimal_literal: impl Fn(&str) -> Result<(Token, &str), String>,
@@ -63,38 +70,38 @@ fn tokenize_with(
     loop {
         let remaining = chars.as_str();
         let Some(ch) = chars.next() else { break };
-        match ch {
-            c if c.is_whitespace() => {}
-            '/' if chars.peek_char() == Some('/') => {
+        match token_start(ch, chars.as_str())? {
+            Start::Space => {}
+            Start::Line => {
                 chars.next();
-                if chars.peek_char() == Some('/') {
-                    chars.next();
-                    tokens.push(Token::DocComment(consume_doc_comment(&mut chars)));
-                } else {
-                    skip_line_comment(&mut chars);
-                }
+                skip_line_comment(&mut chars);
             }
-            '/' if chars.peek_char() == Some('*') => {
+            Start::Doc => {
+                chars.next();
+                chars.next();
+                tokens.push(Token::DocComment(consume_doc_comment(&mut chars)));
+            }
+            Start::Block => {
                 chars.next();
                 skip_block_comment(&mut chars)?;
             }
-            '"' => tokens.push(Token::String(string_literal(&mut chars)?)),
-            c if c.is_ascii_punctuation() && c != '_' => {
-                let token = symbol(c, chars.peek_char())?;
+            Start::Quote => tokens.push(Token::String(string_literal(&mut chars)?)),
+            Start::Symbol => {
+                let token = symbol(ch, chars.peek_char())?;
                 if token == Token::Arrow {
                     chars.next();
                 }
                 tokens.push(token);
             }
-            c if c.is_ascii_digit() => {
+            Start::Number => {
                 let (token, tail) = decimal_literal(remaining)?;
                 chars = tail.chars();
                 tokens.push(token);
             }
-            other => {
+            Start::Word => {
                 let len = identifier_span(remaining)?;
                 if len == 0 {
-                    return Err(format!("unexpected character `{other}`"));
+                    return Err(format!("unexpected character `{ch}`"));
                 }
                 let (word, tail) = remaining.split_at_checked(len).ok_or_else(|| {
                     "identifier span does not end on a source boundary".to_owned()
