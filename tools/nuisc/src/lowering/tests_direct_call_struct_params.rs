@@ -276,6 +276,96 @@ fn check_ordered_reads(source: &str, expected: i64, reads: usize) {
 }
 
 #[test]
+fn nested_match_guard_keeps_checked_calls_behind_the_outer_exit() {
+    let source = r#"
+        mod cpu Main {
+          struct Store { length: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn begin(n: i64) -> Result<Store, i64> {
+            if n < 0 { return Result.Err(3); }
+            return Result.Ok(Store { length: n });
+          }
+          fn finish(store: Store) -> Result<Store, i64> {
+            let code: i64 = 6 / store.length;
+            if code == 6 { return Result.Ok(store); }
+            return Result.Err(code);
+          }
+          fn main() -> i64 {
+            match begin(INPUT) {
+              Result.Ok(store) => {
+                match finish(store) {
+                  Result.Ok(_) => { return 32; }
+                  Result.Err(code) => { if code != 3 { return 33; } }
+                }
+              }
+              Result.Err(_) => { return 39; }
+            }
+            return 4;
+          }
+        }
+    "#;
+    for (input, expected) in [
+        ("-1", Some(39)),
+        ("1", Some(32)),
+        ("2", Some(4)),
+        ("3", Some(33)),
+        ("0", None),
+    ] {
+        let source = source.replace("INPUT", input);
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+        assert!(!llvm.contains("deferred lowering"), "{llvm}");
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let executed = |op: &str, arg: usize, value: &str| {
+                    yir.nodes
+                        .iter()
+                        .filter(|n| {
+                            n.op.instruction == op
+                                && n.op.args[arg] == value
+                                && trace.values.contains_key(&n.name)
+                        })
+                        .count()
+                };
+                assert_eq!(executed("call_owned_struct", 0, "begin"), 1);
+                let selected = usize::from(input != "-1");
+                assert_eq!(executed("variant_field", 1, "Result.Ok"), selected);
+                assert_eq!(executed("call_owned_struct", 0, "finish"), selected);
+            } else {
+                let error = trace.err().expect("the selected division must fail");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+        }
+    }
+
+    // Guarding the call does not make its arguments, the fallback or a
+    // checked expression in the next match safe to evaluate speculatively.
+    let source = source.replace("INPUT", "2");
+    for (from, to) in [
+        (
+            "finish(store)",
+            "finish(Store { length: 6 / store.length })",
+        ),
+        ("return 39;", "return 9 / 0;"),
+        ("code != 3", "code / 0 != 3"),
+    ] {
+        let error = crate::pipeline::compile_source(&source.replace(from, to))
+            .err()
+            .expect("unsupported checked work must remain guarded");
+        assert!(
+            error.contains("conditional fallible return requires guarded helper lowering"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn lowers_nested_value_struct_parameters_through_flattened_helper_abi() {
     let module = parse_nuis_module(
         r#"

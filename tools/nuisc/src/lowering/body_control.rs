@@ -132,6 +132,73 @@ pub(in crate::lowering) fn lower_function_body(
     }
 }
 
+// A nested match may call a checked helper on the selected payload. The
+// opposite arm must leave this function before that payload is even read.
+fn nested_match_exit<'a>(
+    condition: &NirExpr,
+    then_body: &[NirStmt],
+    else_body: &'a [NirStmt],
+    state: &LoweringState<'_>,
+    bindings: &BTreeMap<String, String>,
+) -> Option<&'a NirExpr> {
+    let NirExpr::VariantIs { base, variant } = condition else {
+        return None;
+    };
+    let NirExpr::Var(source) = base.as_ref() else {
+        return None;
+    };
+    let [NirStmt::Return(Some(exit @ NirExpr::Int(_)))] = else_body else {
+        return None;
+    };
+    let [NirStmt::Let {
+        name: payload,
+        ty: Some(ty),
+        value:
+            NirExpr::VariantFieldAccess {
+                base: owner,
+                variant: tag,
+                field,
+            },
+    }, NirStmt::Let {
+        name: result,
+        value: NirExpr::Call { callee, args },
+        ..
+    }, NirStmt::If {
+        condition: NirExpr::VariantIs { base: inner, .. },
+        then_body: yes,
+        else_body: no,
+    }] = then_body
+    else {
+        return None;
+    };
+    // Never emit a function exit for an inlined callee. Keep the call
+    // boundary and its single by-value argument intact.
+    if state.call_stack.len() != 1
+        || owner != base
+        || tag != variant
+        || field != "value"
+        || !matches!(args.as_slice(), [NirExpr::Var(arg)] if arg == payload)
+        || !matches!(inner.as_ref(), NirExpr::Var(name) if name == result)
+        || !matches!(yes.as_slice(), [NirStmt::Return(Some(NirExpr::Int(_)))])
+        || !matches!(no.as_slice(), [NirStmt::Let { .. }, NirStmt::If { .. }])
+        || !state.direct_call_functions.contains(callee)
+    {
+        return None;
+    }
+    let function = state.function_map.get(callee.as_str())?;
+    if !matches!(function.params.as_slice(), [param] if &param.ty == ty)
+        || !owned_layout_is_variant_union(&function_owned_struct_layout(function, state)?)
+    {
+        return None;
+    }
+    scalar_record_shape::Shape::from_definitions(ty, &state.struct_defs)?;
+    let value = bindings.get(source)?;
+    let producer = state.yir.nodes.iter().rev().find(|n| &n.name == value)?;
+    (producer.op.instruction == "call_owned_struct"
+        && owned_layout_is_variant_union(producer.op.args.get(1)?))
+    .then_some(exit)
+}
+
 pub(in crate::lowering) fn lower_if_stmt(
     condition: &NirExpr,
     then_body: &[NirStmt],
@@ -158,6 +225,28 @@ pub(in crate::lowering) fn lower_if_stmt(
         }
     }
     let condition_name = lower_expr(condition, state, bindings)?;
+    if let Some(exit) = nested_match_exit(condition, then_body, else_body, state, bindings) {
+        let no = lower_expr(&NirExpr::Bool(false), state, bindings)?;
+        let yes = lower_expr(&NirExpr::Bool(true), state, bindings)?;
+        let skip = lower_select(condition_name, no, yes, state)?;
+        let returned = lower_expr(exit, state, bindings)?;
+        lower_guard_return(skip, returned, state);
+        let guard = state
+            .last_effect_anchor
+            .clone()
+            .expect("guard_return is an effect");
+        let start = state.yir.nodes.len();
+        let edges = state.yir.edges.len();
+        // Reuse the ordinary inner match checks with arm-local bindings.
+        let result = lower_inline_stmts(
+            then_body,
+            state,
+            &mut bindings.clone(),
+            &mut const_bindings.clone(),
+        )?;
+        edge_helpers::order_emitted_roots_after(state, start, edges, &guard);
+        return Ok(result);
+    }
     let lowered = lower_if_pair(
         condition_name,
         condition,
