@@ -70,7 +70,7 @@ fn main() {
         ("decimal_i64", "nuis_fn_decimal_i64_v1"),
         (
             "comparison_op",
-            "nuis_fn_comparison_op_v1,nuis_fn_arithmetic_op_v1",
+            "nuis_fn_comparison_op_v1,nuis_fn_arithmetic_op_v1,nuis_fn_name_suffix_v1",
         ),
         (
             "equality_op",

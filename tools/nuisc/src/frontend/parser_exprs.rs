@@ -1,4 +1,5 @@
 use super::arithmetic_op::Level;
+use super::name_suffix::{NameSite, NameSuffix};
 use super::*;
 
 impl Parser {
@@ -153,9 +154,7 @@ impl Parser {
             } else if self.peek_symbol('.') {
                 self.expect_symbol('.')?;
                 let member = self.expect_ident()?;
-                let explicit_generic_args =
-                    self.try_parse_expr_type_arg_list_followed_by_call_only()?;
-                if self.peek_symbol('(') {
+                if let NameSuffix::Call(generic_args) = self.parse_name_suffix(NameSite::Member)? {
                     self.expect_symbol('(')?;
                     let args = self.parse_argument_list(')')?;
                     self.expect_symbol(')')?;
@@ -170,14 +169,14 @@ impl Parser {
                             callee: self
                                 .qualified_expr_path(&namespace_candidate)
                                 .expect("qualified constructor path exists"),
-                            generic_args: explicit_generic_args.unwrap_or_default(),
+                            generic_args,
                             args,
                         }
                     } else {
                         AstExpr::MethodCall {
                             receiver: Box::new(expr),
                             method: member,
-                            generic_args: explicit_generic_args.unwrap_or_default(),
+                            generic_args,
                             args,
                         }
                     };
@@ -257,31 +256,21 @@ impl Parser {
             Some(Token::String(text)) => Ok(AstExpr::Text(text)),
             Some(Token::Integer(value)) => Ok(AstExpr::Int(value)),
             Some(Token::Float(value)) => Ok(AstExpr::Float(value)),
-            Some(Token::Word(name)) => {
-                let explicit_generic_args =
-                    self.try_parse_expr_type_arg_list_followed_by_call_or_literal()?;
-                if self.peek_symbol('(') {
+            Some(Token::Word(name)) => match self.parse_name_suffix(NameSite::Primary)? {
+                NameSuffix::Call(generic_args) => {
                     self.expect_symbol('(')?;
                     let args = self.parse_argument_list(')')?;
                     self.expect_symbol(')')?;
-                    Ok(AstExpr::Call {
-                        callee: name,
-                        generic_args: explicit_generic_args.unwrap_or_default(),
-                        args,
-                    })
-                } else if self.allow_struct_literals && self.peek_symbol('{') {
+                    Ok(AstExpr::Call { callee: name, generic_args, args })
+                }
+                NameSuffix::Literal(type_args) => {
                     self.expect_symbol('{')?;
                     let fields = self.parse_struct_field_list()?;
                     self.expect_symbol('}')?;
-                    Ok(AstExpr::StructLiteral {
-                        type_name: name,
-                        type_args: explicit_generic_args.unwrap_or_default(),
-                        fields,
-                    })
-                } else {
-                    Ok(AstExpr::Var(name))
+                    Ok(AstExpr::StructLiteral { type_name: name, type_args, fields })
                 }
-            }
+                NameSuffix::Bare => Ok(AstExpr::Var(name)),
+            },
             Some(Token::Symbol('(')) => {
                 let expr = self.parse_expr()?;
                 if self.peek_symbol(',') {
@@ -381,53 +370,6 @@ impl Parser {
             }
         }
         Ok(args)
-    }
-
-    pub(super) fn try_parse_expr_type_arg_list_followed_by_call_or_literal(
-        &mut self,
-    ) -> Result<Option<Vec<AstTypeRef>>, String> {
-        if !self.peek_symbol('<') {
-            return Ok(None);
-        }
-        let checkpoint = self.cursor;
-        let parsed = self.parse_type_arg_list();
-        match parsed {
-            Ok(type_args)
-                if self.peek_symbol('(')
-                    || (self.allow_struct_literals && self.peek_symbol('{')) =>
-            {
-                Ok(Some(type_args))
-            }
-            Ok(_) => {
-                self.cursor = checkpoint;
-                Ok(None)
-            }
-            Err(_) => {
-                self.cursor = checkpoint;
-                Ok(None)
-            }
-        }
-    }
-
-    pub(super) fn try_parse_expr_type_arg_list_followed_by_call_only(
-        &mut self,
-    ) -> Result<Option<Vec<AstTypeRef>>, String> {
-        if !self.peek_symbol('<') {
-            return Ok(None);
-        }
-        let checkpoint = self.cursor;
-        let parsed = self.parse_type_arg_list();
-        match parsed {
-            Ok(type_args) if self.peek_symbol('(') => Ok(Some(type_args)),
-            Ok(_) => {
-                self.cursor = checkpoint;
-                Ok(None)
-            }
-            Err(_) => {
-                self.cursor = checkpoint;
-                Ok(None)
-            }
-        }
     }
 
     pub(super) fn parse_lambda_param_list(&mut self) -> Result<Vec<AstParam>, String> {

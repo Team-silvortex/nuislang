@@ -76,6 +76,11 @@ The [arithmetic probe](../../scripts/bootstrap/fixtures/arithmetic_ops.ns)
 requires all six selections during both `check` and cold `compile`. Both
 executables must return 23, with identical handoffs and LLVM IR. Each
 operator missing its right operand must give the same diagnostic on both paths.
+The [name suffix probe](../../scripts/bootstrap/fixtures/name_suffix.ns)
+covers a generic call, a nested struct literal, a field and two comparisons.
+It requires all five parser transitions during `check` and cold `compile`,
+identical handoffs and LLVM IR, and exit 13 from both binaries. Malformed
+type arguments and disallowed member literals must retain their diagnostics.
 The [prefix probe](../../scripts/bootstrap/fixtures/unary_ops.ns) requires all
 three unary selections during `check` and cold `compile`. It reads an ordinary
 local node, negates its value twice and uses infix multiplication and

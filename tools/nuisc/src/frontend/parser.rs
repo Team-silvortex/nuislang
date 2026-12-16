@@ -14,6 +14,8 @@ mod arithmetic_op;
 mod assignment_op;
 #[path = "parser_comparison_op.rs"]
 mod comparison_op;
+#[path = "parser_name_suffix.rs"]
+mod name_suffix;
 #[path = "parser_attributes.rs"]
 mod parser_attributes;
 #[path = "parser_blocks.rs"]

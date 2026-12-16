@@ -64,8 +64,9 @@ two symbol scalars, not source bytes or AST pointers. The leaf returns no match,
 `<`, `<=`, `>` or `>=`. The host checks the returned operator against the
 available tokens before advancing the cursor, parses the right operand and
 builds the same left-associated AST. Trivia already discarded by the lexer
-does not separate a pair: `< /* gap */ =` is still `<=`. Generic argument
-lookahead runs before this decision and is unchanged.
+does not separate a pair. The lexer still reads `< /* gap */ =` as two
+symbols, which the comparison parser combines into `<=`. Generic argument
+lookahead runs before this decision.
 
 The same source supplies a second leaf, `arithmetic_op_v1`, for the three
 tighter levels in a comparison operand. It takes one symbol scalar and a
@@ -74,7 +75,7 @@ cursor in place. Tags 1 through 6 select those operators in order. Rust
 checks the spelling and level before consuming a token and still builds the
 left-associated tree. A speculative expression parse can be rolled back
 before an assignment, so a trace alone does not establish the final AST.
-Both leaves come from one cold seed invocation. This is a private compiler
+All three leaves come from one cold seed invocation. This is a private compiler
 interface and leaves the bootstrap language subset and stage handoff intact.
 
 The next precedence level calls [`equality_op.ns`](../../tools/nuisc/components/equality_op.ns)
@@ -108,6 +109,26 @@ In `a * *p - -b` the infix leaf recognizes multiplication and subtraction,
 and the prefix leaf recognizes dereference and numeric negation. Type
 checking, overload resolution, evaluation and dereference rules stay in
 their existing stages.
+
+## Deciding what follows a name
+
+The third function in the comparison component, `name_suffix_v1`, chooses
+between a bare name or field, a call, a struct literal, a tentative type
+argument list and a cursor restore. It receives the next symbol (or -1 for
+a non-symbol or end of input), whether this is a member, whether the parser
+allows a literal and the phase of the type argument probe.
+
+At a name, `<` starts one probe. The Rust parser saves its position, tries
+the existing type grammar and reports success or failure to Nuis. A call
+can commit the parsed types in either position. A literal can commit them
+only on a primary name in a context that permits literals. A failed probe
+or any other continuation restores the cursor to `<` so the comparison
+parser sees the original tokens. For instance, `keep<i64>(5)` commits
+the type argument while `lo < n && n < hi` retains two comparisons.
+
+The host rejects a reply inconsistent with the token, phase or context.
+Rust owns the cursor, AST construction, qualified constructor rules and
+expression depth limit. The default build retains the Rust decision rule.
 
 ## Token handoff
 

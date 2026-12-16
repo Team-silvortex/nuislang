@@ -72,6 +72,11 @@ for source in tools/nuisc/components/*.ns; do
         }
     fi
     if [[ $name == comparison_op ]]; then
+        for step in bare call type-args restore; do
+            grep -Fxq "expression-parse: selected nuis/name_suffix_v1 $step" "$native/log" || {
+                echo "missing native name suffix step $step while manufacturing $name" >&2; exit 1;
+            }
+        done
         for width in 1 2; do
             grep -Fxq "expression-parse: selected nuis/comparison_op_v1 width=$width" "$native/log" || {
                 echo "missing native comparison of width $width while manufacturing $name" >&2; exit 1;

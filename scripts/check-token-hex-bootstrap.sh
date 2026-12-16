@@ -94,6 +94,10 @@ unary_markers=()
 for op in not neg deref; do
     unary_markers+=("expression-parse: selected nuis/unary_op_v1 $op")
 done
+name_markers=()
+for step in bare call literal type-args restore; do
+    name_markers+=("expression-parse: selected nuis/name_suffix_v1 $step")
+done
 assignment_markers=()
 for op in assign add sub mul div rem; do
     assignment_markers+=("statement-parse: selected nuis/assignment_op_v1 $op")
@@ -159,6 +163,8 @@ cp "$root/tools/nuisc/components/comparison_op.ns" "$work/comparisons.ns"
 check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison"
 cp "$root/scripts/bootstrap/fixtures/arithmetic_ops.ns" "$work/arithmetic.ns"
 check_scanners "$2" "$work/arithmetic.ns" "${arithmetic_markers[@]}"
+cp "$root/scripts/bootstrap/fixtures/name_suffix.ns" "$work/names.ns"
+check_scanners "$2" "$work/names.ns" "${name_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/unary_ops.ns" "$work/unary.ns"
 check_scanners "$2" "$work/unary.ns" "${unary_markers[@]}"
 cp "$root/tools/nuisc/components/equality_op.ns" "$work/equality.ns"
@@ -210,6 +216,14 @@ compare_rejection "$1" "$2" 'unterminated string literal'
 printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 < /* gap */ = = 2; } }' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'found symbol `=`'
 printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 >; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'found symbol `;`'
+# A member cannot consume a literal. A trailing comma cannot commit type arguments.
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { return x.field<i64> { value: 1 }; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'found symbol `{`'
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { return x<i64,>(1); } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'expected `;`, found symbol `,`'
+# Valid type syntax followed by the wrong token must also rewind to comparison.
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { return x < y > ; } }' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'found symbol `;`'
 for symbol in '^' '+' '-' '*' '/' '%'; do
     printf 'mod cpu Main { fn main() -> i64 { return 1 %s ; } }\n' "$symbol" >"$work/rejected.ns"
@@ -327,6 +341,12 @@ build_standalone "$1" arithmetic-stage0 arithmetic 23
 compare_handoffs "$work/arithmetic-stage0/out" "$work/arithmetic-candidate/out" arithmetic
 cmp "$work/arithmetic-stage0/out/arithmetic.ll" "$work/arithmetic-candidate/out/arithmetic.ll"
 echo "expression-parse: arithmetic and XOR handoffs and LLVM identical; both binaries returned 23"
+
+build_standalone "$2" names-candidate names 13 "${name_markers[@]}"
+build_standalone "$1" names-stage0 names 13
+compare_handoffs "$work/names-stage0/out" "$work/names-candidate/out" names
+cmp "$work/names-stage0/out/names.ll" "$work/names-candidate/out/names.ll"
+echo "expression-parse: calls, literals and comparison lookahead match. Both binaries returned 13"
 
 build_standalone "$2" unary-candidate unary 19 "${unary_markers[@]}"
 build_standalone "$1" unary-stage0 unary 19

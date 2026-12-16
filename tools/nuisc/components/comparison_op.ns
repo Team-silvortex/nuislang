@@ -1,4 +1,4 @@
-/// Comparisons and the tighter infix levels in their operands.
+/// Comparisons, the tighter infix levels and type arguments at a name.
 mod cpu Main {
   // The second scalar is -1 for a non-symbol or EOF.
   @export(name = "nuis_comparison_op_v1")
@@ -28,6 +28,22 @@ mod cpu Main {
       if symbol == 37 { return 6; } // %
     }
     return 0;
+  }
+
+  // A name can be followed by type arguments or the less-than operator.
+  // Phase 0 follows the name, 1 a complete type list, 2 a failed probe.
+  // Only a call or an allowed literal can commit a type list.
+  @export(name = "nuis_name_suffix_v1")
+  fn name_suffix_v1(symbol: i64, member: i64, literals: i64, phase: i64) -> i64 {
+    if phase < 0 || phase > 2 { return -1; }
+    if member < 0 || member > 1 { return -1; }
+    if literals < 0 || literals > 1 { return -1; }
+    if phase == 2 { return 4; } // restore the cursor
+    if phase == 0 && symbol == 60 { return 3; } // try <...> once
+    if symbol == 40 { return 1; } // call
+    if symbol == 123 && member == 0 && literals == 1 { return 2; } // literal
+    if phase == 1 { return 4; }
+    return 0; // bare name or field
   }
 
   fn main() -> i64 {
