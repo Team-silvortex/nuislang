@@ -81,6 +81,104 @@ fn checked_record_dispatch_runs_only_the_selected_opaque_helper() {
 }
 
 #[test]
+fn guarded_record_fields_preserve_the_unconditional_decimal_prefix() {
+    let template = r#"
+        mod cpu Main {
+          struct BufferValue { code: i64 }
+          struct Decimal { output: BufferValue, remaining: i64, started: bool }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn push(b: BufferValue, byte: i64) -> Result<BufferValue, i64> {
+            if byte < 0 { return Result.Err(1); }
+            return Result.Ok(BufferValue { code: byte + 12 / b.code });
+          }
+          fn emit(b: BufferValue, byte: i64) -> BufferValue {
+            print(byte);
+            match push(b, byte) {
+              Result.Ok(next) => { return next; }
+              Result.Err(_) => { return b; }
+            }
+          }
+          fn step(state: Decimal, divisor: i64, force: bool) -> Decimal {
+            let digit: i64 = -(state.remaining / divisor);
+            let remaining: i64 = state.remaining % divisor;
+            if state.started || digit != 0 || force {
+              return Decimal {
+                output: emit(state.output, 48 + digit), remaining: remaining, started: true
+              };
+            }
+            return Decimal { output: state.output, remaining: remaining, started: false };
+          }
+          fn main() -> i64 {
+            let init: Decimal = Decimal {
+              output: BufferValue { code: CODE }, remaining: NUMBER, started: false
+            };
+            let selected: Decimal = step(init, DIVISOR, FORCE);
+            if selected.started { return selected.output.code - selected.remaining; }
+            return 7 - selected.remaining;
+          }
+        }
+    "#;
+    for (code, number, divisor, force, result, bytes) in [
+        (0, -3, 10, false, Some(10), vec![]),
+        (3, -23, 10, false, Some(57), vec!["50"]),
+        (3, -3, 10, true, Some(55), vec!["48"]),
+        (0, -3, 10, true, None, vec![]),
+        (3, -3, 0, false, None, vec![]),
+    ] {
+        let source = template
+            .replace("CODE", &code.to_string())
+            .replace("NUMBER", &number.to_string())
+            .replace("DIVISOR", &divisor.to_string())
+            .replace("FORCE", if force { "true" } else { "false" });
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+        assert!(!llvm.contains("deferred lowering"), "{llvm}");
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = result {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let emitted = trace
+                    .events
+                    .iter()
+                    .filter(|event| event.contains("cpu.print"))
+                    .map(|event| event.rsplit_once(' ').unwrap().1)
+                    .collect::<Vec<_>>();
+                assert_eq!(emitted, bytes);
+            } else {
+                let error = trace.err().expect("checked work must still run");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+            yir.edges.reverse();
+            for function in &mut yir.functions {
+                function.body_nodes.reverse();
+            }
+        }
+    }
+    let input = template
+        .replace("CODE", "3")
+        .replace("NUMBER", "-3")
+        .replace("DIVISOR", "10")
+        .replace("FORCE", "false");
+    for rejected in [
+        input.replace("48 + digit", "48 / digit"),
+        input.replace(
+            "remaining: remaining, started: true",
+            "remaining: 1 / digit, started: true",
+        ),
+        input.replace("output: state.output,", "output: emit(state.output, 23),"),
+    ] {
+        let error = crate::pipeline::compile_source(&rejected)
+            .err()
+            .expect("only the single selected field call was proved");
+        assert!(error.contains("conditional fallible return"), "{error}");
+    }
+}
+
+#[test]
 fn scalar_branch_inputs_keep_loop_effects_without_reading_exit_markers() {
     let body = [NirStmt::While {
         condition: NirExpr::Var("header".into()),
