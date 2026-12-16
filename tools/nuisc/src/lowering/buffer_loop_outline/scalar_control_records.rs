@@ -318,3 +318,106 @@ fn integer_argument(value: &NirExpr, catalog: &ScalarHelpers) -> bool {
         NirExpr::Binary {op: NirBinaryOp::Add | NirBinaryOp::Sub | NirBinaryOp::Mul,lhs,rhs }
             if (ready(lhs) && scalar_call(rhs,catalog)) || (scalar_call(lhs,catalog) && ready(rhs)))
 }
+
+// A checked, pure record read can follow an opaque decoder. Its result
+// may be scaled and offset by ready integers. Only the read and its
+// arithmetic move into the branch, never the decoder or earlier exits.
+pub(super) fn selected_reads(
+    function: &NirFunction,
+    checked: &BTreeSet<String>,
+    catalog: &ScalarHelpers,
+    layouts: &impl control_values::ValueLayouts,
+) -> Option<BTreeSet<usize>> {
+    if function.return_type.as_ref() != Some(&scalar_type("i64"))
+        || !checked.contains(&function.name)
+        || function.is_async
+        || !function.generic_params.is_empty()
+        || !function.where_bounds.is_empty()
+        || !function
+            .params
+            .iter()
+            .all(|p| control_values::supported_type(&p.ty, layouts))
+    {
+        return None;
+    }
+    let (NirStmt::Return(Some(NirExpr::Int(_))), prefix) = function.body.split_last()? else {
+        return None;
+    };
+    let mut scope = function
+        .params
+        .iter()
+        .map(|p| (p.name.clone(), p.ty.clone()))
+        .collect::<Scope>();
+    let mut saved = BTreeSet::new();
+    let mut sites = BTreeSet::new();
+    let mut cost = 1;
+    for (index, stmt) in prefix.iter().enumerate() {
+        if let NirStmt::Let {
+            name,
+            ty: Some(ty),
+            value: NirExpr::Call { args, .. },
+        } = stmt
+        {
+            if !control_values::supported_type(ty, layouts)
+                || layouts.fields(&ty.name).is_none()
+                || !args.iter().all(ready)
+                || scope.insert(name.clone(), ty.clone()).is_some()
+            {
+                return None;
+            }
+            saved.insert(name);
+            cost += 1;
+            continue;
+        }
+        let NirStmt::If {
+            condition,
+            then_body,
+            else_body,
+        } = stmt
+        else {
+            return None;
+        };
+        let [NirStmt::Return(Some(value))] = then_body.as_slice() else {
+            return None;
+        };
+        if !else_body.is_empty() {
+            return None;
+        }
+        cost += 2;
+        if !speculation::block_has_checked_arithmetic(then_body, checked) {
+            continue;
+        }
+        let mut read = value;
+        for _ in 0..2 {
+            let NirExpr::Binary {
+                op: NirBinaryOp::Add | NirBinaryOp::Sub | NirBinaryOp::Mul,
+                lhs,
+                rhs,
+            } = read
+            else {
+                break;
+            };
+            read = if ready(rhs) {
+                lhs
+            } else if ready(lhs) {
+                rhs
+            } else {
+                return None;
+            };
+        }
+        let NirExpr::Call { callee, args } = read else {
+            return None;
+        };
+        if !matches!(args.as_slice(), [NirExpr::Var(name)] if saved.contains(name))
+            || !checked.contains(callee)
+            || catalog.get(callee)?.may_loop
+            || !predicate(condition, &scope, catalog, layouts)
+            || control_values::value_type(value, &scope, catalog, layouts)
+                != Some(scalar_type("i64"))
+        {
+            return None;
+        }
+        sites.insert(index);
+    }
+    (!sites.is_empty() && cost <= 32).then_some(sites)
+}

@@ -48,17 +48,19 @@ pub(super) fn outline_record_dispatches(
     catalog: &ScalarHelpers,
     layouts: &impl control_values::ValueLayouts,
 ) {
-    let workers = records::workers(module, checked, layouts);
-    if workers.is_empty() {
+    if checked.is_empty() {
         return;
     }
+    let workers = records::workers(module, checked, layouts);
     for function in &mut module.functions {
         if guarded.contains(&function.name) {
             continue;
         }
         if records::admitted(function, &workers, catalog, layouts) {
             outline_function(function, names, helpers, guarded, catalog, layouts, None);
-        } else if let Some(sites) = records::selected_calls(function, &workers, catalog, layouts) {
+        } else if let Some(sites) = records::selected_calls(function, &workers, catalog, layouts)
+            .or_else(|| records::selected_reads(function, checked, catalog, layouts))
+        {
             outline_function(
                 function,
                 names,

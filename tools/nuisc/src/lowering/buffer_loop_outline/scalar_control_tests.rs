@@ -773,3 +773,94 @@ fn checked_unary_worker_receives_the_saved_record_only_on_the_matching_line() {
         }
     }
 }
+
+#[test]
+fn checked_record_reads_follow_decode_exits_and_select_only_the_requested_value() {
+    let template = r#"
+        mod cpu Main {
+          struct State { used: i64, width: i64, radix: i64, fault: i64 }
+          struct Input { length: i64, width: i64, radix: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn start(cursor: i64) -> State {
+            print(100 + cursor);
+            if cursor < 0 { return State { used: 0, width: 0, radix: 0, fault: 6 }; }
+            return State { used: cursor, width: 0, radix: 0, fault: 0 };
+          }
+          fn project(state: State, input: Input) -> Result<State, i64> {
+            if input.width < 0 { return Result.Err(7); }
+            return Result.Ok(State { used: state.used + input.length, width: input.width, radix: input.radix, fault: 0 });
+          }
+          fn decode(state: State, input: Input) -> State {
+            print(200 + input.length);
+            match project(state,input) {
+              Result.Ok(value) => { return value; }
+              Result.Err(code) => { return State { used: 0, width: 0, radix: 0, fault: code }; }
+            }
+          }
+          fn score(state: State) -> i64 { return 48 / state.width; }
+          fn lane(state: State, selector: i64) -> i64 { return state.used + selector; }
+          fn identity(state: State) -> i64 { return 20 % state.radix; }
+          fn resume(selector: i64, cursor: i64, input: Input) -> i64 {
+            if input.length < 0 { return 3; }
+            let initial: State = start(cursor);
+            if initial.fault != 0 { return initial.fault; }
+            let state: State = decode(initial, input);
+            if state.fault != 0 { return state.fault; }
+            if state.used == 0 { return 2; }
+            if selector == 0 { return score(state) * 3 + input.length; }
+            if selector >= 1 && selector <= 8 { return lane(state, selector); }
+            if selector == 9 { return identity(state); }
+            return 5;
+          }
+          fn main() -> i64 {
+            return resume(WHICH,CURSOR,Input { length: LENGTH, width: WIDTH, radix: RADIX });
+          }
+        }
+    "#;
+    for (selector, cursor, length, width, radix, expected, prints) in [
+        (0, 4, 2, 3, 0, Some(50), vec!["104", "202"]),
+        (1, 4, 2, 0, 0, Some(7), vec!["104", "202"]),
+        (9, 4, 2, 0, 6, Some(2), vec!["104", "202"]),
+        (10, 4, 2, 0, 0, Some(5), vec!["104", "202"]),
+        (0, -1, -1, 0, 0, Some(3), vec![]),
+        (0, -1, 2, 0, 0, Some(6), vec!["99"]),
+        (0, 4, 2, -1, 0, Some(7), vec!["104", "202"]),
+        (9, 0, 0, 0, 0, Some(2), vec!["100", "200"]),
+        (0, 4, 2, 0, 6, None, vec![]),
+        (9, 4, 2, 3, 0, None, vec![]),
+    ] {
+        let source = template
+            .replace("WHICH", &selector.to_string())
+            .replace("CURSOR", &cursor.to_string())
+            .replace("LENGTH", &length.to_string())
+            .replace("WIDTH", &width.to_string())
+            .replace("RADIX", &radix.to_string());
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let emitted = trace
+                    .events
+                    .iter()
+                    .filter(|e| e.contains("cpu.print"))
+                    .map(|e| e.rsplit_once(' ').unwrap().1)
+                    .collect::<Vec<_>>();
+                assert_eq!(emitted, prints);
+            } else {
+                let error = trace
+                    .err()
+                    .expect("selected read must check its own divisor");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+            yir.edges.reverse();
+            for function in &mut yir.functions {
+                function.body_nodes.reverse();
+            }
+        }
+    }
+}
