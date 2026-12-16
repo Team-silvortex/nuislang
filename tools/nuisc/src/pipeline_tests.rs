@@ -42,3 +42,45 @@ fn compile_pipeline_report_marks_single_source_ready_for_aot() {
     assert!(report.loaded_nustar.contains(&"official.cpu".to_owned()));
     assert!(report.summary_line().contains("ready_for_aot=true"));
 }
+
+#[test]
+fn project_contracts_preserve_the_selected_cpu_resource_and_abi() {
+    let dir = temp_dir("cpu_resource");
+    fs::write(
+        dir.join("nuis.toml"),
+        "name = \"cpu_resource\"\nversion = \"0.1.0\"\nentry = \"main.ns\"\nmodules = [\"main.ns\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.ns"),
+        "mod cpu Main {\n  fn main() -> i64 {\n    return 7;\n  }\n}\n",
+    )
+    .unwrap();
+    let target = crate::aot::resolve_cpu_build_target_from_abi(
+        std::path::Path::new(crate::NUSTAR_REGISTRY_ROOT),
+        "cpu.x86_64.sysv64",
+    )
+    .unwrap();
+    let options = super::PipelineCompileOptions {
+        lowering_target: Some(
+            crate::lowering::LoweringTargetConfig::from_cpu_build_target(&target),
+        ),
+    };
+    let verified = resolve_compile_input(&dir)
+        .unwrap()
+        .compile_to_verified_yir(&options)
+        .unwrap();
+    let yir = verified.yir();
+    let mut cpus = yir.resources.iter().filter(|r| r.name == "cpu0");
+    let cpu = cpus.next().unwrap();
+    assert!(cpus.next().is_none());
+    let config = yir
+        .nodes
+        .iter()
+        .find(|node| node.op.module == "cpu" && node.op.instruction == "target_config")
+        .unwrap();
+    assert_eq!(config.resource, cpu.name);
+    assert_eq!(config.op.args[0], target.machine_arch);
+    assert_eq!(config.op.args[1], target.abi);
+    assert_eq!(cpu.kind.raw, format!("cpu.{}", target.machine_arch));
+}

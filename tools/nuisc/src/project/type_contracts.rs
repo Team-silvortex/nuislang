@@ -18,7 +18,15 @@ pub(super) fn materialize_project_type_contract_nodes(
     abi_resolution: &ProjectAbiResolution,
     module: &mut YirModule,
 ) -> Result<(), String> {
-    ensure_project_resource(module, "cpu0", "cpu.arm64");
+    // CPU lowering already chose the resource kind from the target ABI.
+    // Only add the default when the project has no CPU resource at cpu0.
+    if !module
+        .resources
+        .iter()
+        .any(|resource| resource.name == "cpu0" && resource.kind.is_family("cpu"))
+    {
+        ensure_project_resource(module, "cpu0", "cpu.arm64");
+    }
     super::materialize_project_bridge_contract_nodes(project, module)?;
     materialize_project_abi_summary_nodes(abi_resolution, module)?;
 
