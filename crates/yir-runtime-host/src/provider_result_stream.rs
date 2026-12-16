@@ -274,15 +274,23 @@ pub(super) struct ProviderResultQueue {
 
 impl ProviderResultQueue {
     fn new(frames: Vec<ProviderResultFrame>) -> Result<Self, String> {
-        if frames.iter().any(|frame| {
-            frame.module != "shader"
+        for frame in &frames {
+            if frame.module != "shader"
                 || frame.instruction != "draw_instanced"
                 || frame.element_type != "u8"
                 || frame.layout != "image-2d-row-major:pixel-format=rgba8"
                 || frame.shape.len() != 2
-                || frame.row_stride_bytes != frame.shape[0].saturating_mul(4)
-        }) {
-            return Err("no registered runtime result adapter accepts this stream".to_owned());
+                || frame.shape[0].checked_mul(4) != Some(frame.row_stride_bytes)
+            {
+                return Err("no registered runtime result adapter accepts this stream".to_owned());
+            }
+            // A hash can match a short payload. Check every row before the first callback.
+            if frame.row_stride_bytes.checked_mul(frame.shape[1]) != Some(frame.payload.len()) {
+                return Err(format!(
+                    "provider runtime result payload `{}` byte length disagrees with its RGBA8 extent",
+                    frame.payload_path
+                ));
+            }
         }
         let targets = frames
             .iter()

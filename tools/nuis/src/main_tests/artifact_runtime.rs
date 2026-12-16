@@ -2,15 +2,8 @@ use super::*;
 
 #[test]
 fn build_output_self_check_accepts_built_output_dir() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "build_output_self_check_smoke",
-        r#"
-name = "build_output_self_check_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -37,15 +30,8 @@ mod cpu Main {
 
 #[test]
 fn build_output_self_check_reports_missing_artifact_file() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "build_output_self_check_missing_artifact",
-        r#"
-name = "build_output_self_check_missing_artifact"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -146,15 +132,8 @@ backend_artifact_payload_first_missing = ""
 
 #[test]
 fn build_output_self_check_reports_missing_binary_as_incomplete_output() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "build_output_self_check_missing_binary",
-        r#"
-name = "build_output_self_check_missing_binary"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -187,15 +166,8 @@ mod cpu Main {
 
 #[test]
 fn build_report_json_exposes_lifecycle_and_domain_unit_summary() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "build_report_smoke",
-        r#"
-name = "build_report_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn text_handle_helper() -> i64 {
@@ -269,15 +241,8 @@ mod cpu Main {
 
 #[test]
 fn build_report_json_exposes_self_contained_nsb_packaging_route() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "build_report_self_contained_nsb_smoke",
-        r#"
-name = "build_report_self_contained_nsb_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -314,15 +279,8 @@ mod cpu Main {
 
 #[test]
 fn run_artifact_json_reports_prelaunch_summary_for_built_output() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_json_smoke",
-        r#"
-name = "run_artifact_json_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -505,15 +463,8 @@ mod cpu Main {
 
 #[test]
 fn run_artifact_json_recommends_final_pipeline_after_prepared_chain_exists() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "run_artifact_json_prepared_nsld_smoke",
-        r#"
-name = "run_artifact_json_prepared_nsld_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -595,15 +546,8 @@ mod cpu Main {
 
 #[test]
 fn artifact_doctor_json_prefers_ready_nsld_entrypoint_closure() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "artifact_doctor_json_ready_nsld_smoke",
-        r#"
-name = "artifact_doctor_json_ready_nsld_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -666,15 +610,8 @@ mod cpu Main {
 
 #[test]
 fn artifact_doctor_json_blocks_self_contained_route_until_nsld_handoff_exists() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "artifact_doctor_self_contained_without_handoff_smoke",
-        r#"
-name = "artifact_doctor_self_contained_without_handoff_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {
@@ -714,15 +651,8 @@ mod cpu Main {
 
 #[test]
 fn artifact_doctor_json_reports_ready_self_contained_nsld_handoff() {
-    let project_root = write_temp_project_fixture(
+    let project_root = write_temp_host_cpu_project(
         "artifact_doctor_self_contained_ready_handoff_smoke",
-        r#"
-name = "artifact_doctor_self_contained_ready_handoff_smoke"
-entry = "main.ns"
-modules = ["main.ns"]
-abi = ["cpu=cpu.arm64.apple_aapcs64"]
-"#
-        .trim_start(),
         r#"
 mod cpu Main {
   fn main() -> i64 {

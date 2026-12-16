@@ -360,6 +360,7 @@ pub(crate) const DEV_TENSOR_MAINLINE_DRIFT_CHECKS: &[DevTensorDriftCheckSpec] = 
             "stage_provider_physical_completion",
             "provider runtime result stream is exhausted",
             "payload path is not output-relative",
+            "frame.row_stride_bytes.checked_mul(frame.shape[1]) != Some(frame.payload.len())",
             "budget.reserve(usize_field(fields, \"payload_byte_length\")?)?",
             "replay_io::read_bounded",
         ],

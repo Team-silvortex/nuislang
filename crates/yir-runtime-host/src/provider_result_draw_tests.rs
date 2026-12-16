@@ -4,7 +4,7 @@ use yir_core::{
     Operation, RenderPass, RenderPipeline, ResourceKind, SurfaceTarget, Viewport,
 };
 
-fn fixture() -> (ProviderResultShaderMod, Node, Resource, ExecutionState) {
+fn draw_fixture() -> (ProviderResultFrame, Node, Resource, ExecutionState) {
     let node = Node {
         name: "draw".to_owned(),
         resource: "gpu".to_owned(),
@@ -75,6 +75,11 @@ fn fixture() -> (ProviderResultShaderMod, Node, Resource, ExecutionState) {
         },
     )
     .unwrap();
+    (frame, node, resource, state)
+}
+
+fn fixture() -> (ProviderResultShaderMod, Node, Resource, ExecutionState) {
+    let (frame, node, resource, state) = draw_fixture();
     let source = ProviderResultSource::Replay(ProviderResultQueue::new(vec![frame]).unwrap());
     (
         ProviderResultShaderMod {
@@ -94,6 +99,27 @@ fn remaining(adapter: &ProviderResultShaderMod) -> usize {
         unreachable!()
     };
     queue.frames.len()
+}
+
+#[test]
+fn replay_admits_the_whole_rgba8_pair_before_exposing_the_first_frame() {
+    let frame = || draw_fixture().0;
+    assert!(ProviderResultQueue::new(vec![frame(), frame()]).is_ok());
+    for (height, bytes) in [(1, 8), (2, 4), (usize::MAX, 4)] {
+        let mut tail = frame();
+        tail.payload_path = "second.bin".into();
+        tail.shape[1] = height;
+        // The bytes agree with the recorded hash but not the declared rows.
+        tail.payload = vec![0; bytes];
+        tail.payload_hash = fnv1a64_hex(&tail.payload);
+        let error = ProviderResultQueue::new(vec![frame(), tail])
+            .err()
+            .expect("a malformed second payload admitted the first frame");
+        assert!(
+            error.contains("second.bin") && error.contains("byte length"),
+            "{error}"
+        );
+    }
 }
 
 #[test]

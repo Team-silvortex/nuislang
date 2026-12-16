@@ -2,9 +2,19 @@ use crate::dev_tensor_drift::DevTensorDriftCheckSpec;
 
 pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     DevTensorDriftCheckSpec {
+        id: "native-resource-projected-readback-proof",
+        path: "tools/nuisc/src/lowering/guarded_owned_returns/resource_guarded_store_tests.rs",
+        required_patterns: &["resource_predicate_projected_readback_shares_only_the_completed_leaf", "resource_predicate_invalid_projected_readback_keeps_the_whole_suffix_intact"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "native-resource-projected-readback-delivery",
+        path: "tools/nuis/tests/native_resource_session_workflow/checked.rs",
+        required_patterns: &["projected_readback_local_survives_source_free_delivery", "load_at(pixels, cursor) - color + prior.width"],
+    },
+    DevTensorDriftCheckSpec {
         id: "native-resource-lazy-store-index-execution",
         path: "tools/nuisc/tests/native_resource_session/resource_record_conditions.rs",
-        required_patterns: &["cross_guard_store_with_a_lazy_resource_index_updates_only_the_selected_pixel", "guarded_store_native_trace_finishes_index_before_starting_value", "cross_guard_store_followed_by_a_projected_readback_local_remains_outside"],
+        required_patterns: &["cross_guard_store_with_a_lazy_resource_index_updates_only_the_selected_pixel", "guarded_store_native_trace_finishes_index_before_starting_value", "projected_readback_local_observes_the_guarded_store_before_checked_return", "projected_readback_local_keeps_outer_width_and_skips_the_unselected_load", "cross_guard_store_followed_by_two_projected_readback_locals_remains_outside"],
     },
     DevTensorDriftCheckSpec {
         id: "native-resource-lazy-store-index-delivery",

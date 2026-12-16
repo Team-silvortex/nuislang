@@ -284,6 +284,38 @@ pub(super) fn stage_return_tail(
         .take_while(|s| matches!(s, NirStmt::Expr(NirExpr::StoreAt { .. })))
         .count();
     let (stores, tail) = remaining.make_contiguous().split_at_mut(write_count);
+    // Only one projected i64 readback can separate the writes from a checked
+    // return. Its initializer and all writes still see the original scope.
+    let mut result_scope = std::borrow::Cow::Borrowed(scope);
+    let (readback, tail) = match tail {
+        [NirStmt::Let {
+            name,
+            ty: Some(ty),
+            value,
+        }
+        | NirStmt::Const { name, ty, value }, rest @ ..]
+            if !stores.is_empty() && root_scalar(ty) =>
+        {
+            if !locals.can_cross_binding(name)
+                || scope.iter().any(|p| p.name == *name)
+                || live.contains(name)
+                || !bounded_tree(value, false)?.load
+            {
+                return None;
+            }
+            let proof = locals.scalar_proof(value, &context.calls);
+            if proof.as_ref() == value || !admitted(&proof, scope, live, &context.calls, Kind::I64)
+            {
+                return None;
+            }
+            result_scope.to_mut().push(NirParam {
+                name: name.clone(),
+                ty: ty.clone(),
+            });
+            (Some(value), rest)
+        }
+        _ => (None, tail),
+    };
     let mut suffix = tail.iter_mut();
     let (target, result_name) = match suffix.next()? {
         NirStmt::Return(Some(value)) if suffix.len() == 0 => (value, None),
@@ -316,21 +348,26 @@ pub(super) fn stage_return_tail(
     if *type_args != return_type.generic_args || fields.len() != 1 || fields[0].0 != "value" {
         return None;
     }
-    let mut store_projections = false;
+    let mut has_projection = readback.is_some();
     for store in stores.iter() {
-        store_projections |=
-            stores::prove(store, scope, live, &context.calls, locals)?.has_projection;
+        has_projection |= stores::prove(store, scope, live, &context.calls, locals)?.has_projection;
     }
-    let write_operands = stores.iter_mut().flat_map(|stmt| {
-        let NirStmt::Expr(NirExpr::StoreAt { index, value, .. }) = stmt else {
-            unreachable!()
-        };
-        [index.as_mut(), value.as_mut()]
-    });
+    let scope = result_scope.as_ref();
+    // The shared planner replaces exact, completed fields only. Keep the
+    // load, any lazy arguments and the declaration itself after every store.
+    let operands = stores
+        .iter_mut()
+        .flat_map(|stmt| {
+            let NirStmt::Expr(NirExpr::StoreAt { index, value, .. }) = stmt else {
+                unreachable!()
+            };
+            [index.as_mut(), value.as_mut()]
+        })
+        .chain(readback);
     let payload = &mut fields[0].1;
     if *type_name == outcome.ok_variant {
         let proof = prove_state_fields(payload, layout, scope, live, &context.calls, locals)?;
-        if !(proof.has_projection || store_projections) || !cleanup_ok(&proof.remaining_owners) {
+        if !(proof.has_projection || has_projection) || !cleanup_ok(&proof.remaining_owners) {
             return None;
         }
         let resource = layout.resource_field.clone();
@@ -341,7 +378,7 @@ pub(super) fn stage_return_tail(
             .iter_mut()
             .filter_map(|(f, v)| (f != &resource).then_some(v));
         let snapshots = record_literals::prepare_operands(
-            write_operands.chain(scalars),
+            operands.chain(scalars),
             template,
             scope,
             live,
@@ -355,13 +392,13 @@ pub(super) fn stage_return_tail(
     }
     let code = payload;
     let proof = locals.scalar_proof(code, &context.calls);
-    if (!store_projections && proof.as_ref() == code)
+    if (!has_projection && proof.as_ref() == code)
         || predicate_kind(&proof, scope, live, &context.calls) != Some(Kind::I64)
     {
         return None;
     }
     let snapshots = record_literals::prepare_operands(
-        write_operands.chain(std::iter::once(code)),
+        operands.chain(std::iter::once(code)),
         template,
         scope,
         live,

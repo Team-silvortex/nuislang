@@ -224,6 +224,27 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         ],
     },
     DevTensorDriftCheckSpec {
+        id: "strict-reload-recovered-pair-replay",
+        path: "scripts/native_slot_window.py",
+        required_patterns: &[
+            r#"check_replayed_pair(interrupt_probe.with_name("reload_replay")"#,
+            "target, (first_tick, tick)",
+            "failed.returncode == 1 and not failed.stdout",
+            "rejected replay changed the publication",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "strict-reload-pair-runtime-consumer",
+        path: "tools/nuis/examples/reload_replay.rs",
+        required_patterns: &[
+            "session_input_bytes::scoped",
+            "with_registered_provider_application_session(",
+            "ApplicationProviderSource::Replay(stream)",
+            "frame.rgba8.as_ref() != Some(&expected)",
+            "session.close(args(0, 0))?",
+        ],
+    },
+    DevTensorDriftCheckSpec {
         id: "nsdb-grow-stream-rollback",
         path: "tools/nsdb/src/provider_runtime_result_stream_tests.rs",
         required_patterns: &[

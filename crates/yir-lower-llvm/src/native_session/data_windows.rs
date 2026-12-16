@@ -201,6 +201,15 @@ impl<'a> Edges<'a> {
                     consumes && matches!(dst.op.instruction.as_str(), "read_window" | "output_pipe")
                 }
                 "output_pipe" => consumes && dst.op.instruction == "input_pipe",
+                "input_pipe"
+                    if e.kind == EdgeKind::CrossDomainExchange
+                        && dst.op.full_name() == "shader.draw_instanced"
+                        && dst.op.args.get(1) == Some(&n.name) =>
+                {
+                    // This may be the first visit to the draw. Preserve its binding diagnostic.
+                    packet_draw::matching_bindings(dst, &a.nodes)?;
+                    true
+                }
                 "input_pipe" => {
                     (consumes && dst.op.instruction == "read_window")
                         || (e.kind == EdgeKind::CrossDomainExchange
@@ -208,10 +217,6 @@ impl<'a> Edges<'a> {
                         || (e.kind == EdgeKind::CrossDomainExchange
                             && packet_uniform::is_binding(dst)
                             && dst.op.args.get(1) == Some(&n.name))
-                        || (e.kind == EdgeKind::CrossDomainExchange
-                            && dst.op.full_name() == "shader.draw_instanced"
-                            && dst.op.args.get(1) == Some(&n.name)
-                            && packet_draw::matching_binding(dst, &a.nodes).is_some())
                 }
                 _ => true, // read_window has produced an ordinary packet.
             };

@@ -779,9 +779,5 @@ fn workflow_run_artifact_prelaunch_summary(
     output_dir: &std::path::Path,
 ) -> crate::run_artifact::RunArtifactPrelaunchSummary {
     let doctor = crate::artifact_doctor::probe_artifact_doctor(output_dir);
-    let resolved_binary = doctor.binary_path.filter(|path| path.exists());
-    crate::run_artifact::run_artifact_prelaunch_summary(
-        Some(output_dir),
-        resolved_binary.as_deref(),
-    )
+    crate::run_artifact::run_artifact_prelaunch_summary(Some(output_dir), doctor.prelaunch_binary())
 }

@@ -1729,6 +1729,37 @@ binary with empty PATH and the relocated NSB both produced the expected PPM
 bytes. All 51 tensor tests passed; 4716 drift checks reported zero failures
 and clean coverage and hierarchy. No fresh Linux or GPU run is claimed.
 
+## Projected Readback After A Guarded Store
+
+The checked return suffix can contain one i64 declaration after one or more
+consecutive writes. The initializer must contain both a `load_at` and an exact
+scalar field of a completed local record. For example, the native Canvas
+regression includes this suffix.
+
+```nuis
+let valid = mode == 0 && bytes_len(saved) == 48;
+store_at(pixels, word(valid && load_at(pixels, mode * 99) == 9) / 9, 17);
+let observed: i64 = load_at(pixels, 0) + prior.left;
+return Result.Ok(Canvas { width: observed, pixels: move(saved) });
+```
+
+With six initial nines, `prior.left = mode` and `word(true) = 9`, mode zero
+writes pixel 1 and returns width 9. Mode one skips the out-of-range read,
+writes pixel 0 and returns width 18. Both results move the original saved
+pixels. A two-write case copies the updated pixels instead.
+
+The [suffix proof](../../tools/nuisc/src/lowering/guarded_owned_returns/resource_return_fields.rs)
+checks the writes and initializer in their original scope. Only the checked
+return sees the new binding. A single snapshot per required record field
+serves all three sites. The load, arithmetic, selected helper arguments and
+owner transfers stay in place. Invalid suffixes reserve no temporary names.
+
+The [native cases](../../tools/nuisc/tests/native_resource_session/resource_record_conditions.rs)
+cover lexical shadowing, checked errors and allocation failure without State
+publication or leaked blobs. The [delivery test](../../tools/nuis/tests/native_resource_session_workflow/checked.rs)
+compares the 3x2 PPM on warm build, binary-only launch and relocated NSB.
+This is a CPU callback contract. The window and device boundaries are unchanged.
+
 ## Remaining Boundaries
 
 The ready-scalar `select` grant does not admit resource or record selection.
@@ -1746,9 +1777,8 @@ Local-record scalar operands inside constructor predicates now share exact snaps
 Standalone bool/i64 initializers now share those snapshots and retain declaration identity.
 Direct resource conditions now reuse exact local-record projections with intact arms.
 Returned State fields and checked Err codes admit block-local scalar projections.
-After a guarded store, a separate local such as
-`let observed: i64 = load_at(pixels, 0) + prior.left;` before the checked
-return still falls outside the terminal-suffix projection proof.
+Two consecutive projected readback locals before the checked return remain
+outside the terminal-suffix projection proof.
 The continuation does not capture the whole record. The nested/read-helper/logical-argument/wrapper grant applies
 to bool/i64 declarations, direct bool conditions and the bounded mixed-State fields
 and checked Err codes above, plus helper-returned and nested-literal record locals,

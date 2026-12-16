@@ -161,7 +161,7 @@ pub(crate) fn render_artifact_doctor_json(input: &Path) -> String {
         .binary_path
         .as_ref()
         .map(|path| path.display().to_string());
-    let resolved_binary = report.binary_path.as_deref().filter(|path| path.exists());
+    let resolved_binary = report.prelaunch_binary();
     let artifact_closure =
         run_artifact_prelaunch_summary(report.output_dir.as_deref(), resolved_binary);
     let launch_evidence = RunArtifactLaunchEvidence::from_surfaces_with_backend_payload_evidence(

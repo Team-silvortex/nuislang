@@ -221,6 +221,10 @@ Replay loading validates all declared payload sizes before opening any payload:
 at most 256 frames, 16 MiB per frame and 64 MiB total. The textual manifest is
 bounded to 4 MiB. Regular-file metadata and bounded reads prevent an oversized or
 growing file from bypassing the declared byte cap; hashes still check identity.
+Before opening the application, the replay adapter checks that every packed
+RGBA8 payload contains exactly the declared number of complete rows. A short
+or oversized second frame blocks the whole pair even when its hashes match.
+The executing callback still has to match the draw target and its arguments.
 Writing validates the complete replacement before removing old evidence. An
 invalid replacement preserves existing files, but disk-write failures are not
 yet handled by a transactional replacement protocol. These are retained-payload

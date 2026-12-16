@@ -472,9 +472,12 @@ count against the same event budget. The runtime does not interpret pixel
 formats or key codes.
 
 In a scripted native session, `--export-source NEW` evaluates the same
-descriptor at its position among the events. It consumes one script slot
-but does not call the event callback. Bytes are retained independently of
-later state changes and written to the requested new path only after
+descriptor at its position among the events. It consumes one of the 64
+slots shared with `--event-args` without calling the event callback. A
+65th event or export exceeds the script bounds and is rejected before
+open, so even earlier exports in that script create no files.
+Accepted bytes are retained independently of later state changes
+and written to the requested new path only after
 successful close and provider Finish. No selection is a refused output,
 not an empty file; it does not discard other accepted outputs.
 

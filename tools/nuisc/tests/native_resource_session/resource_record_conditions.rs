@@ -436,7 +436,8 @@ fn result_allocation_ir(
     let mut llvm = original.to_owned();
     if fail {
         for f in &program.yir.functions {
-            if f.name.starts_with("__nuis_owned_") {
+            // A branch-local readback can leave the outer return in step.
+            if f.name == "step" || f.name.starts_with("__nuis_owned_") {
                 let body = helper_body(original, &f.name);
                 llvm = llvm.replacen(
                     body,
@@ -659,13 +660,68 @@ entry:
 }
 
 #[test]
-fn cross_guard_store_followed_by_a_projected_readback_local_remains_outside() {
+fn projected_readback_local_observes_the_guarded_store_before_checked_return() {
+    assert_stored_states([
+        (
+            r#"let saved: Bytes = copy_bytes(pixels); let prior = packet(mode, false, 0);
+            let valid = mode == 0 && bytes_len(saved) == 48;
+            store_at(pixels, word(valid && load_at(pixels, mode * 99) == 9) / 9, 17);
+            let observed: i64 = load_at(pixels, 0) + prior.left;
+            return Result.Ok(Canvas { width: observed, pixels: move(saved) });"#,
+            1,
+            [9, 18],
+            [9, 9],
+        ),
+        (
+            r#"let spare: Bytes = copy_bytes(pixels);
+            let prior = packet(load_at(pixels, 0), false, buffer_len(pixels) - 6);
+            let valid = mode == 0 && load_at(pixels, mode * 99) == 9;
+            store_at(pixels, prior.right, load_at(pixels, 0) + 1 + word(valid));
+            store_at(pixels, prior.right, load_at(pixels, 0) * 2 + prior.left);
+            let observed = load_at(pixels, 0) + prior.left;
+            return Result.Ok(Canvas { pixels: copy_bytes(pixels), width: observed + prior.right });"#,
+            2,
+            [56, 38],
+            [47, 29],
+        ),
+    ]);
+    assert_checked_errors([(
+        r#"let saved: Bytes = copy_bytes(pixels);
+        let prior = packet(load_at(pixels, 0), false, 0);
+        store_at(pixels, 0, prior.left + word(mode == 0 && load_at(pixels, mode * 99) == 9));
+        const observed: i64 = prior.left + load_at(pixels, 0);
+        return Result.Err(observed + prior.right);"#,
+        [27, 18],
+    )]);
+}
+
+#[test]
+fn projected_readback_local_keeps_outer_width_and_skips_the_unselected_load() {
+    assert_store_case(
+        r#"let saved: Bytes = copy_bytes(pixels);
+        if mode < 2 {
+            let branch: Bytes = copy_bytes(pixels);
+            let prior = packet(load_at(pixels, 0), false, 0);
+            let valid = mode == 0 && bytes_len(saved) == 48;
+            store_at(pixels, 0, prior.left + word(valid));
+            let width: i64 = width + prior.left + word(mode == 0 && load_at(pixels, mode * 99) == 18);
+            return Result.Ok(Canvas { width: width, pixels: move(saved) });
+        }
+        return Result.Ok(Canvas { width: width, pixels: move(saved) });"#,
+        1,
+        [(21, [9; 6]), (12, [9; 6]), (3, [9; 6])],
+    );
+}
+
+#[test]
+fn cross_guard_store_followed_by_two_projected_readback_locals_remains_outside() {
     let source = source(
         r#"let saved: Bytes = copy_bytes(pixels); let prior = packet(mode, false, 0);
         let valid = mode == 0 && bytes_len(saved) == 48;
         store_at(pixels, word(valid && load_at(pixels, mode * 99) == 9) / 9, 17);
         let observed: i64 = load_at(pixels, 0) + prior.left;
-        return Result.Ok(Canvas { width: observed, pixels: move(saved) });"#,
+        let again: i64 = load_at(pixels, 1) + prior.right;
+        return Result.Ok(Canvas { width: observed + again, pixels: move(saved) });"#,
     );
     let error = nuisc::pipeline::compile_resource_session_source(
         &source,
@@ -677,7 +733,7 @@ fn cross_guard_store_followed_by_a_projected_readback_local_remains_outside() {
         yir_lower_llvm::native_resource_session::emit_registered(&program.yir, &registration())
     })
     .err()
-    .expect("a nonterminal scalar declaration is not a checked return tail");
+    .expect("the checked return tail admits only one projected readback");
     assert!(error.contains("prior"), "{error}");
 }
 
@@ -754,7 +810,7 @@ fn assert_store_case<const N: usize>(body: &str, stores: usize, expected: [(i64,
             .unwrap();
             let result = session.event(mode as i64);
             if fail {
-                assert!(result.unwrap_err().contains("status 2"));
+                assert!(result.unwrap_err().contains("status 2"), "mode {mode}");
                 assert_eq!(session.scalar_state(), [3]);
                 assert_eq!(session.state(), [9; 6]);
             } else {

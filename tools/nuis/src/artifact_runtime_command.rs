@@ -94,7 +94,11 @@ pub(crate) fn resolve_run_artifact_binary_path(input: &Path) -> Result<PathBuf, 
 
 pub(crate) fn render_run_artifact_json(input: &Path) -> String {
     let doctor = probe_artifact_doctor(input);
-    let resolved_binary = resolve_run_artifact_binary_path(input).ok();
+    let resolved_binary = if doctor.native_paths_match {
+        resolve_run_artifact_binary_path(input).ok()
+    } else {
+        None
+    };
     let manifest_verify = doctor
         .manifest_path
         .as_ref()
@@ -198,7 +202,9 @@ pub(crate) use launch::{
     handle_run_artifact, handle_run_artifact_with_application_script,
     handle_run_artifact_with_frame_output, handle_run_artifact_with_window, ArtifactRunOutcome,
 };
-pub(crate) use native_session::handle_run_artifact_with_native_session;
+pub(crate) use native_session::{
+    handle_run_artifact_with_native_session, verify_native_binary, verify_native_bundle_root,
+};
 
 fn run_artifact_host_runner_surface(
     doctor: &crate::artifact_doctor::ArtifactDoctorReport,
@@ -455,7 +461,7 @@ pub(crate) fn handle_artifact_doctor(input: PathBuf, json: bool) -> Result<(), S
         println!("  lowering_targets: {}", report.lowering_targets.join(", "));
     }
     println!("  ready_to_run: {}", report.ready_to_run);
-    let resolved_binary = report.binary_path.as_deref().filter(|path| path.exists());
+    let resolved_binary = report.prelaunch_binary();
     let artifact_closure =
         run_artifact_prelaunch_summary(report.output_dir.as_deref(), resolved_binary);
     println!("  artifact_closure_kind: {}", artifact_closure.kind);

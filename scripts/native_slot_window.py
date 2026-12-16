@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from native_preview_pixels import (check_preview_bindings, check_provider_frames, fnv1a64,
                                    pixels, ppm, preview_result, source_upload)
@@ -302,6 +303,33 @@ def check_resized_commit(bundle, published, frame_count):
     check_payload_manifest(bundle, frame_count)
 
 
+def check_replayed_pair(program, bundle, original, work, target, ticks):
+    """Reopen the committed stream in the embedded runtime, outside the live process."""
+    before = installation_snapshot(bundle)
+
+    def consume(directory):
+        return subprocess.run([program, bundle / "ns_nova_image_showcase.yir", original,
+                               directory / RESULTS[-1], work], capture_output=True, text=True, timeout=180)
+
+    run = consume(bundle)
+    assert run.returncode == 0 and not run.stderr, (run.returncode, run.stdout, run.stderr)
+    assert run.stdout.splitlines() == [
+        "opened", f"frame 0 {target[3]} {target[4]} {ticks[0]}",
+        f"frame 1 {target[3]} {target[4]} {ticks[1]}", "finished"], run.stdout
+    assert installation_snapshot(bundle) == before, "replay changed the publication"
+
+    # Keep the installed pair intact. Substitute the equally sized color payload for gray.
+    with TemporaryDirectory(dir=work) as tmp:
+        changed = Path(tmp)
+        for name in RESULTS:
+            shutil.copyfile(bundle / (RESULTS[0] if name == RESULTS[1] else name), changed / name)
+        failed = consume(changed)
+        assert failed.returncode == 1 and not failed.stdout, (failed.returncode, failed.stdout, failed.stderr)
+        assert failed.stderr.splitlines() == [
+            f"provider runtime result payload `{RESULTS[1]}` identity mismatch"], failed.stderr
+    assert installation_snapshot(bundle) == before, "rejected replay changed the publication"
+
+
 def check_write_failure(run, work, views, *, stream_install=False):
     assert run.returncode == 85, (run.returncode, run.stdout, run.stderr)
     reason = (f"failed to install provider result `{RESULTS[-1]}`" if stream_install
@@ -488,6 +516,11 @@ def recover_window(scratch, nuis, lane, bundle, grid, slots, target, asset, *, d
         print(f"{lane}: previous and restarted first Metal ticks {prior_tick} < {first_tick}", flush=True)
     if count == 1 or growing:
         check_resized_commit(bundle, published, count)
+        if growing:
+            check_replayed_pair(interrupt_probe.with_name("reload_replay"), bundle, original, work,
+                                target, (first_tick, tick))
+            print(f"{lane}: replay matched installed color and gray; changed payload 1 rejected before open",
+                  flush=True)
         change = "added" if growing else "retired"
         print(f"{lane}: {slots}, Metal draws={count}, Finish({count}), last tick {tick}; "
               f"only frame 1 {change}", flush=True)

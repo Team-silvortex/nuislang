@@ -3,6 +3,7 @@ use crate::{
         collect_backend_artifact_payload_evidence, collect_device_provider_sample_manifest_mirror,
         collect_payload_decoder_manifest_mirror,
     },
+    artifact_runtime_command::{verify_native_binary, verify_native_bundle_root},
     resolve_frontdoor_build_manifest_path,
     run_artifact::{run_artifact_prelaunch_summary, self_contained_link_plan_selected},
     workflow::{
@@ -198,6 +199,17 @@ fn collect_project_validation_snapshot(
     None
 }
 
+fn materialize_native_package(artifact: &Path, reason: String) -> (String, String, String) {
+    (
+        "materialize_artifact".to_owned(),
+        format!(
+            "nuis materialize-artifact {} <new-output-dir>",
+            artifact.display()
+        ),
+        reason,
+    )
+}
+
 pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
     let mut source_kind = "binary".to_owned();
     let input_is_output_dir = input.is_dir() || looks_like_artifact_output_dir(input);
@@ -248,6 +260,7 @@ pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
     let mut headless_application = false;
     let mut native_session = None;
     let mut resource_session = None;
+    let mut native_repair = None;
     let mut artifact_verified = false;
     let mut manifest_verify_error = None;
     let mut artifact_verify_error = None;
@@ -276,10 +289,43 @@ pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
                         .ok()
                         .flatten()
                         .map(str::to_owned);
-                artifact_path = Some(PathBuf::from(&report.artifact_path));
-                binary_path =
-                    Some(Path::new(&report.output_dir).join(&report.artifact_binary_name));
-                output_dir = Some(PathBuf::from(&report.output_dir));
+                let recorded = Path::new(&report.output_dir);
+                let binary = recorded.join(&report.artifact_binary_name);
+                if native_session.is_some() || resource_session.is_some() {
+                    let root = path
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .unwrap_or(Path::new("."));
+                    if let Err(reason) = verify_native_bundle_root(root, recorded) {
+                        // Report the files in the requested copy. A valid local
+                        // NSB can restore them with a new destination manifest.
+                        let local = root.join("nuis.compiled.artifact");
+                        output_dir = Some(root.to_owned());
+                        binary_path.get_or_insert_with(|| root.join(&report.artifact_binary_name));
+                        artifact_path = local.exists().then_some(local);
+                        native_repair = Some(match &artifact_path {
+                            Some(artifact) => materialize_native_package(artifact, reason),
+                            None => (
+                                "build".to_owned(),
+                                "nuis build <input> <output-dir>".to_owned(),
+                                reason,
+                            ),
+                        });
+                    } else if let Some(requested) = binary_path.as_deref() {
+                        if let Err(reason) = verify_native_binary(requested, &binary) {
+                            native_repair = Some((
+                                "artifact_doctor".to_owned(),
+                                crate::workflow::artifact_doctor_command_for_output_dir(root),
+                                reason,
+                            ));
+                        }
+                    }
+                }
+                if native_repair.is_none() {
+                    artifact_path = Some(PathBuf::from(&report.artifact_path));
+                    binary_path = Some(binary);
+                    output_dir = Some(recorded.to_owned());
+                }
             }
             Err(error) => manifest_verify_error = Some(error),
         }
@@ -305,10 +351,25 @@ pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
         match nuisc::aot::verify_nuis_compiled_artifact(path) {
             Ok(report) => {
                 artifact_verified = true;
-                if binary_path.is_none() {
-                    let base = path.parent().unwrap_or_else(|| Path::new("."));
-                    binary_path = Some(base.join(report.binary_name));
+                let base = path.parent().unwrap_or_else(|| Path::new("."));
+                let sibling = base.join(report.binary_name);
+                // A standalone native package identifies its binary, but the
+                // script launcher needs a manifest for the requested input.
+                if !manifest_verified
+                    && (nuisc::aot::native_session::registration_id(&report.packaging_mode)
+                        .is_ok_and(|id| id.is_some())
+                        || nuisc::aot::resource_session::registration_id(&report.packaging_mode)
+                            .is_ok_and(|id| id.is_some()))
+                    && binary_path
+                        .as_ref()
+                        .is_none_or(|p| p == &sibling || verify_native_binary(p, &sibling).is_ok())
+                {
+                    native_repair = Some(materialize_native_package(
+                        path,
+                        "native session launch requires a verified build manifest; materialize the package and launch its output directory".to_owned(),
+                    ));
                 }
+                binary_path.get_or_insert(sibling);
             }
             Err(error) => {
                 artifact_verify_error = Some(error);
@@ -332,8 +393,11 @@ pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
         run_artifact_prelaunch_summary(Some(path), None).nsld_runtime_handoff_ready()
     });
     let direct_host_binary_ready = binary_exists && !self_contained_route;
-    let ready_to_run =
-        (direct_host_binary_ready || nsld_handoff_ready) && manifest_verified && artifact_verified;
+    let native_paths_match = native_repair.is_none();
+    let ready_to_run = native_paths_match
+        && (direct_host_binary_ready || nsld_handoff_ready)
+        && manifest_verified
+        && artifact_verified;
     let payload_decoder_manifest = collect_payload_decoder_manifest_mirror(output_dir.as_deref());
     let device_provider_sample_manifest =
         collect_device_provider_sample_manifest_mirror(output_dir.as_deref());
@@ -373,6 +437,8 @@ pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
             ),
             "the compiled artifact exists but does not currently pass verification, so the next step is to inspect the packaged binary bundle directly".to_owned(),
         )
+    } else if let Some(repair) = native_repair {
+        repair
     } else if device_provider_sample_manifest.status == "awaiting-provider-materialization" {
         (
             "materialize_provider_samples".to_owned(),
@@ -473,6 +539,7 @@ pub(crate) fn probe_artifact_doctor(input: &Path) -> ArtifactDoctorReport {
         manifest_exists,
         artifact_exists,
         binary_exists,
+        native_paths_match,
         manifest_verified,
         artifact_verified,
         ready_to_run,
@@ -499,6 +566,14 @@ fn looks_like_artifact_output_dir(input: &Path) -> bool {
     !input.exists() && input.extension().is_none()
 }
 
+impl ArtifactDoctorReport {
+    pub(crate) fn prelaunch_binary(&self) -> Option<&Path> {
+        self.binary_path
+            .as_deref()
+            .filter(|path| self.native_paths_match && path.exists())
+    }
+}
+
 pub(crate) struct ArtifactDoctorReport {
     pub(crate) source_kind: String,
     pub(crate) input: PathBuf,
@@ -509,6 +584,7 @@ pub(crate) struct ArtifactDoctorReport {
     pub(crate) manifest_exists: bool,
     pub(crate) artifact_exists: bool,
     pub(crate) binary_exists: bool,
+    pub(crate) native_paths_match: bool,
     pub(crate) manifest_verified: bool,
     pub(crate) artifact_verified: bool,
     pub(crate) artifact_container_kind: Option<String>,

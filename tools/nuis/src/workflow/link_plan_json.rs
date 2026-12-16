@@ -771,8 +771,7 @@ fn workflow_run_artifact_prelaunch_summary(
     output_dir: &Path,
 ) -> crate::run_artifact::RunArtifactPrelaunchSummary {
     let doctor = probe_artifact_doctor(output_dir);
-    let resolved_binary = doctor.binary_path.filter(|path| path.exists());
-    run_artifact_prelaunch_summary(Some(output_dir), resolved_binary.as_deref())
+    run_artifact_prelaunch_summary(Some(output_dir), doctor.prelaunch_binary())
 }
 
 pub(crate) fn append_workflow_link_plan_json_fields(

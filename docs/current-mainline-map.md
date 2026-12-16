@@ -179,10 +179,11 @@ fixed-extent example does not close either contract.
 
 The [resource lowering proof](reference/nuis-native-resource-short-circuit-v1.md)
 tracks ownership, joins, checked returns and selected-only reads. Store indices
-complete before values and each write occurs once. Retaining a prior record
-field across a post-write buffer read is backlog, not the selected application
-task. Keep moves in the State constructor, preserve lexical identity and do
-not publish State on failure.
+complete before values and each write occurs once. One projected i64 readback
+can follow the writes immediately before a checked return. Only completed
+record fields cross the guard. Keep the read after the writes, moves in the
+State constructor and failed State private. Two successive readback locals
+remain outside this proof.
 
 Use the [resource example ladder](../examples/projects/domains/README.md#native-cpu-resource-sessions)
 for runnable entrypoints and the [implementation owner map](repo-layout.md#native-resource-session-ownership)
