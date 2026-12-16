@@ -517,6 +517,24 @@ fn materialize_candidate_handoff(
             candidate_dir.display()
         )
     })?;
+    // An identical retry can leave the old handoff fully readable even if
+    // linking or running the new adapter fails. Retire its publication records
+    // only after checking the new inputs, before replacing any payload.
+    for file in [
+        STAGE_HANDOFF_FILE,
+        COMPILER_COMPONENT_BUILD_FILE,
+        COMPILER_CANDIDATE_PRODUCTION_FILE,
+    ] {
+        match fs::remove_file(candidate_dir.join(file)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "failed to retire candidate record `{file}`: {error}"
+                ))
+            }
+        }
+    }
     for input in inputs {
         fs::write(candidate_dir.join(input.payload_file), input.bytes).map_err(|error| {
             format!(

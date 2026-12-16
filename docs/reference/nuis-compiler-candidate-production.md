@@ -197,11 +197,16 @@ and render the AST.
 The builder compares the source, token stream and AST byte for byte with the
 verified stage0 handoff, including whitespace in the source. It retains the
 stage0 project NIR and YIR and requires the same five-stage bundle identity.
-A disagreement stops the build before it writes candidate payloads. Both
-the scalar adapter and the structural pagination request consume the files
-in `stage1-candidate/`. The host publishes the handoff manifest after both
-checks succeed. The same checks run on a compile cache hit and during both
-clean builds for `bootstrap-reproducibility`.
+A disagreement stops the build before it writes candidate payloads.
+When reusing an output directory, the host removes the previous candidate
+handoff, component and production records after checking the new inputs and
+before writing the first payload. If it cannot remove one of these records,
+it stops. Both the scalar adapter and the structural pagination request
+consume files in `stage1-candidate/`. The host publishes the handoff manifest
+after both checks succeed. A failed adapter attempt may leave working files
+in that directory. Readers must verify the records before using those files.
+The same checks run on a compile cache hit and during both clean builds for
+`bootstrap-reproducibility`.
 
 Stage0 remains necessary for the reference, project dependencies, native
 image, build manifest and compiled artifact. The existing v11 proof attests
