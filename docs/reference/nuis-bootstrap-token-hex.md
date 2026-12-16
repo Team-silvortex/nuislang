@@ -72,7 +72,9 @@ After a potential assignment target the seeded statement parser calls
 no match, including `==` and `!=`. Tags 1 through 6 select `=`, `+=`, `-=`,
 `*=`, `/=` and `%=` in order. Rust checks the full spelling before advancing,
 including the second token when the leaf selects a single `=`. The parser
-still checks the target and expands compound assignment. The
+uses the same selection after a full expression, so `x + 1 = 3;` reaches
+the original invalid-target diagnostic through the native leaf. Rust still
+checks the target and expands compound assignment. The
 `statement-parse` trace distinguishes this selection from expression
 lookahead. The two leaves share one seed compilation.
 

@@ -207,6 +207,16 @@ for op in '=' '+=' '-=' '*=' '/=' '%='; do
     printf 'mod cpu Main { fn main() -> i64 { let mut x: i64 = 1; x %s ; return x; } }\n' "$op" >"$work/rejected.ns"
     compare_rejection "$1" "$2" 'found symbol `;`'
 done
+# The initial postfix probe stops at +. The full expression then meets =.
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { let x: i64 = 1; x + 1 = 3; return x; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'assignment target is not supported'
+if NUISC_TRACE_TOKEN_HEX=1 "$2" check "$work/rejected.ns" >"$work/assignment.log" 2>&1; then
+    echo "traced candidate unexpectedly accepted a binary assignment target" >&2
+    exit 1
+fi
+grep -Fxq 'statement-parse: selected nuis/assignment_op_v1 assign' "$work/assignment.log" || {
+    echo "missing native assignment after expression lookahead" >&2; exit 1;
+}
 for symbol in '=' '!' '&' '|'; do
     printf 'mod cpu Main { fn main() -> bool { return 1 %s 2; } }\n' "$symbol" >"$work/rejected.ns"
     compare_rejection "$1" "$2" "expected \`;\`, found symbol \`$symbol\`"
