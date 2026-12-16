@@ -41,6 +41,33 @@ enum Test {
     ScalarCheck,
 }
 
+// A schema identifier can be spelled as a nullary literal function. Check
+// the complete callee and leave the call in the guarded argument list.
+fn literal_integer_call(value: &NirExpr, state: &LoweringState<'_>) -> bool {
+    let NirExpr::Call { callee, args } = value else {
+        return false;
+    };
+    let Some(function) = state.function_map.get(callee.as_str()) else {
+        return false;
+    };
+    args.is_empty()
+        && function.params.is_empty()
+        && function.generic_params.is_empty()
+        && function.where_bounds.is_empty()
+        && function.annotations.is_empty()
+        && !function.is_async
+        && function.return_type.as_ref().is_some_and(|ty| {
+            !ty.is_optional
+                && !ty.is_ref
+                && ty.generic_args.is_empty()
+                && ty.scalar_kind() == Some(NirScalarKind::I64)
+        })
+        && matches!(
+            function.body.as_slice(),
+            [NirStmt::Return(Some(NirExpr::Int(_)))]
+        )
+}
+
 // Record helpers can contain matches and checked arithmetic outside the
 // scalar outliner's catalog. They must remain separate calls with ready
 // arguments. A scalar range check may be inlined only if its whole body is
@@ -92,18 +119,22 @@ fn classify(expr: &NirExpr, tagged: bool, state: &LoweringState<'_>) -> Option<T
         || result.is_optional
         || result.scalar_kind() != Some(expected)
         || args.len() != function.params.len()
-        || !args.iter().all(core_exprs::eager_logical_rhs)
     {
         return None;
     }
     if tagged
         && expected == NirScalarKind::Bool
+        && args.iter().all(core_exprs::eager_logical_rhs)
         && matches!(function.params.as_slice(), [p] if !p.ty.is_optional && p.ty.scalar_kind() == Some(NirScalarKind::I64))
         && matches!(function.body.as_slice(), [NirStmt::Return(Some(value))] if core_exprs::eager_logical_rhs(value))
     {
         return Some(Test::ScalarCheck);
     }
     (state.direct_call_functions.contains(callee)
+        && args.iter().all(|arg| {
+            core_exprs::eager_logical_rhs(arg)
+                || (tagged && expected == NirScalarKind::Bool && literal_integer_call(arg, state))
+        })
         && function
             .params
             .iter()
@@ -162,4 +193,83 @@ pub(super) fn disjunctive_return<'a>(
     record_call |= matches!(classify(condition, tagged, state)?, Test::RecordCall);
     terms.push(condition);
     record_call.then_some((exit, terms))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn checked_registry_argument_keeps_the_second_read_lazy() {
+        let template = r#"
+            mod cpu Main {
+              struct Store { width: i64 }
+              enum Option<T> { Some(T), None }
+              enum Result<T, E> { Ok(T), Err(E) }
+              fn schema() -> i64 { return 103; }
+              fn read(value: Store) -> Option<i64> {
+                if value.width < 0 { return Option.None; }
+                return Option.Some(12 / value.width);
+              }
+              fn valid(value: Store, code: i64) -> bool {
+                print(code);
+                match read(value) {
+                  Option.Some(number) => { return number == 4; }
+                  Option.None => { return false; }
+                }
+              }
+              fn store(value: Store, registry: Store) -> Result<Store, i64> {
+                if valid(value, 1) == false || valid(registry, schema()) == false {
+                  return Result.Err(3);
+                }
+                return Result.Ok(value);
+              }
+              fn main() -> i64 {
+                match store(Store { width: WIDTH }, Store { width: REG }) {
+                  Result.Ok(value) => { return value.width + 10; }
+                  Result.Err(code) => { return code; }
+                }
+              }
+            }
+        "#;
+        for (width, registry, expected, codes) in [
+            (2, 0, Some(3), vec!["1"]),
+            (3, 3, Some(13), vec!["1", "103"]),
+            (3, 2, Some(3), vec!["1", "103"]),
+            (3, 0, None, vec![]),
+        ] {
+            let source = template
+                .replace("WIDTH", &width.to_string())
+                .replace("REG", &registry.to_string());
+            let yir = crate::pipeline::compile_source(&source).unwrap().yir;
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let emitted = trace
+                    .events
+                    .iter()
+                    .filter(|e| e.contains("cpu.print"))
+                    .map(|e| e.rsplit_once(' ').unwrap().1)
+                    .collect::<Vec<_>>();
+                assert_eq!(emitted, codes);
+            } else {
+                let error = trace.err().expect("the selected registry divides by zero");
+                assert!(error.contains("by zero"), "{error}");
+            }
+        }
+        for body in ["print(2); return 103;", "return 3 / 0;"] {
+            let source = template
+                .replace("WIDTH", "2")
+                .replace("REG", "0")
+                .replace("return 103;", body);
+            let error = crate::pipeline::compile_source(&source)
+                .err()
+                .expect("nonliteral schema");
+            assert!(
+                error.contains("short-circuit RHS requires guarded lowering"),
+                "{error}"
+            );
+        }
+    }
 }
