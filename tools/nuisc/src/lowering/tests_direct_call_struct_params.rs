@@ -366,6 +366,88 @@ fn nested_match_guard_keeps_checked_calls_behind_the_outer_exit() {
 }
 
 #[test]
+fn disjunctive_return_guard_stops_after_the_first_failed_record_read() {
+    let source = r#"
+        mod cpu Main {
+          struct Arena { width: i64 }
+          enum Option<T> { Some(T), None }
+          fn lookup(a: Arena, slot: i64) -> Option<i64> {
+            if slot > 2 { return Option.None; }
+            return Option.Some(12 / (a.width - slot));
+          }
+          fn read(a: Arena, slot: i64) -> i64 {
+            match lookup(a, slot) {
+              Option.Some(n) => { return n; }
+              Option.None => { return -1; }
+            }
+          }
+          fn main() -> i64 {
+            let a: Arena = Arena { width: WIDTH };
+            if read(a, 0) != FIRST || MIDDLE read(a, 1) != 6 || read(a, 2) != 12 {
+              return 70;
+            }
+            return 4;
+          }
+        }
+    "#;
+    // Widths one and two would divide by zero on the next read.
+    for (width, first, middle, expected, reads) in [
+        ("1", "4", "", Some(70), 1),
+        ("2", "6", "", Some(70), 2),
+        ("3", "4", "", Some(4), 3),
+        ("1", "12", "", None, 2),
+        ("1", "12", "a.width == 1 ||", Some(70), 1),
+        ("3", "4", "a.width == 1 ||", Some(4), 3),
+    ] {
+        let source = source
+            .replace("WIDTH", width)
+            .replace("FIRST", first)
+            .replace("MIDDLE", middle);
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+        assert!(!llvm.contains("deferred lowering"), "{llvm}");
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let count = yir
+                    .nodes
+                    .iter()
+                    .filter(|node| {
+                        node.op.instruction == "call_i64"
+                            && node.op.args[0] == "read"
+                            && trace.values.contains_key(&node.name)
+                    })
+                    .count();
+                assert_eq!(count, reads);
+            } else {
+                let error = trace
+                    .err()
+                    .expect("a selected read must keep division errors");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+        }
+    }
+    let source = source
+        .replace("WIDTH", "3")
+        .replace("FIRST", "4")
+        .replace("MIDDLE", "");
+    for unsupported in [
+        source.replace("read(a, 1)", "read(a, 12 / a.width)"),
+        source.replace("read(a, 2)", "6 / a.width"),
+    ] {
+        let error = crate::pipeline::compile_source(&unsupported)
+            .err()
+            .expect("checked operands still need their own guard");
+        assert!(error.contains("short-circuit RHS"), "{error}");
+    }
+}
+
+#[test]
 fn lowers_nested_value_struct_parameters_through_flattened_helper_abi() {
     let module = parse_nuis_module(
         r#"
