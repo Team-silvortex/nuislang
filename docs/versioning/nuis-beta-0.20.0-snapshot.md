@@ -16,6 +16,14 @@ Resolve release commits from Git, not the branch tip or Cargo package versions:
 git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]*$'
 ```
 
+## beta-0.20.5
+
+The 2026-12-16 source checkpoint covers [nine commits](https://github.com/Team-silvortex/nuislang/compare/40b865b0624090e19964c2e60f0693603cb017ff...66ab125b89cc79612b3dabed61e8b0ff4c209ca9)
+after beta-0.20.4 (`40b865b0`), through `66ab125b`. They update ns-nova
+replay validation, guarded Canvas readback and native session diagnostics.
+Linux replay used synthetic frames. The [live recovery check](../reference/nuis-artifact-file-publication-v1.md#replaying-the-recovered-pair)
+still requires Metal and WindowServer on macOS.
+
 ## beta-0.20.3
 
 The [release notes](../../site/beta-0.20.3.html) for
