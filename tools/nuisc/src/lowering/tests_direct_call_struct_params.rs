@@ -133,6 +133,73 @@ fn match_payload_in_logical_guard_only_continues_after_success() {
 }
 
 #[test]
+fn match_byte_guard_stops_before_the_next_read_on_either_error() {
+    let source = r#"
+        mod cpu Main {
+          enum Option<T> { Some(T), None }
+          fn read(value: i64) -> Option<i64> {
+            if value < 0 { return Option.None; }
+            return Option.Some(value);
+          }
+          fn main() -> i64 {
+            match read(FIRST) {
+              Option.Some(byte) => { if byte != 110 { return 25; } }
+              Option.None => { return 26; }
+            }
+            match read(LAST) {
+              Option.Some(byte) => { if byte != 10 { return 27; } }
+              Option.None => { return 28; }
+            }
+            return 4;
+          }
+        }
+    "#;
+    for (first, last, expected, reads) in [
+        ("110", "10", 4, 2),
+        ("111", "-1", 25, 1),
+        ("-1", "11", 26, 1),
+        ("110", "11", 27, 2),
+        ("110", "-1", 28, 2),
+    ] {
+        let source = source.replace("FIRST", first).replace("LAST", last);
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+        assert!(
+            !llvm.contains("deferred lowering for cpu.guard_return"),
+            "{llvm}"
+        );
+        // Return order must come from dependencies, not node declaration order.
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir).unwrap();
+            let result = yir
+                .functions
+                .iter()
+                .find(|f| f.name == "main")
+                .unwrap()
+                .result
+                .as_ref()
+                .unwrap();
+            assert_eq!(
+                trace.values[&result.node],
+                yir_core::Value::Int(expected),
+                "{source}"
+            );
+            let executed = yir
+                .nodes
+                .iter()
+                .filter(|node| {
+                    node.op.instruction == "call_owned_struct"
+                        && node.op.args[0] == "read"
+                        && trace.values.contains_key(&node.name)
+                })
+                .count();
+            assert_eq!(executed, reads, "{source}");
+            yir.nodes.reverse();
+        }
+    }
+}
+
+#[test]
 fn lowers_nested_value_struct_parameters_through_flattened_helper_abi() {
     let module = parse_nuis_module(
         r#"

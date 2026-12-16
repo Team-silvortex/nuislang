@@ -17,7 +17,7 @@ pub(super) fn lower_match_payload_guard(
     let NirExpr::VariantIs { base, variant } = condition else {
         return Ok(None);
     };
-    let [NirStmt::Let { name, value, .. }, NirStmt::If {
+    let [NirStmt::Let { name, ty, value }, NirStmt::If {
         condition: predicate,
         then_body: early,
         else_body: other,
@@ -28,17 +28,12 @@ pub(super) fn lower_match_payload_guard(
     let NirExpr::VariantFieldAccess {
         base: source,
         variant: tag,
-        ..
+        field,
     } = value
     else {
         return Ok(None);
     };
-    let NirExpr::Binary {
-        op: NirBinaryOp::And | NirBinaryOp::Or,
-        lhs,
-        rhs,
-    } = predicate
-    else {
+    let NirExpr::Binary { op, lhs, rhs } = predicate else {
         return Ok(None);
     };
     let [NirStmt::Return(Some(code @ NirExpr::Int(_)))] = early.as_slice() else {
@@ -49,10 +44,24 @@ pub(super) fn lower_match_payload_guard(
         || source != base
         || tag != variant
         || !core_exprs::eager_logical_rhs(predicate)
-        || !starts_with_bound_field(lhs, name)
-        || !starts_with_bound_field(rhs, name)
     {
         return Ok(None);
+    }
+    match op {
+        NirBinaryOp::And | NirBinaryOp::Or
+            if starts_with_bound_field(lhs, name) && starts_with_bound_field(rhs, name) => {}
+        // A byte check compares the bound scalar itself. Only the matching
+        // value can continue, and both exits must already be integer literals.
+        NirBinaryOp::Ne
+            if tail.is_empty()
+                && field == "value"
+                && ty.as_ref().is_some_and(|ty| {
+                    !ty.is_optional && ty.scalar_kind() == Some(NirScalarKind::I64)
+                })
+                && matches!(lhs.as_ref(), NirExpr::Var(bound) if bound == name)
+                && matches!(rhs.as_ref(), NirExpr::Int(_))
+                && matches!(else_body, [NirStmt::Return(Some(NirExpr::Int(_)))]) => {}
+        _ => return Ok(None),
     }
     let success = match tail {
         // A guard_return must never return from an inlined helper's caller.
