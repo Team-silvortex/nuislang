@@ -50,6 +50,17 @@ builds the same left-associated AST. Trivia already discarded by the lexer
 does not separate a pair: `< /* gap */ =` is still `<=`. Generic argument
 lookahead runs before this decision and is unchanged.
 
+The same source supplies a second leaf, `arithmetic_op_v1`, for the three
+tighter levels in a comparison operand. It takes one symbol scalar and a
+level (1 for `^`, 2 for `+` or `-`, 3 for `*`, `/` or `%`). Zero leaves the
+cursor in place. Tags 1 through 6 select those operators in order. Rust
+checks the spelling and level before consuming a token and still builds the
+left-associated tree. Prefix negation, dereference and compound assignment
+keep their own parsers. A speculative expression parse can be rolled back
+before an assignment, so a trace alone does not establish the final AST.
+Both leaves come from one cold seed invocation. This is a private compiler
+interface and leaves the bootstrap language subset and stage handoff intact.
+
 The next precedence level calls [`equality_op.ns`](../../tools/nuisc/components/equality_op.ns)
 for `==` and `!=`. It uses the same two-symbol input and never consumes a
 lone `=` or `!`. Statement assignment and prefix negation keep their own
@@ -146,6 +157,10 @@ bit-identical platform executables or a self-compiling compiler. A second
 standalone probe compiles the comparison component itself: both token widths
 must appear in candidate traces, both executables must return 6, and malformed
 comparisons must fail with the same full diagnostics as stage0.
+The [arithmetic probe](../../scripts/bootstrap/fixtures/arithmetic_ops.ns)
+requires all six selections during both `check` and cold `compile`. Both
+executables must return 23, with identical handoffs and LLVM IR. Each
+operator missing its right operand must give the same diagnostic on both paths.
 The equality component's standalone entry mixes assignment, negation,
 comparisons and both equality operators (with comments between their tokens).
 Both compilers must produce identical handoffs and executables returning 12.
@@ -1976,16 +1991,18 @@ From the repository root, with the same native LLVM tools and `jq` available:
 bash scripts/check-frontend-generations.sh --showcase-window
 ```
 
-This check freezes the default Rust stage0, builds candidate 1 with it, then
-uses **candidate 1**, not stage0, to compile the component sources linked into
-candidate 2. Cargo still builds the surrounding Rust executable. A test-only
+With no flag, `bash scripts/check-frontend-generations.sh` runs the CPU checks
+without a window. The check freezes the default Rust stage0 and uses it to
+build candidate 1. **Candidate 1** then compiles the component sources linked
+into candidate 2. Cargo still builds the surrounding Rust executable. A test-only
 wrapper records the seed's actual invocations inside those builds. For each
 component the check requires a cache miss in both generations, native frontend
 traces only in the second seed pass, and byte-identical source, tokens, AST,
 NIR, YIR, handoff manifest and LLVM IR. When manufacturing the comparison
 component, the second seed pass must itself use both single- and paired-token
-comparisons. While manufacturing the equality component, and while cold-building
-the selected strict showcase registration, the candidate must recognize both `==` and `!=`.
+comparisons and all six arithmetic and XOR operators. The candidate must
+recognize both `==` and `!=` while manufacturing the equality component and
+while cold-building the selected strict showcase registration.
 Likewise both logical operators must be consumed during manufacture of their
 own component and while compiling the showcase.
 A fresh Cargo artifact alone is not
@@ -1996,3 +2013,9 @@ frozen Rust stage0. The check uses one Cargo target tree, deletes its temporary
 receipts and rebuilds the ordinary compiler on exit. This demonstrates
 two-generation manufacture of the linked frontend components, **not** full
 compiler self-hosting, identical platform executable bytes, or GPU execution.
+
+For a subsequent local build, `NUISC_TOKEN_HEX_STAGE0` can point directly
+to a frozen, trusted component-seeded `nuisc` from a previous build. The
+original Rust stage0 executable is not needed for that manufacture. Cargo
+still builds the Rust host and independent verifier, and LLVM tools are still
+required. Keep the original stage0 for the differential checks and rollback.

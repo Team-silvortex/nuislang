@@ -83,6 +83,10 @@ equal_marker='expression-parse: selected nuis/equality_op_v1 eq'
 unequal_marker='expression-parse: selected nuis/equality_op_v1 ne'
 and_marker='expression-parse: selected nuis/logical_op_v1 and'
 or_marker='expression-parse: selected nuis/logical_op_v1 or'
+arithmetic_markers=()
+for op in xor add sub mul div rem; do
+    arithmetic_markers+=("expression-parse: selected nuis/arithmetic_op_v1 $op")
+done
 
 cold_compile() {
     local compiler=$1 dir=$2
@@ -139,6 +143,8 @@ cp "$root/examples/projects/task/task_float_context_demo/main.ns" "$work/floats.
 check_scanners "$2" "$work/floats.ns" "$integer_marker" "$fraction_marker"
 cp "$root/tools/nuisc/components/comparison_op.ns" "$work/comparisons.ns"
 check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison"
+cp "$root/scripts/bootstrap/fixtures/arithmetic_ops.ns" "$work/arithmetic.ns"
+check_scanners "$2" "$work/arithmetic.ns" "${arithmetic_markers[@]}"
 cp "$root/tools/nuisc/components/equality_op.ns" "$work/equality.ns"
 check_scanners "$2" "$work/equality.ns" "$equal_marker" "$unequal_marker"
 cp "$root/scripts/bootstrap/fixtures/logical_effects.ns" "$work/logical_effects.ns"
@@ -189,6 +195,10 @@ printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 < /* gap */ = = 2; } 
 compare_rejection "$1" "$2" 'found symbol `=`'
 printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 >; } }' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'found symbol `;`'
+for symbol in '^' '+' '-' '*' '/' '%'; do
+    printf 'mod cpu Main { fn main() -> i64 { return 1 %s ; } }\n' "$symbol" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" 'found symbol `;`'
+done
 for symbol in '=' '!' '&' '|'; do
     printf 'mod cpu Main { fn main() -> bool { return 1 %s 2; } }\n' "$symbol" >"$work/rejected.ns"
     compare_rejection "$1" "$2" "expected \`;\`, found symbol \`$symbol\`"
@@ -260,6 +270,12 @@ build_standalone "$2" comparison-candidate comparisons 6 "$single_comparison" "$
 build_standalone "$1" comparison-stage0 comparisons 6
 compare_handoffs "$work/comparison-stage0/out" "$work/comparison-candidate/out" comparisons
 echo "expression-parse: cold comparison component handoffs identical; both binaries returned 6"
+
+build_standalone "$2" arithmetic-candidate arithmetic 23 "${arithmetic_markers[@]}"
+build_standalone "$1" arithmetic-stage0 arithmetic 23
+compare_handoffs "$work/arithmetic-stage0/out" "$work/arithmetic-candidate/out" arithmetic
+cmp "$work/arithmetic-stage0/out/arithmetic.ll" "$work/arithmetic-candidate/out/arithmetic.ll"
+echo "expression-parse: arithmetic and XOR handoffs and LLVM identical; both binaries returned 23"
 
 build_standalone "$2" equality-candidate equality 12 "$equal_marker" "$unequal_marker"
 build_standalone "$1" equality-stage0 equality 12

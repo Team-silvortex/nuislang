@@ -1,3 +1,4 @@
+use super::arithmetic_op::Level;
 use super::*;
 
 impl Parser {
@@ -71,11 +72,10 @@ impl Parser {
 
     fn parse_xor(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_additive()?;
-        while self.peek_symbol('^') {
-            self.expect_symbol('^')?;
+        while let Some(op) = self.consume_arithmetic(Level::Xor)? {
             let rhs = self.parse_additive()?;
             expr = AstExpr::Binary {
-                op: AstBinaryOp::Xor,
+                op,
                 lhs: Box::new(expr),
                 rhs: Box::new(rhs),
             };
@@ -85,60 +85,26 @@ impl Parser {
 
     fn parse_additive(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_multiplicative()?;
-        loop {
-            if self.peek_symbol('+') {
-                self.expect_symbol('+')?;
-                let rhs = self.parse_multiplicative()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Add,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol('-') {
-                self.expect_symbol('-')?;
-                let rhs = self.parse_multiplicative()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Sub,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else {
-                break;
-            }
+        while let Some(op) = self.consume_arithmetic(Level::Additive)? {
+            let rhs = self.parse_multiplicative()?;
+            expr = AstExpr::Binary {
+                op,
+                lhs: Box::new(expr),
+                rhs: Box::new(rhs),
+            };
         }
         Ok(expr)
     }
 
     fn parse_multiplicative(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_unary()?;
-        loop {
-            if self.peek_symbol('*') {
-                self.expect_symbol('*')?;
-                let rhs = self.parse_unary()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Mul,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol('/') {
-                self.expect_symbol('/')?;
-                let rhs = self.parse_unary()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Div,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol('%') {
-                self.expect_symbol('%')?;
-                let rhs = self.parse_unary()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Rem,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else {
-                break;
-            }
+        while let Some(op) = self.consume_arithmetic(Level::Multiplicative)? {
+            let rhs = self.parse_unary()?;
+            expr = AstExpr::Binary {
+                op,
+                lhs: Box::new(expr),
+                rhs: Box::new(rhs),
+            };
         }
         Ok(expr)
     }

@@ -63,6 +63,11 @@ for source in tools/nuisc/components/*.ns; do
                 echo "missing native comparison of width $width while manufacturing $name" >&2; exit 1;
             }
         done
+        for op in xor add sub mul div rem; do
+            grep -Fxq "expression-parse: selected nuis/arithmetic_op_v1 $op" "$native/log" || {
+                echo "missing native $op while manufacturing $name" >&2; exit 1;
+            }
+        done
     fi
     if [[ $name == equality_op ]]; then
         for op in eq ne; do

@@ -1,5 +1,6 @@
-/// Recognize an infix comparison from two symbol scalars (-1 means non-symbol or EOF).
+/// Comparisons and the tighter infix levels in their operands.
 mod cpu Main {
+  // The second scalar is -1 for a non-symbol or EOF.
   @export(name = "nuis_comparison_op_v1")
   fn comparison_op_v1(first: i64, second: i64) -> i64 {
     if first == 60 {
@@ -13,7 +14,25 @@ mod cpu Main {
     return 0;
   }
 
+  // One symbol at the requested level. Zero leaves it for the caller.
+  @export(name = "nuis_arithmetic_op_v1")
+  fn arithmetic_op_v1(symbol: i64, level: i64) -> i64 {
+    if level == 1 && symbol == 94 { return 1; } // ^
+    if level == 2 {
+      if symbol == 43 { return 2; } // +
+      if symbol == 45 { return 3; } // -
+    }
+    if level == 3 {
+      if symbol == 42 { return 4; } // *
+      if symbol == 47 { return 5; } // /
+      if symbol == 37 { return 6; } // %
+    }
+    return 0;
+  }
+
   fn main() -> i64 {
+    // Exercise all three levels while the next compiler builds this component.
+    if 9 / 3 % 2 * 4 - 1 ^ 5 != arithmetic_op_v1(37, 3) { return 0; }
     if 1 < 2 && 2 <= 2 && 3 > 2 && 3 >= 3 {
       return comparison_op_v1(60, 61) + comparison_op_v1(62, 61);
     }

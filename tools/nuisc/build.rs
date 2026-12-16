@@ -60,12 +60,15 @@ fn main() {
     archive
         .current_dir(&scratch)
         .args(["crs", "libnuis_token_hex.a"]);
-    for (module, entry) in [
+    for (module, entries) in [
         ("token_hex", "nuis_fn_token_record_chunk_v1"),
         ("ascii_identifier", "nuis_fn_ascii_identifier_span_v1"),
         ("decimal_span", "nuis_fn_decimal_span_v1"),
         ("decimal_i64", "nuis_fn_decimal_i64_v1"),
-        ("comparison_op", "nuis_fn_comparison_op_v1"),
+        (
+            "comparison_op",
+            "nuis_fn_comparison_op_v1,nuis_fn_arithmetic_op_v1",
+        ),
         ("equality_op", "nuis_fn_equality_op_v1"),
         ("logical_op", "nuis_fn_logical_op_v1"),
         ("quoted_string", "nuis_fn_quoted_string_span_v1"),
@@ -78,10 +81,10 @@ fn main() {
             .arg("compile")
             .arg(source)
             .args([module, "--packaging-mode", "native-cpu-llvm"]));
-        // Link only the selected leaf from each module, never its application entry.
+        // Link only the selected leaves from each module, never its application entry.
         run(Command::new(llvm.join("opt")).current_dir(&scratch).args([
             "-passes=internalize,globaldce,default<O2>",
-            &format!("-internalize-public-api-list={entry}"),
+            &format!("-internalize-public-api-list={entries}"),
             &format!("{module}/{module}.ll"),
             "-o",
             "leaf.bc",
