@@ -60,6 +60,11 @@ if [[ ${3:-} == *-live && $(uname -s)/$(uname -m) != Darwin/arm64 ]]; then
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+if [[ -n ${NUISC_LLVM_BIN:-} ]]; then
+    llvm=$(cd "$NUISC_LLVM_BIN" && pwd -P)
+    [[ -f "$llvm/clang" && -x "$llvm/clang" ]] || { echo "expected executable $llvm/clang" >&2; exit 1; }
+    export PATH="$llvm:$PATH"
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 name=argv_runtime_demo

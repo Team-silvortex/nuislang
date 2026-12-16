@@ -1,5 +1,6 @@
 """Exercise detached output restoration and repair with two built compilers, no GPU."""
 from filecmp import cmp
+import os
 from pathlib import Path
 import re
 import shutil
@@ -67,6 +68,11 @@ if __name__ == "__main__":
         sys.exit("usage: python3 -B scripts/check-compile-cache-relocation.py STAGE0 CANDIDATE (assertions required)")
     stage0, candidate = (Path(shutil.which(arg) or arg).resolve(strict=True) for arg in sys.argv[1:])
     assert not stage0.samefile(candidate), "expected separate compiler images"
+    if llvm := os.environ.get("NUISC_LLVM_BIN"):
+        clang = Path(llvm).resolve() / "clang"
+        if not clang.is_file() or not os.access(clang, os.X_OK):
+            sys.exit(f"expected executable {clang}")
+        os.environ["PATH"] = str(clang.parent) + os.pathsep + os.environ["PATH"]
     with TemporaryDirectory(prefix="nuis cache relocation ") as tmp:
         check_lane(stage0, stage0, Path(tmp) / "stage0")
         check_lane(stage0, candidate, Path(tmp) / "candidate")

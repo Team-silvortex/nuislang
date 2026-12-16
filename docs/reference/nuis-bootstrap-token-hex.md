@@ -94,8 +94,13 @@ The rest of tokenization, parsing and the runtime are not transferred by these c
 
 On a native macOS or Linux build host, start at the repository root with
 compatible LLVM `opt` and `clang` on PATH (or set `NUISC_LLVM_BIN` to their
-shared bin directory), and `ar` available. Cross-building the candidate is
+absolute shared bin directory), and `ar` available. Cross-building the candidate is
 not supported. Use the normal Cargo target directory; no second tree is needed.
+
+To check the directory override, leave both tools off PATH for the commands
+below. The build and both checks put the selected directory first for the
+frozen compiler, which invokes `clang` by name. Standalone `nuisc compile`
+outside these steps still needs `clang` on PATH.
 
 ```sh
 export CARGO_INCREMENTAL=0
