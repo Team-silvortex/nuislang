@@ -261,14 +261,17 @@ pub(crate) fn select_variant_union(
             if then_union.parent_type_name != else_union.parent_type_name {
                 return None;
             }
+            // Retain other tags for guarded projections, but never let a repeated
+            // tag replace the payload from the selected arm.
+            let (selected, other) = if cond {
+                (then_union, else_union)
+            } else {
+                (else_union, then_union)
+            };
             Some(VariantUnionValue {
-                parent_type_name: then_union.parent_type_name.clone(),
-                active_variant: if cond {
-                    then_union.active_variant.clone()
-                } else {
-                    else_union.active_variant.clone()
-                },
-                variants: merge_variant_maps(&then_union.variants, &else_union.variants),
+                parent_type_name: selected.parent_type_name.clone(),
+                active_variant: selected.active_variant.clone(),
+                variants: merge_variant_maps(&selected.variants, &other.variants),
             })
         }
         (Value::VariantUnion(union), Value::Struct(struct_value))
@@ -278,19 +281,15 @@ pub(crate) fn select_variant_union(
                 return None;
             }
             let mut variants = union.variants.clone();
-            variants
-                .entry(struct_value.type_name.clone())
-                .or_insert_with(|| struct_value.clone());
-            let active_variant = if matches!(then_value, Value::VariantUnion(_)) {
-                if cond {
-                    union.active_variant.clone()
-                } else {
-                    struct_value.type_name.clone()
-                }
-            } else if cond {
-                struct_value.type_name.clone()
-            } else {
+            let select_union = cond == matches!(then_value, Value::VariantUnion(_));
+            let active_variant = if select_union {
+                variants
+                    .entry(struct_value.type_name.clone())
+                    .or_insert_with(|| struct_value.clone());
                 union.active_variant.clone()
+            } else {
+                variants.insert(struct_value.type_name.clone(), struct_value.clone());
+                struct_value.type_name.clone()
             };
             Some(VariantUnionValue {
                 parent_type_name: union.parent_type_name.clone(),

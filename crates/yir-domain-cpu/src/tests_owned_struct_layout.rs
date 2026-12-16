@@ -104,3 +104,65 @@ fn owned_variant_return_preserves_the_union_shape() {
         .expect("return owned variant union");
     assert_eq!(returned, called);
 }
+
+fn variant(tag: &str, n: i64) -> Value {
+    Value::Struct(StructValue {
+        type_name: tag.to_owned(),
+        fields: vec![("value".to_owned(), Value::Int(n))],
+    })
+}
+
+fn select(cond: bool, left: Value, right: Value) -> Value {
+    let mut state = ExecutionState::default();
+    state.values.insert("cond".to_owned(), Value::Bool(cond));
+    state.values.insert("left".to_owned(), left);
+    state.values.insert("right".to_owned(), right);
+    let node = Node {
+        name: "selected".to_owned(),
+        resource: "cpu0".to_owned(),
+        op: Operation::parse(
+            "cpu.select",
+            vec!["cond".into(), "left".into(), "right".into()],
+        )
+        .unwrap(),
+    };
+    CpuMod.execute(&node, &resource(), &mut state).unwrap()
+}
+
+fn check_active(value: Value, tag: &str, expected: i64) {
+    let Value::VariantUnion(union) = value else {
+        panic!("expected a union")
+    };
+    assert_eq!(union.active_variant, tag);
+    assert_eq!(union.variants.len(), 2);
+    assert_eq!(
+        Value::Struct(union.variants[tag].clone()),
+        variant(tag, expected)
+    );
+}
+
+#[test]
+fn repeated_variant_select_keeps_the_left_struct_payload() {
+    let inner = select(false, variant("Result.Ok", 22), variant("Result.Err", 33));
+    let ok = variant("Result.Ok", 11);
+    check_active(select(false, ok.clone(), inner.clone()), "Result.Err", 33);
+    check_active(select(true, ok, inner), "Result.Ok", 11);
+}
+
+#[test]
+fn repeated_variant_select_keeps_the_right_struct_payload() {
+    let inner = select(true, variant("Result.Ok", 22), variant("Result.Err", 33));
+    let err = variant("Result.Err", 44);
+    check_active(select(true, inner.clone(), err.clone()), "Result.Ok", 22);
+    check_active(select(false, inner, err), "Result.Err", 44);
+}
+
+#[test]
+fn repeated_variant_select_reads_the_chosen_union_when_tags_overlap() {
+    for (cond, tag, n) in [(true, "Result.Ok", 22), (false, "Result.Err", 44)] {
+        let left = select(true, variant("Result.Ok", 11), variant("Result.Err", 33));
+        let right = select(cond, variant("Result.Ok", 22), variant("Result.Err", 44));
+        check_active(select(true, left.clone(), right.clone()), "Result.Ok", 11);
+        check_active(select(false, left, right), tag, n);
+    }
+}

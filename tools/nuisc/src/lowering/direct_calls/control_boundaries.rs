@@ -30,7 +30,11 @@ pub(super) fn lower_guarded_body(
         .as_ref()
         .is_some_and(|ty| is_neutral_guard_seed(ty, default, &state.struct_defs));
     if !else_body.is_empty()
-        || (!neutral && !is_pass_through_guard_seed(function, default, &state.struct_defs))
+        || (!neutral
+            && !is_pass_through_guard_seed(function, default, &state.struct_defs)
+            && !buffer_loop_outline::checked_result_arms::verified_seed(
+                function, condition, default, state,
+            ))
     {
         return Err(format!(
             "outlined helper `{}` has an invalid leading guard",
@@ -41,7 +45,7 @@ pub(super) fn lower_guarded_body(
     let condition = lower_expr(condition, state, bindings)?;
     let returned = lower_expr(default, state, bindings)?;
     lower_guard_return(condition, returned, state);
-    crate::lowering::body_lowering::lower_inline_stmts(tail, state, bindings, &mut BTreeMap::new())
+    crate::lowering::body_lowering::lower_frame_stmts(tail, state, bindings)
 }
 
 // Only typed literal zeros may be prepared before the guard. This is a

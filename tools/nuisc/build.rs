@@ -38,7 +38,17 @@ fn main() {
     println!("cargo:rerun-if-changed={}", stage0.display());
     println!("cargo:rerun-if-changed=../../nustar-packages");
     println!("cargo:rerun-if-env-changed=NUISC_LLVM_BIN");
-    let llvm = PathBuf::from(env::var_os("NUISC_LLVM_BIN").unwrap_or_default());
+    let mut llvm = PathBuf::from(env::var_os("NUISC_LLVM_BIN").unwrap_or_default());
+    let mut seed_path = env::var_os("PATH").unwrap_or_default();
+    if !llvm.as_os_str().is_empty() {
+        // A frozen seed invokes clang by name for native-cpu-llvm. Check the
+        // selected tool before PATH lookup can fall through to another clang.
+        llvm = fs::canonicalize(llvm).expect("resolve NUISC_LLVM_BIN");
+        run(Command::new(llvm.join("clang")).arg("--version"));
+        seed_path =
+            env::join_paths(std::iter::once(llvm.clone()).chain(env::split_paths(&seed_path)))
+                .expect("add NUISC_LLVM_BIN to the seed PATH");
+    }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     // A private cwd isolates stage0's relative compile cache, including after a toolchain change.
     let scratch = out.join("token-hex-build");
@@ -63,6 +73,7 @@ fn main() {
     ] {
         let source = fs::canonicalize(format!("components/{module}.ns")).unwrap();
         run(Command::new(&stage0)
+            .env("PATH", &seed_path)
             .current_dir(&scratch)
             .arg("compile")
             .arg(source)

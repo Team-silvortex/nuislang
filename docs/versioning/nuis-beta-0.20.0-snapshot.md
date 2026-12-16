@@ -16,6 +16,20 @@ Resolve release commits from Git, not the branch tip or Cargo package versions:
 git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]*$'
 ```
 
+## beta-0.20.6
+
+The 2026-12-16 source checkpoint covers [23 commits](https://github.com/Team-silvortex/nuislang/compare/ec2cc4936510ab1b308c9e4b7b8464b7d7796fb3...ef5e8332824ba27edce8b8410cd5d7d763544359)
+after beta-0.20.5 (`ec2cc493`), through `ef5e8332`. The compiler preserves
+the first `Result` error and evaluates guarded record reads only on the
+selected path. Project builds retain the selected CPU target.
+
+On Linux x86-64, [frontend generation](../../scripts/check-frontend-generations.sh)
+reproduced all nine components. The [data model](../../examples/projects/tooling/bootstrap_compiler_data_model_demo)
+returned 130 in both native and YIR execution. Two clean builds of the
+[structural projection candidate](../../examples/projects/tooling/bootstrap_structural_projection_candidate)
+produced identical direct frontend results from the five stage0 inputs.
+Full component rebuilds still require the matching stage0 compiler.
+
 ## beta-0.20.5
 
 The 2026-12-16 source checkpoint covers [nine commits](https://github.com/Team-silvortex/nuislang/compare/40b865b0624090e19964c2e60f0693603cb017ff...66ab125b89cc79612b3dabed61e8b0ff4c209ca9)

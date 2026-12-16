@@ -4,6 +4,8 @@ use control_values::collect_inputs as collect_expr_inputs;
 
 #[path = "scalar_control_hygiene.rs"]
 mod hygiene;
+#[path = "scalar_control_records.rs"]
+mod records;
 
 #[cfg(test)]
 #[path = "scalar_control_tests.rs"]
@@ -31,27 +33,80 @@ pub(super) fn outline(
         {
             continue;
         }
-        let scope = function
-            .params
-            .iter()
-            .map(|p| (p.name.clone(), p.ty.clone()))
-            .collect::<Scope>();
-        let mut bindings = scope.keys().cloned().collect();
-        collect_bindings(&function.body, &mut bindings);
-        let mut builder = Builder {
-            names,
-            helpers,
-            guarded,
-            catalog,
-            layouts,
-            bindings,
-            result: function
-                .return_type
-                .clone()
-                .expect("admitted scalar result"),
-        };
-        function.body = builder.block(std::mem::take(&mut function.body), scope, None);
+        outline_function(function, names, helpers, guarded, catalog, layouts, None);
     }
+}
+
+// Keep this path out of the pure catalog. Only the validated dispatch
+// structure is shared with ordinary scalar control.
+pub(super) fn outline_record_dispatches(
+    module: &mut NirModule,
+    checked: &BTreeSet<String>,
+    names: &mut BTreeSet<String>,
+    helpers: &mut Vec<NirFunction>,
+    guarded: &mut BTreeSet<String>,
+    catalog: &ScalarHelpers,
+    layouts: &impl control_values::ValueLayouts,
+) {
+    if checked.is_empty() {
+        return;
+    }
+    let workers = records::workers(module, checked, layouts);
+    for function in &mut module.functions {
+        if guarded.contains(&function.name) {
+            continue;
+        }
+        if records::admitted(function, &workers, catalog, layouts) {
+            outline_function(function, names, helpers, guarded, catalog, layouts, None);
+        } else if let Some(sites) = records::selected_calls(function, &workers, catalog, layouts)
+            .or_else(|| records::selected_reads(function, checked, catalog, layouts))
+        {
+            outline_function(
+                function,
+                names,
+                helpers,
+                guarded,
+                catalog,
+                layouts,
+                Some(&sites),
+            );
+        }
+    }
+}
+
+fn outline_function(
+    function: &mut NirFunction,
+    names: &mut BTreeSet<String>,
+    helpers: &mut Vec<NirFunction>,
+    guarded: &mut BTreeSet<String>,
+    catalog: &ScalarHelpers,
+    layouts: &impl control_values::ValueLayouts,
+    selected_calls: Option<&BTreeSet<usize>>,
+) {
+    let scope = function
+        .params
+        .iter()
+        .map(|p| (p.name.clone(), p.ty.clone()))
+        .collect::<Scope>();
+    let mut bindings = scope.keys().cloned().collect();
+    collect_bindings(&function.body, &mut bindings);
+    let mut builder = Builder {
+        names,
+        helpers,
+        guarded,
+        catalog,
+        layouts,
+        bindings,
+        result: function
+            .return_type
+            .clone()
+            .expect("admitted control result"),
+    };
+    let body = std::mem::take(&mut function.body);
+    function.body = match selected_calls {
+        Some(sites) => builder.selected_calls(body, scope, sites),
+        None => builder.block(body, scope, None),
+    };
 }
 
 struct Builder<'a, L> {
@@ -164,22 +219,7 @@ impl<L: control_values::ValueLayouts> Builder<'_, L> {
                             Some(self.function("__nuis_scalar_continue", body, &scope, false))
                         }
                     };
-                    let predicate = fresh_name("__nuis_scalar_condition", &mut self.bindings);
-                    // Admission proves types and calls, not eagerness. Preserve
-                    // logical RHS guards when materializing this condition.
-                    let condition = logical_conditions::predicate(
-                        condition,
-                        &scope,
-                        self.names,
-                        self.helpers,
-                        self.guarded,
-                    );
-                    output.push(NirStmt::Let {
-                        name: predicate.clone(),
-                        ty: Some(scalar_type("bool")),
-                        value: condition,
-                    });
-                    scope.insert(predicate.clone(), scalar_type("bool"));
+                    let predicate = self.gate(condition, &mut scope, &mut output);
                     let mut values = Vec::new();
                     for (selected, arm) in [(true, then_body), (false, else_body)] {
                         // Existing values need no speculative work or allocation. Keep
@@ -193,24 +233,14 @@ impl<L: control_values::ValueLayouts> Builder<'_, L> {
                             values.push(value.clone());
                             continue;
                         }
-                        let default = control_values::zero_value(&self.result, self.layouts);
-                        let mut body = vec![NirStmt::If {
-                            condition: NirExpr::Binary {
-                                op: NirBinaryOp::Ne,
-                                lhs: Box::new(NirExpr::Var(predicate.clone())),
-                                rhs: Box::new(NirExpr::Bool(selected)),
-                            },
-                            then_body: vec![NirStmt::Return(Some(default))],
-                            else_body: vec![],
-                        }];
-                        body.extend(self.block(arm, scope.clone(), next.clone()));
-                        let call = self.function("__nuis_scalar_branch", body, &scope, true);
-                        let name = fresh_name("__nuis_scalar_result", &mut self.bindings);
-                        output.push(NirStmt::Let {
-                            name: name.clone(),
-                            ty: Some(self.result.clone()),
-                            value: call,
-                        });
+                        let name = self.guarded_arm(
+                            &predicate,
+                            selected,
+                            arm,
+                            &scope,
+                            next.clone(),
+                            &mut output,
+                        );
                         values.push(NirExpr::Var(name));
                     }
                     // Remaining calls receive only captured values and return before
@@ -228,6 +258,90 @@ impl<L: control_values::ValueLayouts> Builder<'_, L> {
         output.push(NirStmt::Return(Some(
             continuation.expect("validated fallthrough continuation"),
         )));
+        output
+    }
+
+    fn gate(&mut self, condition: NirExpr, scope: &mut Scope, output: &mut Vec<NirStmt>) -> String {
+        let predicate = fresh_name("__nuis_scalar_condition", &mut self.bindings);
+        // Admission proves types and calls, not eagerness. Preserve
+        // logical RHS guards when materializing this condition.
+        let condition =
+            logical_conditions::predicate(condition, scope, self.names, self.helpers, self.guarded);
+        output.push(NirStmt::Let {
+            name: predicate.clone(),
+            ty: Some(scalar_type("bool")),
+            value: condition,
+        });
+        scope.insert(predicate.clone(), scalar_type("bool"));
+        predicate
+    }
+
+    fn guarded_arm(
+        &mut self,
+        predicate: &str,
+        selected: bool,
+        arm: Vec<NirStmt>,
+        scope: &Scope,
+        next: Option<NirExpr>,
+        output: &mut Vec<NirStmt>,
+    ) -> String {
+        let default = control_values::zero_value(&self.result, self.layouts);
+        let mut body = vec![NirStmt::If {
+            condition: NirExpr::Binary {
+                op: NirBinaryOp::Ne,
+                lhs: Box::new(NirExpr::Var(predicate.to_owned())),
+                rhs: Box::new(NirExpr::Bool(selected)),
+            },
+            then_body: vec![NirStmt::Return(Some(default))],
+            else_body: vec![],
+        }];
+        body.extend(self.block(arm, scope.clone(), next));
+        let call = self.function("__nuis_scalar_branch", body, scope, true);
+        let name = fresh_name("__nuis_scalar_result", &mut self.bindings);
+        output.push(NirStmt::Let {
+            name: name.clone(),
+            ty: Some(self.result.clone()),
+            value: call,
+        });
+        name
+    }
+
+    // Preserve all original prefix bindings, early exits and fallthrough
+    // in place. Only the selected call moves behind a private guard.
+    fn selected_calls(
+        &mut self,
+        body: Vec<NirStmt>,
+        mut scope: Scope,
+        sites: &BTreeSet<usize>,
+    ) -> Vec<NirStmt> {
+        let mut output = Vec::new();
+        for (index, stmt) in body.into_iter().enumerate() {
+            if !sites.contains(&index) {
+                if let NirStmt::Let {
+                    name, ty: Some(ty), ..
+                } = &stmt
+                {
+                    scope.insert(name.clone(), ty.clone());
+                }
+                output.push(stmt);
+                continue;
+            }
+            let NirStmt::If {
+                condition,
+                then_body,
+                ..
+            } = stmt
+            else {
+                unreachable!("validated record call")
+            };
+            let predicate = self.gate(condition, &mut scope, &mut output);
+            let result = self.guarded_arm(&predicate, true, then_body, &scope, None, &mut output);
+            output.push(NirStmt::If {
+                condition: NirExpr::Var(predicate),
+                then_body: vec![NirStmt::Return(Some(NirExpr::Var(result)))],
+                else_body: vec![],
+            });
+        }
         output
     }
 

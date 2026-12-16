@@ -60,6 +60,11 @@ if [[ ${3:-} == *-live && $(uname -s)/$(uname -m) != Darwin/arm64 ]]; then
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+if [[ -n ${NUISC_LLVM_BIN:-} ]]; then
+    llvm=$(cd "$NUISC_LLVM_BIN" && pwd -P)
+    [[ -f "$llvm/clang" && -x "$llvm/clang" ]] || { echo "expected executable $llvm/clang" >&2; exit 1; }
+    export PATH="$llvm:$PATH"
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 name=argv_runtime_demo
@@ -244,6 +249,12 @@ build_standalone "$1" integer-stage0 integers 7
 compare_handoffs "$work/integer-stage0/out" "$work/integer-candidate/out" integers
 grep -Fxq $'integer\t9223372036854775807' "$work/integer-candidate/out/integers.tokens.txt"
 echo "token-decode: cold integer component handoffs identical; both binaries reached i64::MAX and returned 7"
+
+cp "$root/tests/fixtures/bootstrap/accepted/compiler_scanner.ns" "$work/scanner.ns"
+build_standalone "$2" scanner-candidate scanner 4
+build_standalone "$1" scanner-stage0 scanner 4
+compare_handoffs "$work/scanner-stage0/out" "$work/scanner-candidate/out" scanner
+echo "token-scan: both compilers preserved the scanner's four-byte span after its enum field"
 
 build_standalone "$2" comparison-candidate comparisons 6 "$single_comparison" "$paired_comparison"
 build_standalone "$1" comparison-stage0 comparisons 6

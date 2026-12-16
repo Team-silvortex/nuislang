@@ -79,6 +79,8 @@ mod network_exprs;
 mod owned_loop_lowering;
 #[path = "lowering/owned_struct_layout.rs"]
 mod owned_struct_layout;
+#[path = "lowering/record_try.rs"]
+mod record_try;
 #[path = "lowering/result_nodes.rs"]
 mod result_nodes;
 #[path = "lowering/scalar_record_shape.rs"]

@@ -38,11 +38,31 @@ pub(in crate::lowering) fn lower_linear_stmts(
     Ok(last_bound_name)
 }
 
-pub(in crate::lowering) fn lower_inline_stmts(
+pub(in crate::lowering) fn lower_frame_stmts(
+    stmts: &[NirStmt],
+    state: &mut LoweringState<'_>,
+    bindings: &mut BTreeMap<String, String>,
+) -> Result<Option<String>, String> {
+    lower_stmts(stmts, state, bindings, &mut BTreeMap::new(), true)
+}
+
+pub(super) fn lower_inline_stmts(
     stmts: &[NirStmt],
     state: &mut LoweringState<'_>,
     bindings: &mut BTreeMap<String, String>,
     const_bindings: &mut BTreeMap<String, NirExpr>,
+) -> Result<Option<String>, String> {
+    // An inline continuation may still be an operand of an enclosing
+    // select. Its own failure cannot bypass that selection.
+    lower_stmts(stmts, state, bindings, const_bindings, false)
+}
+
+fn lower_stmts(
+    stmts: &[NirStmt],
+    state: &mut LoweringState<'_>,
+    bindings: &mut BTreeMap<String, String>,
+    const_bindings: &mut BTreeMap<String, NirExpr>,
+    frame_body: bool,
 ) -> Result<Option<String>, String> {
     let mut index = 0;
     while index < stmts.len() {
@@ -101,6 +121,40 @@ pub(in crate::lowering) fn lower_inline_stmts(
                 then_body,
                 else_body,
             } => {
+                let exit = if frame_body {
+                    record_try::before_continuation(
+                        &stmts[..index],
+                        stmt,
+                        &stmts[index + 1..],
+                        state,
+                    )
+                } else {
+                    None
+                };
+                if let Some(exit) = exit {
+                    let failed = lower_expr(condition, state, bindings)?;
+                    let value = exit.lower(&failed, state, bindings)?;
+                    lower_guard_return(failed, value, state);
+                    let guard = state
+                        .last_effect_anchor
+                        .clone()
+                        .expect("guard_return is an effect");
+                    let start = state.yir.nodes.len();
+                    let edges = state.yir.edges.len();
+                    // Project the success value only after the error exit.
+                    lower_inline_stmts(else_body, state, bindings, const_bindings)?;
+                    edge_helpers::order_emitted_roots_after(state, start, edges, &guard);
+                    index += 1;
+                    continue;
+                }
+                if frame_body
+                    && if_lowering::lower_scalar_error_exit(
+                        condition, then_body, else_body, state, bindings,
+                    )?
+                {
+                    index += 1;
+                    continue;
+                }
                 if let Some(returned) = lower_early_return_continuation_if(
                     condition,
                     then_body,

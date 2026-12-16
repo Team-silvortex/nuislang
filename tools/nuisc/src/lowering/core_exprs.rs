@@ -435,7 +435,7 @@ fn lower_binary(
     Ok(name)
 }
 
-fn eager_logical_rhs(expr: &NirExpr) -> bool {
+pub(super) fn eager_logical_rhs(expr: &NirExpr) -> bool {
     let mut pending = vec![expr];
     let mut count = 0;
     while let Some(expr) = pending.pop() {

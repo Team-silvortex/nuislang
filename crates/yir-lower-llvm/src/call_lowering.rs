@@ -575,6 +575,12 @@ fn unpack_immediate_fields(
     body: &mut Vec<String>,
     next_reg: &mut usize,
 ) -> Vec<(String, LlvmValueRef)> {
+    // pack_value reserves a type marker even for an empty variant. Consume
+    // its slot before unpacking any following fields in the enclosing record.
+    if template.fields.is_empty() {
+        unpack_immediate_word(data, leaf_index, body, next_reg);
+        return Vec::new();
+    }
     template
         .fields
         .iter()
@@ -589,6 +595,20 @@ fn unpack_immediate_fields(
             (name.clone(), value)
         })
         .collect()
+}
+
+fn unpack_immediate_word(
+    data: &str,
+    leaf_index: &mut usize,
+    body: &mut Vec<String>,
+    next_reg: &mut usize,
+) -> String {
+    let packed = fresh_reg(next_reg);
+    body.push(format!(
+        "  {packed} = call i64 @nuis_scheduler_owned_aggregate_get_v1(ptr {data}, i64 {leaf_index})"
+    ));
+    *leaf_index += 1;
+    packed
 }
 
 fn unpack_immediate_scalar(
@@ -606,11 +626,7 @@ fn unpack_immediate_scalar(
         *leaf_index += 1;
         return LlvmValueRef::OwnedBytes { blob };
     }
-    let packed = fresh_reg(next_reg);
-    body.push(format!(
-        "  {packed} = call i64 @nuis_scheduler_owned_aggregate_get_v1(ptr {data}, i64 {leaf_index})"
-    ));
-    *leaf_index += 1;
+    let packed = unpack_immediate_word(data, leaf_index, body, next_reg);
     match template {
         LlvmValueRef::Bool { .. } => {
             let i1 = fresh_reg(next_reg);
