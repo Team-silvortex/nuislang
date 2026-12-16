@@ -31,27 +31,127 @@ pub(super) fn outline(
         {
             continue;
         }
-        let scope = function
-            .params
-            .iter()
-            .map(|p| (p.name.clone(), p.ty.clone()))
-            .collect::<Scope>();
-        let mut bindings = scope.keys().cloned().collect();
-        collect_bindings(&function.body, &mut bindings);
-        let mut builder = Builder {
-            names,
-            helpers,
-            guarded,
-            catalog,
-            layouts,
-            bindings,
-            result: function
-                .return_type
-                .clone()
-                .expect("admitted scalar result"),
-        };
-        function.body = builder.block(std::mem::take(&mut function.body), scope, None);
+        outline_function(function, names, helpers, guarded, catalog, layouts);
     }
+}
+
+// A checked worker returning the same record can be outside the pure
+// catalog (e.g. it matches a Result). Keep it opaque. The control builder
+// needs only the ready record and the integer selector for this whole tree.
+// Do not grant either function purity or introduce a speculative call.
+pub(super) fn outline_record_dispatches(
+    module: &mut NirModule,
+    checked: &BTreeSet<String>,
+    names: &mut BTreeSet<String>,
+    helpers: &mut Vec<NirFunction>,
+    guarded: &mut BTreeSet<String>,
+    catalog: &ScalarHelpers,
+    layouts: &impl control_values::ValueLayouts,
+) {
+    let mut workers = BTreeMap::new();
+    for function in &module.functions {
+        let [input] = function.params.as_slice() else {
+            continue;
+        };
+        if !function.is_async
+            && function.generic_params.is_empty()
+            && function.where_bounds.is_empty()
+            && checked.contains(&function.name)
+            && function.return_type.as_ref() == Some(&input.ty)
+            && control_values::supported_type(&input.ty, layouts)
+            && layouts.fields(&input.ty.name).is_some()
+        {
+            workers.insert(function.name.clone(), input.ty.clone());
+        }
+    }
+    if workers.is_empty() {
+        return;
+    }
+    for function in &mut module.functions {
+        if !guarded.contains(&function.name) && record_dispatch(function, &workers) {
+            outline_function(function, names, helpers, guarded, catalog, layouts);
+        }
+    }
+}
+
+fn record_dispatch(function: &NirFunction, workers: &BTreeMap<String, NirTypeRef>) -> bool {
+    let [input, kind] = function.params.as_slice() else {
+        return false;
+    };
+    let Some((NirStmt::Return(Some(tail)), guards)) = function.body.split_last() else {
+        return false;
+    };
+    // Use the conditional return tree's 32-statement budget. Count the
+    // final return and both statements in each guard.
+    const MAX_STATEMENTS: usize = 32;
+    if guards.is_empty()
+        || guards.len() > (MAX_STATEMENTS - 1) / 2
+        || function.is_async
+        || !function.generic_params.is_empty()
+        || !function.where_bounds.is_empty()
+        || kind.ty != scalar_type("i64")
+        || function.return_type.as_ref() != Some(&input.ty)
+    {
+        return false;
+    }
+    let argument = |expr: &NirExpr| matches!(expr, NirExpr::Var(name) if name == &input.name);
+    let call = |expr: &NirExpr| {
+        let NirExpr::Call { callee, args } = expr else {
+            return false;
+        };
+        workers.get(callee) == Some(&input.ty)
+            && matches!(args.as_slice(), [value] if argument(value))
+    };
+    (argument(tail) || call(tail))
+        && guards.iter().all(|stmt| {
+            let NirStmt::If {
+                condition:
+                    NirExpr::Binary {
+                        op: NirBinaryOp::Eq,
+                        lhs,
+                        rhs,
+                    },
+                then_body,
+                else_body,
+            } = stmt
+            else {
+                return false;
+            };
+            matches!(lhs.as_ref(), NirExpr::Var(name) if name == &kind.name)
+                && matches!(rhs.as_ref(), NirExpr::Int(_))
+                && matches!(then_body.as_slice(), [NirStmt::Return(Some(value))] if call(value))
+                && else_body.is_empty()
+        })
+}
+
+fn outline_function(
+    function: &mut NirFunction,
+    names: &mut BTreeSet<String>,
+    helpers: &mut Vec<NirFunction>,
+    guarded: &mut BTreeSet<String>,
+    catalog: &ScalarHelpers,
+    layouts: &impl control_values::ValueLayouts,
+) {
+    let scope = function
+        .params
+        .iter()
+        .map(|p| (p.name.clone(), p.ty.clone()))
+        .collect::<Scope>();
+    let mut bindings = scope.keys().cloned().collect();
+    collect_bindings(&function.body, &mut bindings);
+    let mut builder = Builder {
+        names,
+        helpers,
+        guarded,
+        catalog,
+        layouts,
+        bindings,
+        result: function
+            .return_type
+            .clone()
+            .expect("admitted control result"),
+    };
+    function.body = builder.block(std::mem::take(&mut function.body), scope, None);
 }
 
 struct Builder<'a, L> {

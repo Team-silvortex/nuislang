@@ -265,6 +265,15 @@ pub(super) fn outline_buffer_loops(module: &mut NirModule) -> Result<BufferLoopO
         &value_catalog,
         &value_layouts,
     );
+    scalar_control::outline_record_dispatches(
+        module,
+        &checked_arithmetic,
+        &mut names,
+        &mut helpers,
+        &mut outlined.guarded_functions,
+        &value_catalog,
+        &value_layouts,
+    );
     iteration_effects.outline(module, &layouts, &mut names, &mut helpers, &mut outlined);
     logical_conditions::outline_entry_call_guards(
         module,

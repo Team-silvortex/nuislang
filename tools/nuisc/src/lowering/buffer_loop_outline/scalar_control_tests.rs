@@ -2,6 +2,85 @@ use super::*;
 use crate::frontend::parse_nuis_module;
 
 #[test]
+fn checked_record_dispatch_runs_only_the_selected_opaque_helper() {
+    let template = r#"
+        mod cpu Main {
+          struct BufferValue { code: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn push(b: BufferValue, byte: i64) -> Result<BufferValue, i64> {
+            if byte < 0 { return Result.Err(1); }
+            return Result.Ok(BufferValue { code: byte + 12 / b.code });
+          }
+          fn emit(b: BufferValue, byte: i64) -> BufferValue {
+            match push(b, byte) {
+              Result.Ok(next) => { return next; }
+              Result.Err(_) => { return b; }
+            }
+          }
+          fn word(b: BufferValue) -> BufferValue { print(1); return emit(b, 17); }
+          fn number(b: BufferValue) -> BufferValue { print(2); return emit(b, 23); }
+          fn prefix(b: BufferValue, kind: i64) -> BufferValue {
+            if kind == 1 { return word(b); }
+            if kind == 2 { return number(b); }
+            return b;
+          }
+          fn main() -> i64 {
+            let b: BufferValue = prefix(BufferValue { code: CODE }, KIND);
+            return b.code + 4;
+          }
+        }
+    "#;
+    for (code, kind, expected, calls) in [
+        (0, 3, Some(4), vec![]),
+        (3, 1, Some(25), vec!["1"]),
+        (3, 2, Some(31), vec!["2"]),
+        (0, 1, None, vec![]),
+        (0, 2, None, vec![]),
+    ] {
+        let source = template
+            .replace("CODE", &code.to_string())
+            .replace("KIND", &kind.to_string());
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+        assert!(!llvm.contains("deferred lowering"), "{llvm}");
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                // Local node values are removed on return. Observe the
+                // worker itself so a discarded extra call fails the test.
+                let executed = trace
+                    .events
+                    .iter()
+                    .filter(|event| event.contains("cpu.print"))
+                    .map(|event| event.rsplit_once(' ').unwrap().1)
+                    .collect::<Vec<_>>();
+                assert_eq!(executed, calls);
+            } else {
+                let error = trace.err().expect("selected division must fail");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+        }
+    }
+    let input = template.replace("CODE", "3").replace("KIND", "1");
+    let guard = "if kind == 2 { return number(b); }";
+    for rejected in [
+        input.replace("number(b);", "number(word(b));"),
+        input.replace("kind == 2", "12 / kind == 2"),
+        input.replace(guard, &guard.repeat(15)),
+    ] {
+        let error = crate::pipeline::compile_source(&rejected)
+            .err()
+            .expect("the whole dispatch must match before generating any branches");
+        assert!(error.contains("conditional fallible return"), "{error}");
+    }
+}
+
+#[test]
 fn scalar_branch_inputs_keep_loop_effects_without_reading_exit_markers() {
     let body = [NirStmt::While {
         condition: NirExpr::Var("header".into()),
