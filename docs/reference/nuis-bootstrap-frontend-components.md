@@ -176,3 +176,14 @@ Rust reader checks the written payload against source and canonical encoding.
 The stage producer identity and on-disk protocol are unchanged. A cache hit
 can restore an already verified handoff; it is not evidence of Nuis execution.
 The rest of tokenization, parsing and the runtime are not transferred by these components.
+
+### Reusing a frozen seed
+
+Set `NUISC_TOKEN_HEX_STAGE0` to an absolute path to a frozen, host-compatible
+`nuisc` outside the build target. During the optional native build on Linux
+and macOS, the private seed working directory links `nustar-packages` from
+the checkout being built. If the original checkout has gone away, the seed's
+existing relative lookup can read those manifests without sharing a compile
+cache. A still-visible original registry keeps its usual lookup priority.
+The generation recorder checks the directory and index before invoking each
+seed. The build still requires the package registry and the host toolchain.

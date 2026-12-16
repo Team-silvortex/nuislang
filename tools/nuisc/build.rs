@@ -56,6 +56,14 @@ fn main() {
         fs::remove_dir_all(&scratch).unwrap();
     }
     fs::create_dir(&scratch).unwrap();
+    // A frozen compiler can outlive its source checkout. Give its existing
+    // cwd fallback access to the tracked registry without sharing compile caches.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        fs::canonicalize("../../nustar-packages").expect("resolve workspace NuStar packages"),
+        scratch.join("nustar-packages"),
+    )
+    .expect("link workspace NuStar packages into the seed directory");
     let mut archive = Command::new("ar");
     archive
         .current_dir(&scratch)
