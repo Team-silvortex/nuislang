@@ -72,6 +72,8 @@ demo="$root/examples/projects/tooling/$name"
 marker='token-handoff: completed nuis/token_record_chunk_v1'
 header_marker='token-handoff: verified nuis/token_record_chunk_v1 header'
 scan_marker='token-scan: selected nuis/ascii_identifier_span_v1'
+symbol_marker='token-scan: selected nuis/ascii_symbol_v1 symbol'
+arrow_marker='token-scan: selected nuis/ascii_symbol_v1 arrow'
 integer_marker='token-scan: selected nuis/decimal_span_v1 integer'
 fraction_marker='token-scan: selected nuis/decimal_span_v1 fraction'
 quote_marker='token-scan: selected nuis/quoted_string_span_v1'
@@ -105,6 +107,8 @@ cold_compile() {
 
 require_native() {
     grep -Fxq "$scan_marker" "$1/log" || { echo "no native identifier scan: $1" >&2; return 1; }
+    grep -Fxq "$symbol_marker" "$1/log" || { echo "no native symbol scan: $1" >&2; return 1; }
+    grep -Fxq "$arrow_marker" "$1/log" || { echo "no native arrow scan: $1" >&2; return 1; }
     grep -Fxq "$integer_marker" "$1/log" || { echo "no native decimal scan: $1" >&2; return 1; }
     grep -Fxq "$value_marker" "$1/log" || { echo "no native integer conversion: $1" >&2; return 1; }
     grep -Fxq "$header_marker" "$1/log" || { echo "no native stream header: $1" >&2; return 1; }
@@ -144,7 +148,7 @@ check_scanners() {
         return 1
     fi
 }
-check_scanners "$2" "$work/check-project" "$scan_marker" "$integer_marker" "$value_marker"
+check_scanners "$2" "$work/check-project" "$scan_marker" "$symbol_marker" "$arrow_marker" "$integer_marker" "$value_marker"
 cp "$root/examples/projects/task/task_float_context_demo/main.ns" "$work/floats.ns"
 check_scanners "$2" "$work/floats.ns" "$integer_marker" "$fraction_marker"
 cp "$root/tools/nuisc/components/comparison_op.ns" "$work/comparisons.ns"
@@ -268,6 +272,19 @@ build_standalone() {
     "$dir/out/$stem" >"$dir/stdout" || rc=$?
     [[ $rc -eq $expected_rc ]] || { echo "$stem returned $rc, expected $expected_rc" >&2; return 1; }
 }
+# Exercise the ordinary writer on the candidate's canonical source. This
+# compares full token bytes independently of the fresh-source identity proof.
+cp "$root/tests/fixtures/bootstrap/accepted/compiler_candidate_fresh_snapshot.ns" "$work/fresh.ns"
+build_standalone "$2" fresh-candidate fresh 7 "$symbol_marker" "$arrow_marker"
+build_standalone "$1" fresh-stage0 fresh 7
+compare_handoffs "$work/fresh-stage0/out" "$work/fresh-candidate/out" fresh
+cmp "$work/fresh.ns" "$work/fresh-candidate/out/fresh.source.ns"
+cmp "$work/fresh-stage0/out/fresh.ll" "$work/fresh-candidate/out/fresh.ll"
+[[ $(wc -l <"$work/fresh-candidate/out/fresh.tokens.txt") -eq 17 ]] || {
+    echo "expected the stream header and 16 canonical tokens" >&2; exit 1;
+}
+echo "token-scan: canonical fresh snapshot, header and 16 records identical, both binaries returned 7"
+
 build_standalone "$2" float-candidate floats 29 "$fraction_marker"
 build_standalone "$1" float-stage0 floats 29 "$fraction_marker"
 compare_handoffs "$work/float-stage0/out" "$work/float-candidate/out" floats

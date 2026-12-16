@@ -1,5 +1,7 @@
 use std::str::Chars;
 
+#[path = "ascii_symbol.rs"]
+mod ascii_symbol;
 #[path = "decimal_scan.rs"]
 mod decimal_scan;
 #[path = "identifier_scan.rs"]
@@ -32,6 +34,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     tokenize_with(
         input,
         identifier_scan::selected,
+        ascii_symbol::selected,
         decimal_scan::selected_literal,
         quoted_string::selected,
     )
@@ -41,6 +44,7 @@ fn tokenize_reference(input: &str) -> Result<Vec<Token>, String> {
     tokenize_with(
         input,
         identifier_scan::reference,
+        ascii_symbol::reference,
         decimal_scan::reference_literal,
         quoted_string::reference,
     )
@@ -49,6 +53,7 @@ fn tokenize_reference(input: &str) -> Result<Vec<Token>, String> {
 fn tokenize_with(
     input: &str,
     identifier_span: impl Fn(&str) -> Result<usize, String>,
+    symbol: impl Fn(char, Option<char>) -> Result<Token, String>,
     decimal_literal: impl Fn(&str) -> Result<(Token, &str), String>,
     string_literal: impl Fn(&mut Chars<'_>) -> Result<String, String>,
 ) -> Result<Vec<Token>, String> {
@@ -73,17 +78,14 @@ fn tokenize_with(
                 chars.next();
                 skip_block_comment(&mut chars)?;
             }
-            '{' | '}' | '(' | ')' | '[' | ']' | ';' | ',' | '=' | '!' | '+' | '*' | '/' | '%'
-            | ':' | '.' | '<' | '>' | '?' | '@' | '|' | '&' | '^' => tokens.push(Token::Symbol(ch)),
-            '-' => {
-                if chars.peek_char() == Some('>') {
-                    chars.next();
-                    tokens.push(Token::Arrow);
-                } else {
-                    tokens.push(Token::Symbol('-'));
-                }
-            }
             '"' => tokens.push(Token::String(string_literal(&mut chars)?)),
+            c if c.is_ascii_punctuation() && c != '_' => {
+                let token = symbol(c, chars.peek_char())?;
+                if token == Token::Arrow {
+                    chars.next();
+                }
+                tokens.push(token);
+            }
             c if c.is_ascii_digit() => {
                 let (token, tail) = decimal_literal(remaining)?;
                 chars = tail.chars();

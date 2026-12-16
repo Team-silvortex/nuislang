@@ -40,17 +40,26 @@ not silently fall back. The saved stage0 is immediately usable for rollback.
 After rebuilding the default, the temporary stage0 copy can be discarded.
 
 The smoke first runs `nuisc check` on the argv CLI, a float task and a text
-output program. Traces must show native identifier, decimal and quote scans
-and native integer conversion and escape decoding without record writing; a plain literal must
-not invoke escape decoding. It compares diagnostics for an invalid identifier, an
+output program. Traces must show native identifier, symbol, arrow, decimal
+and quote scans, integer conversion and escape decoding without record
+writing. A plain literal must skip escape decoding. The smoke compares
+diagnostics for an invalid identifier, an
 overflowing integer followed by a dot, a zero-padded overflow after a minus
 sign, and EOF immediately after an escaped quote. A separate trace checks that
 the candidate actually reported overflow from the Nuis converter.
 It then builds the CLI twice with the candidate and
 once with stage0, each with its own empty project cache. It requires native
-scans and a complete native record, verifies the build manifests, compares
+scans, a verified native header and a completed native record. It verifies
+the build manifests, compares
 the five canonical stage payloads and their handoff manifest byte-for-byte,
-and executes all three applications. It also cold-builds the float-task source
+and executes all three applications. It cold-builds the
+[canonical fresh snapshot](../../tests/fixtures/bootstrap/accepted/compiler_candidate_fresh_snapshot.ns)
+as ordinary source on each path. Both binaries must return 7, with matching
+handoffs, a header, sixteen token records and identical LLVM IR. The separate
+[candidate proof](nuis-compiler-candidate-fresh-source-capability.md)
+checks the bounded stage identities.
+
+The smoke also cold-builds the float-task source
 with each compiler, compares the handoffs, and requires both native binaries to
 return 29 after their f32/f64 tasks complete. For the text program it compares
 cold handoffs and checks both executables' stdout against independently specified

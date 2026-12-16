@@ -55,6 +55,8 @@ for source in tools/nuisc/components/*.ns; do
         exit 1
     fi
     for marker in 'token-scan: selected nuis/ascii_identifier_span_v1' \
+        'token-scan: selected nuis/ascii_symbol_v1 symbol' \
+        'token-scan: selected nuis/ascii_symbol_v1 arrow' \
         'token-handoff: verified nuis/token_record_chunk_v1 header' \
         'token-handoff: completed nuis/token_record_chunk_v1'; do
         grep -Fxq "$marker" "$native/log" || { echo "missing seed evidence for $name: $marker" >&2; exit 1; }

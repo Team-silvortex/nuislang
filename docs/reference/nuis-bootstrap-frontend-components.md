@@ -16,6 +16,14 @@ the first nonmatching byte. A partial final window is zero-padded; Rust checks
 the count against the actual window and splits only on a UTF-8 boundary. No
 source pointer crosses this ABI. Long words span any number of windows.
 
+The same seed compilation supplies `ascii_symbol_v1`. After handling comments
+and quoted strings, the lexer sends ASCII punctuation other than underscore
+to this leaf with the next source scalar (or -1 at EOF). Tags 1 through 24
+select single symbols in ASCII order. Tag 25 selects the adjacent `->` pair.
+Rust checks the selected spelling before consuming the second character.
+Zero preserves the unexpected-character diagnostic. In `- /* gap */ >` the
+lexer produces two symbols. Underscores stay on the identifier path.
+
 After an ASCII digit, [`decimal_span.ns`](../../tools/nuisc/components/decimal_span.ns)
 recognizes `[0-9]+(\.[0-9]+)?`. The native function examines four bytes plus a
 fifth lookahead byte, consumes at most four, and reports the count and whether
