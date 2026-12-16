@@ -41,7 +41,7 @@ pub(super) fn lower_guarded_body(
     let condition = lower_expr(condition, state, bindings)?;
     let returned = lower_expr(default, state, bindings)?;
     lower_guard_return(condition, returned, state);
-    crate::lowering::body_lowering::lower_inline_stmts(tail, state, bindings, &mut BTreeMap::new())
+    crate::lowering::body_lowering::lower_frame_stmts(tail, state, bindings)
 }
 
 // Only typed literal zeros may be prepared before the guard. This is a

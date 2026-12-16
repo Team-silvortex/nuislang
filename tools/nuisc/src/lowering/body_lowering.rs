@@ -14,7 +14,8 @@ pub(super) use body_control::{lower_function_body, lower_if_stmt, lower_while_st
 pub(super) use body_effects::{
     chain_nonpure_expr_stmt, chain_statement_effect, eval_const_i64_with_env,
 };
-pub(super) use body_linear::{lower_inline_stmts, lower_linear_stmts};
+use body_linear::lower_inline_stmts;
+pub(super) use body_linear::{lower_frame_stmts, lower_linear_stmts};
 
 use body_control::unsupported_loop_control_stmt_message;
 use body_effects::{eval_const_bool_with_env, refresh_const_binding};

@@ -122,10 +122,7 @@ pub(in crate::lowering) fn lower_function_body(
             }
         }
     }
-    let mut const_bindings = BTreeMap::new();
-    if let Some(returned) =
-        lower_inline_stmts(&function.body, state, bindings, &mut const_bindings)?
-    {
+    if let Some(returned) = lower_frame_stmts(&function.body, state, bindings)? {
         return Ok(Some(returned));
     }
 
