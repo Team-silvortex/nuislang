@@ -162,40 +162,116 @@ fn match_byte_guard_stops_before_the_next_read_on_either_error() {
         ("110", "-1", 28, 2),
     ] {
         let source = source.replace("FIRST", first).replace("LAST", last);
-        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
-        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
-        assert!(
-            !llvm.contains("deferred lowering for cpu.guard_return"),
-            "{llvm}"
-        );
-        // Return order must come from dependencies, not node declaration order.
-        for _ in 0..2 {
-            let trace = yir_exec::execute_module(&yir).unwrap();
-            let result = yir
-                .functions
-                .iter()
-                .find(|f| f.name == "main")
-                .unwrap()
-                .result
-                .as_ref()
-                .unwrap();
-            assert_eq!(
-                trace.values[&result.node],
-                yir_core::Value::Int(expected),
-                "{source}"
-            );
-            let executed = yir
-                .nodes
-                .iter()
-                .filter(|node| {
-                    node.op.instruction == "call_owned_struct"
-                        && node.op.args[0] == "read"
-                        && trace.values.contains_key(&node.name)
-                })
-                .count();
-            assert_eq!(executed, reads, "{source}");
-            yir.nodes.reverse();
+        check_ordered_reads(&source, expected, reads);
+    }
+}
+
+#[test]
+fn match_reverse_guard_checks_only_the_error_code_and_continues_in_order() {
+    let source = r#"
+        mod cpu Main {
+          struct Store { length: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn read(code: i64) -> Result<Store, i64> {
+            if code == 0 { return Result.Ok(Store { length: 3 }); }
+            return Result.Err(code);
+          }
+          fn main() -> i64 {
+            match read(FIRST) {
+              Result.Ok(_) => { return 30; }
+              Result.Err(code) => { if code != 3 { return 31; } }
+            }
+            match read(LAST) {
+              Result.Ok(_) => { return 42; }
+              Result.Err(code) => { if code != 1 { return 43; } }
+            }
+            return 4;
+          }
         }
+    "#;
+    for (first, last, expected, reads) in [
+        ("3", "1", 4, 2),
+        ("0", "2", 30, 1),
+        ("2", "0", 31, 1),
+        ("3", "0", 42, 2),
+        ("3", "2", 43, 2),
+    ] {
+        let source = source.replace("FIRST", first).replace("LAST", last);
+        check_ordered_reads(&source, expected, reads);
+    }
+}
+
+#[test]
+fn match_reverse_guard_requires_an_unambiguous_last_variant() {
+    let source = r#"
+        mod cpu Main {
+          enum Status { Ready(i64), Rejected(i64) }
+          fn main() -> i64 {
+            let status: Status = INPUT;
+            match status {
+              Status.Ready(_) => { return 30; }
+              Status.Rejected(code) => { if code != 3 { return 31; } }
+            }
+            return 4;
+          }
+        }
+    "#;
+    for (input, expected) in [
+        ("Status.Ready(3)", 30),
+        ("Status.Rejected(3)", 4),
+        ("Status.Rejected(2)", 31),
+    ] {
+        check_ordered_reads(&source.replace("INPUT", input), expected, 0);
+    }
+
+    // At the NIR boundary a failed Ready test alone must not authorize
+    // extracting Rejected if the enum can also represent a third state.
+    let mut module = parse_nuis_module(&source.replace("INPUT", "Status.Ready(3)")).unwrap();
+    lower_nir_to_yir_builtin_cpu(&module).unwrap();
+    module.enums[0]
+        .variants
+        .push(nuis_semantics::model::NirEnumVariant {
+            name: "Pending".into(),
+            kind: nuis_semantics::model::NirEnumVariantKind::Unit,
+        });
+    let error = lower_nir_to_yir_builtin_cpu(&module).unwrap_err();
+    assert!(error.contains("then=[return]; else=[let,if]"), "{error}");
+}
+
+fn check_ordered_reads(source: &str, expected: i64, reads: usize) {
+    let mut yir = crate::pipeline::compile_source(source).unwrap().yir;
+    let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+    assert!(
+        !llvm.contains("deferred lowering for cpu.guard_return"),
+        "{llvm}"
+    );
+    // Return order must come from dependencies, not node declaration order.
+    for _ in 0..2 {
+        let trace = yir_exec::execute_module(&yir).unwrap();
+        let result = yir
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            trace.values[&result.node],
+            yir_core::Value::Int(expected),
+            "{source}"
+        );
+        let executed = yir
+            .nodes
+            .iter()
+            .filter(|node| {
+                node.op.instruction == "call_owned_struct"
+                    && node.op.args[0] == "read"
+                    && trace.values.contains_key(&node.name)
+            })
+            .count();
+        assert_eq!(executed, reads, "{source}");
+        yir.nodes.reverse();
     }
 }
 

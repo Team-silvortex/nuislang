@@ -17,11 +17,19 @@ pub(super) fn lower_match_payload_guard(
     let NirExpr::VariantIs { base, variant } = condition else {
         return Ok(None);
     };
+    // An exhaustive match lowers its last arm to the else branch. The
+    // original tag still drives both selects, even when that arm continues.
+    let in_else = matches!(then_body, [NirStmt::Return(Some(NirExpr::Int(_)))]);
+    let (guarded, fallback) = if in_else {
+        (else_body, then_body)
+    } else {
+        (then_body, else_body)
+    };
     let [NirStmt::Let { name, ty, value }, NirStmt::If {
         condition: predicate,
         then_body: early,
         else_body: other,
-    }, tail @ ..] = then_body
+    }, tail @ ..] = guarded
     else {
         return Ok(None);
     };
@@ -42,15 +50,21 @@ pub(super) fn lower_match_payload_guard(
     if !other.is_empty()
         || !matches!(base.as_ref(), NirExpr::Var(_))
         || source != base
-        || tag != variant
         || !core_exprs::eager_logical_rhs(predicate)
     {
+        return Ok(None);
+    }
+    if in_else {
+        if *op != NirBinaryOp::Ne || !complementary_variants(variant, tag, state) {
+            return Ok(None);
+        }
+    } else if tag != variant {
         return Ok(None);
     }
     match op {
         NirBinaryOp::And | NirBinaryOp::Or
             if starts_with_bound_field(lhs, name) && starts_with_bound_field(rhs, name) => {}
-        // A byte check compares the bound scalar itself. Only the matching
+        // A scalar check compares the bound payload itself. Only the matching
         // value can continue, and both exits must already be integer literals.
         NirBinaryOp::Ne
             if tail.is_empty()
@@ -60,7 +74,7 @@ pub(super) fn lower_match_payload_guard(
                 })
                 && matches!(lhs.as_ref(), NirExpr::Var(bound) if bound == name)
                 && matches!(rhs.as_ref(), NirExpr::Int(_))
-                && matches!(else_body, [NirStmt::Return(Some(NirExpr::Int(_)))]) => {}
+                && matches!(fallback, [NirStmt::Return(Some(NirExpr::Int(_)))]) => {}
         _ => return Ok(None),
     }
     let success = match tail {
@@ -69,20 +83,28 @@ pub(super) fn lower_match_payload_guard(
         [NirStmt::Return(Some(expr))] if core_exprs::eager_logical_rhs(expr) => Some(expr),
         _ => return Ok(None),
     };
-    let Some(error) = match_error_value(else_body, base, variant, state) else {
+    let Some(immediate) = match_exit_value(fallback, base, variant, state) else {
         return Ok(None);
     };
-    let error = lower_expr(error, state, bindings)?;
+    let immediate = lower_expr(immediate, state, bindings)?;
     let mut local = bindings.clone();
     local.insert(name.clone(), lower_expr(value, state, bindings)?);
     let predicate = lower_expr(predicate, state, &local)?;
     // A nonmatching payload can be delayed. Resolve it as an unselected
-    // value before using the predicate as a condition. The error arm always
+    // value before using the predicate as a condition. The other arm always
     // exits, and supplies its own result.
+    let select_arm = |checked, other, state: &mut LoweringState<'_>| {
+        let (yes, no) = if in_else {
+            (other, checked)
+        } else {
+            (checked, other)
+        };
+        lower_select(matched.to_owned(), yes, no, state)
+    };
     let always = lower_expr(&NirExpr::Bool(true), state, bindings)?;
-    let exits = lower_select(matched.to_owned(), predicate, always, state)?;
+    let exits = select_arm(predicate, always, state)?;
     let code = lower_expr(code, state, bindings)?;
-    let result = lower_select(matched.to_owned(), code, error, state)?;
+    let result = select_arm(code, immediate, state)?;
     if let Some(success) = success {
         // Keep this dependency separate: a lazy select discards the delayed
         // dependencies of its unselected input, including the predicate's binding.
@@ -107,9 +129,24 @@ fn starts_with_bound_field(mut expr: &NirExpr, name: &str) -> bool {
         if matches!(base.as_ref(), NirExpr::Var(bound) if bound == name))
 }
 
-// Inspect the fallback without emitting speculative nodes. A payload is
-// available on this edge only for the complementary case of a two-way match.
-fn match_error_value<'a>(
+// A false tag test identifies the other payload only in a two-variant enum.
+fn complementary_variants(first: &str, second: &str, state: &LoweringState<'_>) -> bool {
+    let (Some((parent, active)), Some((other_parent, other))) =
+        (first.rsplit_once('.'), second.rsplit_once('.'))
+    else {
+        return false;
+    };
+    parent == other_parent
+        && active != other
+        && state.enum_defs.get(parent).is_some_and(|def| {
+            def.variants.len() == 2
+                && def.variants.iter().any(|v| v.name == active)
+                && def.variants.iter().any(|v| v.name == other)
+        })
+}
+
+// Inspect the fallback without emitting speculative nodes.
+fn match_exit_value<'a>(
     stmts: &'a [NirStmt],
     base: &NirExpr,
     variant: &str,
@@ -128,16 +165,8 @@ fn match_error_value<'a>(
             else {
                 return None;
             };
-            let (parent, active) = variant.rsplit_once('.')?;
-            let (other_parent, other) = tag.rsplit_once('.')?;
-            let variants = &state.enum_defs.get(parent)?.variants;
-            (base == source.as_ref()
-                && parent == other_parent
-                && active != other
-                && variants.len() == 2
-                && variants.iter().any(|v| v.name == active)
-                && variants.iter().any(|v| v.name == other))
-            .then_some(value)
+            (base == source.as_ref() && complementary_variants(variant, tag, state))
+                .then_some(value)
         }
         _ => None,
     }
