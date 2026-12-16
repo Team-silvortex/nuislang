@@ -205,10 +205,8 @@ fn integer_tree(value: &NirExpr) -> bool {
     true
 }
 
-// A dispatcher may also have earlier exits and a local decoder result.
-// Leave this surrounding flow intact and move only individual calls of
-// the form worker(record, integer, ...). The existing complete-dispatch
-// profile remains responsible for unary calls and record constructors.
+// Keep earlier exits and local decoding in the caller. Move only the
+// selected worker(input, integer, ...) or worker(saved_record) call.
 pub(super) fn selected_calls(
     function: &NirFunction,
     workers: &Workers,
@@ -226,13 +224,33 @@ pub(super) fn selected_calls(
         .map(|p| (p.name.clone(), p.ty.clone()))
         .collect::<Scope>();
     let mut sites = BTreeSet::new();
+    let mut saved = BTreeSet::new();
     let mut cost = 1;
     for (index, stmt) in prefix.iter().enumerate() {
         if let NirStmt::Let {
-            name, ty: Some(ty), ..
+            name,
+            ty: Some(ty),
+            value,
         } = stmt
         {
-            if *ty != scalar_type("i64") || scope.insert(name.clone(), ty.clone()).is_some() {
+            if ty == &input.ty {
+                // The initializer can trap. Keep it at its original site
+                // and let the branch capture only the resulting value.
+                let NirExpr::Call { callee, args } = value else {
+                    return None;
+                };
+                if catalog.get(callee)?.may_loop
+                    || !args.iter().all(ready)
+                    || control_values::value_type(value, &scope, catalog, layouts).as_ref()
+                        != Some(ty)
+                {
+                    return None;
+                }
+                saved.insert(name.clone());
+            } else if *ty != scalar_type("i64") {
+                return None;
+            }
+            if scope.insert(name.clone(), ty.clone()).is_some() {
                 return None;
             }
             cost += 1;
@@ -258,12 +276,19 @@ pub(super) fn selected_calls(
         let Some(signature) = workers.get(callee) else {
             continue;
         };
+        let Some(NirExpr::Var(first)) = args.first() else {
+            return None;
+        };
+        let valid_input = if args.len() == 1 {
+            saved.contains(first)
+        } else {
+            first == &input.name
+        };
         let ty = |value| control_values::value_type(value, &scope, catalog, layouts);
-        if !predicate(condition, &scope, catalog, layouts)
-            || signature.len() < 2
+        if !valid_input
+            || !predicate(condition, &scope, catalog, layouts)
             || signature.len() != args.len()
             || signature.first() != params.first()
-            || !matches!(args.first(), Some(NirExpr::Var(name)) if name==&input.name)
             || !args[1..].iter().zip(&signature[1..]).all(|(arg, param)| {
                 param == &scalar_type("i64")
                     && integer_argument(arg, catalog)

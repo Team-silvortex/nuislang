@@ -692,3 +692,84 @@ fn checked_record_calls_keep_prefix_reads_predicates_and_arguments_in_order() {
         }
     }
 }
+
+#[test]
+fn checked_unary_worker_receives_the_saved_record_only_on_the_matching_line() {
+    let template = r#"
+        mod cpu Main {
+          struct State { used: i64, width: i64, fault: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn advance(used: i64, width: i64) -> State {
+            return State { used: used + 1, width: width, fault: 0 };
+          }
+          fn fail(state: State, code: i64) -> State {
+            return State { used: state.used, width: state.width, fault: code };
+          }
+          fn project(state: State) -> Result<State, i64> {
+            if state.width < 0 { return Result.Err(7); }
+            return Result.Ok(State { used: state.used + 48 / state.width, width: state.width, fault: 0 });
+          }
+          fn finish(state: State) -> State {
+            print(state.used);
+            match project(state) {
+              Result.Ok(value) => { return value; }
+              Result.Err(code) => { return fail(state, code); }
+            }
+          }
+          fn step(state: State, byte: i64) -> State {
+            if state.fault != 0 { return state; }
+            if byte <= 0 || byte > 255 || byte == 13 { return fail(state, 3); }
+            let advanced: State = advance(state.used, state.width);
+            if byte == 10 { return finish(advanced); }
+            if byte == 32 { return state; }
+            if state.used < 0 && state.used % 2 != 0 { return fail(advanced, 4); }
+            if byte < 32 || byte == 127 { return fail(advanced, 3); }
+            return advanced;
+          }
+          fn main() -> i64 {
+            let output: State = step(State { used: 4, width: WIDTH, fault: FAULT }, BYTE);
+            return output.used + output.fault;
+          }
+        }
+    "#;
+    for (width, byte, fault, expected, printed) in [
+        (3, 10, 0, Some(21), true),
+        (0, 10, 2, Some(6), false),
+        (0, 13, 0, Some(7), false),
+        (0, 9, 0, Some(8), false),
+        (0, 32, 0, Some(4), false),
+        (0, 65, 0, Some(5), false),
+        (-1, 10, 0, Some(12), true),
+        (0, 10, 0, None, false),
+    ] {
+        let source = template
+            .replace("WIDTH", &width.to_string())
+            .replace("FAULT", &fault.to_string())
+            .replace("BYTE", &byte.to_string());
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let emitted = trace
+                    .events
+                    .iter()
+                    .filter(|e| e.contains("cpu.print"))
+                    .map(|e| e.rsplit_once(' ').unwrap().1)
+                    .collect::<Vec<_>>();
+                assert_eq!(emitted, if printed { vec!["5"] } else { vec![] });
+            } else {
+                let error = trace.err().expect("finishing with zero width must trap");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+            yir.edges.reverse();
+            for function in &mut yir.functions {
+                function.body_nodes.reverse();
+            }
+        }
+    }
+}
