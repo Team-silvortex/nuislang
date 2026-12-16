@@ -448,6 +448,94 @@ fn disjunctive_return_guard_stops_after_the_first_failed_record_read() {
 }
 
 #[test]
+fn result_error_guard_preserves_record_tests_and_fallible_continuation() {
+    let source = r#"
+        mod cpu Main {
+          struct Store { count: i64, open: bool }
+          enum Option<T> { Some(T), None }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn count(store: Store) -> Option<i64> {
+            if store.count < 0 { return Option.None; }
+            return Option.Some(store.count);
+          }
+          fn valid(store: Store) -> bool {
+            match count(store) {
+              Option.Some(n) => { return n <= 4; }
+              Option.None => { return false; }
+            }
+          }
+          fn kind_valid(kind: i64) -> bool { return kind >= 1 && kind <= 7; }
+          fn occupied(store: Store) -> bool { return 12 / store.count == 12; }
+          fn push(store: Store) -> Result<Store, i64> {
+            if store.count == 3 { return Result.Err(8); }
+            return Result.Ok(Store { count: store.count + 1, open: true });
+          }
+          fn begin(store: Store, kind: i64) -> Result<Store, i64> {
+            if valid(store) == false || store.open || MIDDLE kind_valid(kind) == false {
+              return Result.Err(3);
+            }
+            if store.count >= 4 { return Result.Err(1); }
+            let next: Store = push(store)?;
+            return Result.Ok(next);
+          }
+          fn main() -> i64 {
+            match begin(Store { count: COUNT, open: OPEN }, KIND) {
+              Result.Ok(value) => { return value.count + 10; }
+              Result.Err(code) => { return code; }
+            }
+          }
+        }
+    "#;
+    for (count, open, kind, middle, expected) in [
+        (2, false, 1, "", Some(13)),
+        (2, false, 8, "", Some(3)),
+        (4, false, 7, "", Some(1)),
+        (3, false, 1, "", Some(8)),
+        (0, true, 1, "occupied(store) ||", Some(3)),
+        (1, false, 1, "occupied(store) ||", Some(3)),
+        (2, false, 1, "occupied(store) ||", Some(13)),
+        (0, false, 1, "occupied(store) ||", None),
+    ] {
+        let source = source
+            .replace("COUNT", &count.to_string())
+            .replace("OPEN", if open { "true" } else { "false" })
+            .replace("KIND", &kind.to_string())
+            .replace("MIDDLE", middle);
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+        assert!(!llvm.contains("deferred lowering"), "{llvm}");
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+            } else {
+                let error = trace.err().expect("selected record check must run");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+        }
+    }
+    let source = source
+        .replace("COUNT", "2")
+        .replace("OPEN", "false")
+        .replace("KIND", "1")
+        .replace("MIDDLE", "");
+    for unsupported in [
+        source.replace("Result.Err(3)", "Result.Err(12 / kind)"),
+        source.replace("kind_valid(kind)", "kind_valid(12 / kind)"),
+        source.replace("kind >= 1 && kind <= 7", "12 / kind > 1"),
+    ] {
+        let error = crate::pipeline::compile_source(&unsupported)
+            .err()
+            .expect("a checked expression needs a separate proof");
+        assert!(error.contains("short-circuit RHS"), "{error}");
+    }
+}
+
+#[test]
 fn lowers_nested_value_struct_parameters_through_flattened_helper_abi() {
     let module = parse_nuis_module(
         r#"

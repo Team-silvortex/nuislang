@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "record_return_guards.rs"]
+mod record_return_guards;
+use record_return_guards::disjunctive_return;
+
 pub(in crate::lowering) fn unsupported_loop_control_stmt_message(keyword: &str) -> String {
     format!(
         "`{keyword}` is currently lowered only as terminal loop control inside recognized `while` flow shapes (for example guard, flow, or post-flow loop bodies); bare `{keyword}` here has no structured loop lowering target yet"
@@ -134,85 +138,6 @@ pub(in crate::lowering) fn lower_function_body(
             function.name
         ))
     }
-}
-
-// Direct record helpers can contain matches or checked arithmetic outside
-// the scalar outliner's catalog. Only admit calls with ready value arguments.
-fn record_call_comparison(expr: &NirExpr, state: &LoweringState<'_>) -> bool {
-    let NirExpr::Binary {
-        op: NirBinaryOp::Eq | NirBinaryOp::Ne,
-        lhs,
-        rhs,
-    } = expr
-    else {
-        return false;
-    };
-    let NirExpr::Call { callee, args } = lhs.as_ref() else {
-        return false;
-    };
-    let Some(function) = state.function_map.get(callee.as_str()) else {
-        return false;
-    };
-    let Some(result) = &function.return_type else {
-        return false;
-    };
-    !function.is_async
-        && state.direct_call_functions.contains(callee)
-        && !result.is_optional
-        && matches!(
-            (result.scalar_kind(), rhs.as_ref()),
-            (Some(NirScalarKind::I64), NirExpr::Int(_))
-                | (Some(NirScalarKind::Bool), NirExpr::Bool(_))
-        )
-        && args.len() == function.params.len()
-        && args.iter().all(core_exprs::eager_logical_rhs)
-        && function
-            .params
-            .iter()
-            .any(|p| state.struct_defs.contains_key(p.ty.name.as_str()))
-        && function.params.iter().all(|p| {
-            scalar_record_shape::Shape::from_definitions(&p.ty, &state.struct_defs).is_some()
-        })
-}
-
-// A || B || C with one literal exit can be emitted as three consecutive
-// guards. Validate each term before emitting any call. Ready comparisons
-// can occur between calls, but leave call-free RHSs on the usual path.
-fn disjunctive_return<'a>(
-    mut condition: &'a NirExpr,
-    then_body: &'a [NirStmt],
-    else_body: &[NirStmt],
-    state: &LoweringState<'_>,
-) -> Option<(&'a NirExpr, Vec<&'a NirExpr>)> {
-    let [NirStmt::Return(Some(exit @ (NirExpr::Int(_) | NirExpr::Bool(_))))] = then_body else {
-        return None;
-    };
-    if !else_body.is_empty() || state.call_stack.len() != 1 {
-        return None;
-    }
-    let mut terms = Vec::new();
-    let mut guarded_call = false;
-    while let NirExpr::Binary {
-        op: NirBinaryOp::Or,
-        lhs,
-        rhs,
-    } = condition
-    {
-        if record_call_comparison(rhs, state) {
-            guarded_call = true;
-        } else if !core_exprs::eager_logical_rhs(rhs) {
-            return None;
-        }
-        terms.push(rhs.as_ref());
-        condition = lhs;
-    }
-    if !guarded_call
-        || !(core_exprs::eager_logical_rhs(condition) || record_call_comparison(condition, state))
-    {
-        return None;
-    }
-    terms.push(condition);
-    Some((exit, terms))
 }
 
 // A nested match may call a checked helper on the selected payload. The
