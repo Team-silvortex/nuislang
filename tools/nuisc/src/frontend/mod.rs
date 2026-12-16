@@ -16,6 +16,7 @@ mod doc_index;
 mod expr_lowering;
 mod function_context;
 mod function_lowering;
+mod generic_instances;
 mod generic_rewrite;
 mod generics;
 mod helper_scope;

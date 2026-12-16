@@ -5,7 +5,8 @@ use nuis_semantics::model::{
     NirStructDef,
 };
 
-use super::generic_rewrite::{GenericInstance, SpecializationCache};
+use super::generic_instances::ProjectInstances;
+use super::generic_rewrite::SpecializationCache;
 use super::higher_order::{
     is_callable_type_with_aliases, rewrite_higher_order_calls_in_function,
     HigherOrderFunctionRewriteInput,
@@ -363,30 +364,121 @@ pub(super) fn build_lowered_functions_and_impls(
         }
     }
 
+    // Collect concrete method declarations before lowering specializations.
+    // Body emission and the ordinary helper scopes keep their original order.
+    let mut helpers = Vec::new();
+    let mut instances = ProjectInstances::new(module, local_cpu_helpers);
+    for helper in local_cpu_helpers {
+        let helper_type_aliases = build_visible_type_alias_map(helper, local_cpu_helpers)?;
+        let mut impl_signatures = BTreeMap::new();
+        let mut helper_rewritten_functions = Vec::new();
+        for definition in &helper.impls {
+            if !definition.generic_params.is_empty() || !definition.where_bounds.is_empty() {
+                continue;
+            }
+            let Some(trait_def) = trait_defs
+                .get(&definition.trait_name)
+                .or_else(|| trait_defs.get(&format!("{}.{}", helper.unit, definition.trait_name)))
+            else {
+                continue;
+            };
+            let lowered_for_type =
+                lower_type_ref_with_aliases(&definition.for_type, &helper_type_aliases)?;
+            let mut impl_methods = definition.methods.to_vec();
+            for trait_method in &trait_def.methods {
+                if trait_method.default_body.is_none()
+                    || impl_methods
+                        .iter()
+                        .any(|method| method.name == trait_method.name)
+                {
+                    continue;
+                }
+                impl_methods.push(build_default_impl_method(definition, trait_method));
+            }
+            for method in &impl_methods {
+                if method.params.iter().any(|param| {
+                    is_callable_type_with_aliases(&param.ty, &helper_type_aliases).unwrap_or(false)
+                }) {
+                    continue;
+                }
+                let symbol_name = impl_method_symbol_name(
+                    &definition.trait_name,
+                    &lowered_for_type,
+                    &method.name,
+                );
+                let signature = FunctionSignature {
+                    abi: "nuis".to_owned(),
+                    interface: None,
+                    symbol_name: symbol_name.clone(),
+                    params: method
+                        .params
+                        .iter()
+                        .map(|param| lower_type_ref_with_aliases(&param.ty, &helper_type_aliases))
+                        .collect::<Result<Vec<_>, _>>()?,
+                    return_type: method
+                        .return_type
+                        .as_ref()
+                        .map(|ty| lower_type_ref_with_aliases(ty, &helper_type_aliases))
+                        .transpose()?,
+                    is_extern: false,
+                    is_async: false,
+                };
+                let lookup = impl_method_lookup_key(&lowered_for_type, &method.name);
+                let explicit = definition
+                    .methods
+                    .iter()
+                    .any(|item| item.name == method.name);
+                let public = helper.traits.iter().any(|decl| {
+                    decl.name == definition.trait_name && is_public_visibility(decl.visibility)
+                });
+                instances.declare_method(lookup.clone(), helper, &signature, explicit && public);
+                impl_signatures.insert(lookup, signature.clone());
+                impl_signatures.insert(symbol_name.clone(), signature);
+                if explicit {
+                    helper_rewritten_functions.push(build_impl_method_function(
+                        definition,
+                        method,
+                        &symbol_name,
+                    ));
+                } else if let Some(trait_method) = trait_def
+                    .methods
+                    .iter()
+                    .find(|candidate| candidate.name == method.name)
+                {
+                    helper_rewritten_functions.push(build_default_impl_method_function(
+                        definition,
+                        trait_method,
+                        &symbol_name,
+                    ));
+                }
+            }
+        }
+        helpers.push((
+            *helper,
+            helper_type_aliases,
+            impl_signatures,
+            helper_rewritten_functions,
+        ));
+    }
+
     // Each scope must still infer and check its own calls. Only the final
     // emission of an identical instance can be shared between those scopes.
-    let mut instances = ProjectInstances::default();
     for function in &specialized_functions {
+        let entry_signatures =
+            instances.signatures(module, function, &specialization_cache, signatures);
         let lowered = lower_function(
             function,
             &module.domain,
             &module_struct_table.keys().cloned().collect(),
             module_const_values,
             visible_type_aliases,
-            signatures,
+            &entry_signatures,
             struct_table,
         )?;
-        instances.emit(
-            &mut lowered_functions,
-            lowered,
-            &specialization_cache,
-            module,
-            local_cpu_helpers,
-        );
+        instances.emit(&mut lowered_functions, lowered, &specialization_cache);
     }
 
-    for helper in local_cpu_helpers {
-        let helper_type_aliases = build_visible_type_alias_map(helper, local_cpu_helpers)?;
+    for (helper, helper_type_aliases, impl_signatures, mut helper_rewritten_functions) in helpers {
         let helper_functions = super::helper_scope::implementation_functions(helper);
         let mut helper_signatures = signatures.clone();
         super::helper_scope::insert_local_signatures(
@@ -443,90 +535,9 @@ pub(super) fn build_lowered_functions_and_impls(
         let mut helper_specialized_functions = Vec::new();
         let mut helper_specialized_signatures = Vec::new();
         let mut helper_specialization_cache = SpecializationCache::new();
-        let mut helper_rewritten_functions = Vec::new();
-        for definition in &helper.impls {
-            if !definition.generic_params.is_empty() || !definition.where_bounds.is_empty() {
-                continue;
-            }
-            let Some(trait_def) = trait_defs
-                .get(&definition.trait_name)
-                .or_else(|| trait_defs.get(&format!("{}.{}", helper.unit, definition.trait_name)))
-            else {
-                continue;
-            };
-            let lowered_for_type =
-                lower_type_ref_with_aliases(&definition.for_type, &helper_type_aliases)?;
-            let mut impl_methods = definition.methods.to_vec();
-            for trait_method in &trait_def.methods {
-                if trait_method.default_body.is_none()
-                    || impl_methods
-                        .iter()
-                        .any(|method| method.name == trait_method.name)
-                {
-                    continue;
-                }
-                impl_methods.push(build_default_impl_method(definition, trait_method));
-            }
-            for method in &impl_methods {
-                if method.params.iter().any(|param| {
-                    is_callable_type_with_aliases(&param.ty, &helper_type_aliases).unwrap_or(false)
-                }) {
-                    continue;
-                }
-                let symbol_name = impl_method_symbol_name(
-                    &definition.trait_name,
-                    &lowered_for_type,
-                    &method.name,
-                );
-                let signature = FunctionSignature {
-                    abi: "nuis".to_owned(),
-                    interface: None,
-                    symbol_name: symbol_name.clone(),
-                    params: method
-                        .params
-                        .iter()
-                        .map(|param| lower_type_ref_with_aliases(&param.ty, &helper_type_aliases))
-                        .collect::<Result<Vec<_>, _>>()?,
-                    return_type: method
-                        .return_type
-                        .as_ref()
-                        .map(|ty| lower_type_ref_with_aliases(ty, &helper_type_aliases))
-                        .transpose()?,
-                    is_extern: false,
-                    is_async: false,
-                };
-                signatures.insert(
-                    impl_method_lookup_key(&lowered_for_type, &method.name),
-                    signature.clone(),
-                );
-                signatures.insert(symbol_name.clone(), signature);
-                helper_signatures.insert(
-                    impl_method_lookup_key(&lowered_for_type, &method.name),
-                    signatures[&symbol_name].clone(),
-                );
-                helper_signatures.insert(symbol_name.clone(), signatures[&symbol_name].clone());
-                if definition
-                    .methods
-                    .iter()
-                    .any(|candidate| candidate.name == method.name)
-                {
-                    helper_rewritten_functions.push(build_impl_method_function(
-                        definition,
-                        method,
-                        &symbol_name,
-                    ));
-                } else if let Some(trait_method) = trait_def
-                    .methods
-                    .iter()
-                    .find(|candidate| candidate.name == method.name)
-                {
-                    helper_rewritten_functions.push(build_default_impl_method_function(
-                        definition,
-                        trait_method,
-                        &symbol_name,
-                    ));
-                }
-            }
+        for (name, signature) in impl_signatures {
+            signatures.insert(name.clone(), signature.clone());
+            helper_signatures.insert(name, signature);
         }
         for function in helper_functions
             .iter()
@@ -597,21 +608,25 @@ pub(super) fn build_lowered_functions_and_impls(
                     helper_return_types.insert(function.name.clone(), Some(inferred_return_type));
                 }
             }
+            let specialized_signatures = instances.signatures(
+                helper,
+                &function,
+                &helper_specialization_cache,
+                &helper_signatures,
+            );
             let lowered = lower_function(
                 &function,
                 &module.domain,
                 &helper_struct_set,
                 helper_const_maps.get(&helper.unit).unwrap(),
                 &helper_type_aliases,
-                &helper_signatures,
+                &specialized_signatures,
                 &helper_struct_table,
             )?;
             instances.emit(
                 &mut lowered_functions,
                 lowered,
                 &helper_specialization_cache,
-                module,
-                local_cpu_helpers,
             );
         }
     }
@@ -726,51 +741,4 @@ pub(super) fn build_lowered_functions_and_impls(
         traits: lowered_traits,
         impls: lowered_impls,
     })
-}
-
-#[derive(Default)]
-struct ProjectInstances {
-    first: BTreeMap<String, (GenericInstance, usize)>,
-}
-
-impl ProjectInstances {
-    fn emit(
-        &mut self,
-        output: &mut Vec<NirFunction>,
-        function: NirFunction,
-        cache: &SpecializationCache,
-        module: &AstModule,
-        helpers: &[&AstModule],
-    ) {
-        if let Some(key) = cache.get(&function.name) {
-            if let Some((previous, index)) = self.first.get(&function.name) {
-                if previous == key
-                    && output[*index] == function
-                    && has_one_template(&key.template, module, helpers)
-                {
-                    return;
-                }
-            } else {
-                self.first
-                    .insert(function.name.clone(), (key.clone(), output.len()));
-            }
-        }
-        output.push(function);
-    }
-}
-
-// Unqualified symbols can also come from private functions in separate
-// helpers. Do not merge such definitions, even if their NIR happens to match.
-fn has_one_template(name: &str, module: &AstModule, helpers: &[&AstModule]) -> bool {
-    let (owner, local) = name
-        .split_once('.')
-        .map_or((None, name), |(unit, name)| (Some(unit), name));
-    std::iter::once(module)
-        .chain(helpers.iter().copied())
-        .filter(|m| owner.is_none_or(|unit| unit == m.unit))
-        .flat_map(|m| &m.functions)
-        .filter(|f| f.name == local && !f.generic_params.is_empty())
-        .take(2)
-        .count()
-        == 1
 }

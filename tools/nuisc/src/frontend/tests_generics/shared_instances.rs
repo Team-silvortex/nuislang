@@ -97,3 +97,85 @@ fn specialized_method_checks_the_argument_after_the_receiver() {
         project(&LOCAL.replace("EXPR", expr), &[]).unwrap();
     }
 }
+
+const TRAIT: &str = r#"mod cpu A {
+    pub trait Addable { fn add(lhs: Self, rhs: Self) -> Self; }
+    impl Addable for i64 { fn add(lhs: i64, rhs: i64) -> i64 { return lhs + rhs; } }
+}"#;
+const TWICE: &str = r#"use cpu A; mod cpu B {
+    pub fn twice<T: Addable>(v: T) -> T { return v.add(v); }
+    pub fn part() -> i64 { return twice(4); }
+}"#;
+
+#[test]
+fn concrete_method_is_bound_before_specializing_an_imported_generic() {
+    for uses in ["use cpu A; use cpu B;", "use cpu B; use cpu A;"] {
+        for body in ["twice(3) + part()", "part()"] {
+            let entry = format!("{uses} mod cpu Main {{ fn main() -> i64 {{ return {body}; }} }}");
+            let m = project(&entry, &[TRAIT, TWICE]).unwrap();
+            assert_eq!(count(&m, "twice__i64"), 1);
+            assert!(calls_concrete_add(&m), "{uses} / {body}");
+        }
+    }
+}
+
+#[test]
+fn entry_only_specialization_resolves_a_visible_helper_method() {
+    let main = r#"use cpu A; mod cpu Main {
+        fn twice<T: Addable>(v: T) -> T { return v.add(v); }
+        fn main() -> i64 { return twice(7); }
+    }"#;
+    let m = project(main, &[TRAIT]).unwrap();
+    assert!(calls_concrete_add(&m));
+}
+
+fn calls_concrete_add(m: &NirModule) -> bool {
+    use nuis_semantics::model::{NirExpr, NirStmt};
+    let function = m.functions.iter().find(|f| f.name == "twice__i64").unwrap();
+    matches!(&function.body[..], [NirStmt::Return(Some(NirExpr::Call { callee, args }))]
+        if callee == "impl.Addable.for.i64.add" && args.len() == 2)
+}
+
+#[test]
+fn imported_method_does_not_bypass_validation_or_choose_between_traits() {
+    let entry = r#"use cpu A; mod cpu Main {
+        fn twice<T: Addable>(v: T) -> T { return v.add(v); }
+        fn main() -> i64 { return twice(7); }
+    }"#;
+    for (call, expected) in [
+        ("v.add(v, v)", "expects 2 args, found 3"),
+        ("v.add(true)", "argument 2 expects `i64`, found `bool`"),
+        (
+            "Addable.add(v, true)",
+            "argument 2 expects `i64`, found `bool`",
+        ),
+    ] {
+        let err = project(&entry.replace("v.add(v)", call), &[TRAIT]).unwrap_err();
+        assert!(err.contains(expected), "{call}: {err}");
+    }
+    let private = TRAIT.replace("pub trait", "trait");
+    assert!(project(entry, &[&private]).is_err());
+    let second = TRAIT.replace("cpu A", "cpu C").replace("Addable", "Other");
+    for uses in ["use cpu A; use cpu C;", "use cpu C; use cpu A;"] {
+        let main = entry.replace("use cpu A;", uses);
+        let m = project(&main, &[TRAIT, &second]).unwrap();
+        let f = m.functions.iter().find(|f| f.name == "twice__i64").unwrap();
+        assert!(
+            matches!(&f.body[..], [nuis_semantics::model::NirStmt::Return(Some(
+            nuis_semantics::model::NirExpr::MethodCall { method, .. }
+        ))] if method == "add")
+        );
+    }
+}
+
+#[test]
+fn a_consumer_import_is_not_a_declaration_in_the_template_module() {
+    let part = TWICE
+        .replace("use cpu A;", "")
+        .replace("return twice(4);", "return 8;");
+    for uses in ["use cpu A; use cpu B;", "use cpu B; use cpu A;"] {
+        let main = format!("{uses} mod cpu Main {{ fn main() -> i64 {{ return twice(3); }} }}");
+        let m = project(&main, &[TRAIT, &part]).unwrap();
+        assert!(!calls_concrete_add(&m), "{uses}");
+    }
+}
