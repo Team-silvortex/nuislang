@@ -536,6 +536,128 @@ fn result_error_guard_preserves_record_tests_and_fallible_continuation() {
 }
 
 #[test]
+fn checked_result_arms_keep_direct_tails_and_prefix_bindings() {
+    let template = r#"
+        mod cpu Main {
+          struct Text { length: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn append(text: Text, byte: i64) -> Result<Text, i64> {
+            if text.length == 2 { return Result.Err(7); }
+            return Result.Ok(Text { length: text.length + 1 + 48 / byte });
+          }
+          fn encode(text: Text, scalar: i64) -> Result<Text, i64> {
+            let kind: i64 = scalar + 1;
+            if kind <= 0 { return Result.Err(3); }
+            if scalar <= 127 { return append(text, scalar % 200); }
+            if scalar <= 2047 {
+              let first: Text = append(text, 192 + scalar / 64)?;
+              return append(first, 128 + scalar % 64);
+            }
+            return Result.Err(5);
+          }
+          fn main() -> i64 {
+            match encode(Text { length: LENGTH }, SCALAR) {
+              Result.Ok(value) => { return value.length; }
+              Result.Err(code) => { return code; }
+            }
+          }
+        }
+    "#;
+    for (length, scalar, expected) in [
+        (0, -1, 3),
+        (0, 3, 17),
+        (0, 200, 2),
+        (1, 200, 7),
+        (2, 200, 7),
+        (0, 2048, 5),
+    ] {
+        let source = template
+            .replace("LENGTH", &length.to_string())
+            .replace("SCALAR", &scalar.to_string());
+        let yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let trace = yir_exec::execute_module(&yir).unwrap();
+        let main = yir.functions.iter().find(|f| f.name == "main").unwrap();
+        let result = main.result.as_ref().unwrap();
+        assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+    }
+}
+
+#[test]
+fn checked_result_arms_stop_on_the_first_error_and_keep_bytes_selected() {
+    let template = r#"
+        mod cpu Main {
+          struct Text { hash: i64, length: i64 }
+          enum Result<T, E> { Ok(T), Err(E) }
+          fn append(value: Text, byte: i64) -> Result<Text, i64> {
+            print(byte);
+            if value.length == 2 { return Result.Err(7); }
+            return Result.Ok(Text { hash: value.hash + 48 / byte, length: value.length + 1 });
+          }
+          fn encode(value: Text, scalar: i64) -> Result<Text, i64> {
+            if scalar < 0 { return Result.Err(3); }
+            if scalar <= 127 {
+              let encoded: Text = append(value, scalar % 200)?;
+              return Result.Ok(Text { hash: encoded.hash, length: value.length + 1 });
+            }
+            if scalar <= 2047 {
+              let first: Text = append(value, 192 + scalar / 64)?;
+              let second: Text = append(first, 128 + scalar % 64)?;
+              return Result.Ok(Text { hash: second.hash, length: value.length + 1 });
+            }
+            return Result.Err(5);
+          }
+          fn main() -> i64 {
+            match encode(Text { hash: 10, length: LENGTH }, SCALAR) {
+              Result.Ok(value) => { return value.hash + value.length; }
+              Result.Err(code) => { return code; }
+            }
+          }
+        }
+    "#;
+    // Scalar 200 makes the first arm's byte zero. It must never be appended.
+    for (length, scalar, expected, bytes) in [
+        (0, -1, Some(3), vec![]),
+        (0, 3, Some(27), vec![3]),
+        (0, 200, Some(11), vec![195, 136]),
+        (1, 200, Some(7), vec![195, 136]),
+        (2, 200, Some(7), vec![195]),
+        (0, 2048, Some(5), vec![]),
+        (0, 0, None, vec![]),
+    ] {
+        let source = template
+            .replace("LENGTH", &length.to_string())
+            .replace("SCALAR", &scalar.to_string());
+        let mut yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let llvm = yir_lower_llvm::emit_module(&yir).unwrap();
+        assert!(!llvm.contains("deferred lowering"), "{llvm}");
+        for _ in 0..2 {
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let emitted = trace
+                    .events
+                    .iter()
+                    .filter(|event| event.contains("cpu.print"))
+                    .map(|event| event.rsplit_once(' ').unwrap().1.parse::<i64>().unwrap())
+                    .collect::<Vec<_>>();
+                assert_eq!(emitted, bytes);
+            } else {
+                let error = trace.err().expect("the selected byte is zero");
+                assert!(error.contains("by zero"), "{error}");
+            }
+            yir.nodes.reverse();
+            yir.edges.reverse();
+            for function in &mut yir.functions {
+                function.body_nodes.reverse();
+            }
+        }
+    }
+}
+
+#[test]
 fn lowers_nested_value_struct_parameters_through_flattened_helper_abi() {
     let module = parse_nuis_module(
         r#"

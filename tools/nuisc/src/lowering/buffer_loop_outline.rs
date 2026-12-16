@@ -9,6 +9,8 @@ mod branches;
 mod capture_layouts;
 #[path = "buffer_loop_outline/capture_projection.rs"]
 mod capture_projection;
+#[path = "buffer_loop_outline/checked_result_arms.rs"]
+pub(super) mod checked_result_arms;
 #[path = "buffer_loop_outline/conditional_returns.rs"]
 mod conditional_returns;
 #[path = "buffer_loop_outline/conditional_values.rs"]
@@ -273,6 +275,14 @@ pub(super) fn outline_buffer_loops(module: &mut NirModule) -> Result<BufferLoopO
         &mut outlined.guarded_functions,
         &value_catalog,
         &value_layouts,
+    );
+    checked_result_arms::outline(
+        module,
+        &checked_arithmetic,
+        &value_layouts,
+        &mut names,
+        &mut helpers,
+        &mut outlined.guarded_functions,
     );
     iteration_effects.outline(module, &layouts, &mut names, &mut helpers, &mut outlined);
     logical_conditions::outline_entry_call_guards(
