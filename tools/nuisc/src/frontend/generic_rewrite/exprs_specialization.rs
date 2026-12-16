@@ -32,7 +32,7 @@ pub(super) struct GenericSpecializationInput<'a> {
     pub(super) impl_lookup: &'a BTreeMap<(String, String), AstImplDef>,
     pub(super) struct_table: &'a BTreeMap<String, AstStructDef>,
     pub(super) function_return_types: &'a BTreeMap<String, Option<AstTypeRef>>,
-    pub(super) specialization_cache: &'a mut BTreeSet<String>,
+    pub(super) specialization_cache: &'a mut super::SpecializationCache,
     pub(super) specialized_functions: &'a mut Vec<AstFunction>,
     pub(super) specialized_signatures: &'a mut Vec<(String, FunctionSignature)>,
 }
@@ -84,7 +84,17 @@ pub(super) fn ensure_generic_specialization(
             .collect::<Vec<_>>()
             .join("__")
     );
-    if specialization_cache.insert(specialized_name.clone()) {
+    if let std::collections::btree_map::Entry::Vacant(slot) =
+        specialization_cache.entry(specialized_name.clone())
+    {
+        slot.insert(super::GenericInstance {
+            template: template.name.clone(),
+            arguments: template
+                .generic_params
+                .iter()
+                .map(|param| substitutions[&param.name].clone())
+                .collect(),
+        });
         let specialized =
             specialize_function_template(template, &specialized_name, &substitutions)?;
         let mut higher_order_specialization_cache = BTreeSet::new();
@@ -177,7 +187,7 @@ pub(super) struct GenericImplMethodSpecializationInput<'a> {
     pub(super) impl_lookup: &'a BTreeMap<(String, String), AstImplDef>,
     pub(super) struct_table: &'a BTreeMap<String, AstStructDef>,
     pub(super) function_return_types: &'a BTreeMap<String, Option<AstTypeRef>>,
-    pub(super) specialization_cache: &'a mut BTreeSet<String>,
+    pub(super) specialization_cache: &'a mut super::SpecializationCache,
     pub(super) specialized_functions: &'a mut Vec<AstFunction>,
     pub(super) specialized_signatures: &'a mut Vec<(String, FunctionSignature)>,
 }
@@ -197,7 +207,7 @@ pub(super) struct ReceiverExpectedImplMethodSpecializationInput<'a> {
     pub(super) impl_lookup: &'a BTreeMap<(String, String), AstImplDef>,
     pub(super) struct_table: &'a BTreeMap<String, AstStructDef>,
     pub(super) function_return_types: &'a BTreeMap<String, Option<AstTypeRef>>,
-    pub(super) specialization_cache: &'a mut BTreeSet<String>,
+    pub(super) specialization_cache: &'a mut super::SpecializationCache,
     pub(super) specialized_functions: &'a mut Vec<AstFunction>,
     pub(super) specialized_signatures: &'a mut Vec<(String, FunctionSignature)>,
 }

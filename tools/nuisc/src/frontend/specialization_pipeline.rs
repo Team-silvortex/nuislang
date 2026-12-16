@@ -5,6 +5,7 @@ use nuis_semantics::model::{
     NirStructDef,
 };
 
+use super::generic_rewrite::{GenericInstance, SpecializationCache};
 use super::higher_order::{
     is_callable_type_with_aliases, rewrite_higher_order_calls_in_function,
     HigherOrderFunctionRewriteInput,
@@ -147,7 +148,7 @@ pub(super) fn build_lowered_functions_and_impls(
     let mut inferred_function_return_types = function_return_types.clone();
     let mut specialized_functions = Vec::new();
     let mut specialized_signatures = Vec::new();
-    let mut specialization_cache = BTreeSet::new();
+    let mut specialization_cache = SpecializationCache::new();
     let mut rewritten_module_functions = concrete_module_functions
         .iter()
         .map(|function| {
@@ -362,22 +363,27 @@ pub(super) fn build_lowered_functions_and_impls(
         }
     }
 
-    lowered_functions.extend(
-        specialized_functions
-            .iter()
-            .map(|function| {
-                lower_function(
-                    function,
-                    &module.domain,
-                    &module_struct_table.keys().cloned().collect(),
-                    module_const_values,
-                    visible_type_aliases,
-                    signatures,
-                    struct_table,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-    );
+    // Each scope must still infer and check its own calls. Only the final
+    // emission of an identical instance can be shared between those scopes.
+    let mut instances = ProjectInstances::default();
+    for function in &specialized_functions {
+        let lowered = lower_function(
+            function,
+            &module.domain,
+            &module_struct_table.keys().cloned().collect(),
+            module_const_values,
+            visible_type_aliases,
+            signatures,
+            struct_table,
+        )?;
+        instances.emit(
+            &mut lowered_functions,
+            lowered,
+            &specialization_cache,
+            module,
+            local_cpu_helpers,
+        );
+    }
 
     for helper in local_cpu_helpers {
         let helper_type_aliases = build_visible_type_alias_map(helper, local_cpu_helpers)?;
@@ -436,7 +442,7 @@ pub(super) fn build_lowered_functions_and_impls(
         }
         let mut helper_specialized_functions = Vec::new();
         let mut helper_specialized_signatures = Vec::new();
-        let mut helper_specialization_cache = BTreeSet::new();
+        let mut helper_specialization_cache = SpecializationCache::new();
         let mut helper_rewritten_functions = Vec::new();
         for definition in &helper.impls {
             if !definition.generic_params.is_empty() || !definition.where_bounds.is_empty() {
@@ -591,7 +597,7 @@ pub(super) fn build_lowered_functions_and_impls(
                     helper_return_types.insert(function.name.clone(), Some(inferred_return_type));
                 }
             }
-            lowered_functions.push(lower_function(
+            let lowered = lower_function(
                 &function,
                 &module.domain,
                 &helper_struct_set,
@@ -599,7 +605,14 @@ pub(super) fn build_lowered_functions_and_impls(
                 &helper_type_aliases,
                 &helper_signatures,
                 &helper_struct_table,
-            )?);
+            )?;
+            instances.emit(
+                &mut lowered_functions,
+                lowered,
+                &helper_specialization_cache,
+                module,
+                local_cpu_helpers,
+            );
         }
     }
 
@@ -713,4 +726,51 @@ pub(super) fn build_lowered_functions_and_impls(
         traits: lowered_traits,
         impls: lowered_impls,
     })
+}
+
+#[derive(Default)]
+struct ProjectInstances {
+    first: BTreeMap<String, (GenericInstance, usize)>,
+}
+
+impl ProjectInstances {
+    fn emit(
+        &mut self,
+        output: &mut Vec<NirFunction>,
+        function: NirFunction,
+        cache: &SpecializationCache,
+        module: &AstModule,
+        helpers: &[&AstModule],
+    ) {
+        if let Some(key) = cache.get(&function.name) {
+            if let Some((previous, index)) = self.first.get(&function.name) {
+                if previous == key
+                    && output[*index] == function
+                    && has_one_template(&key.template, module, helpers)
+                {
+                    return;
+                }
+            } else {
+                self.first
+                    .insert(function.name.clone(), (key.clone(), output.len()));
+            }
+        }
+        output.push(function);
+    }
+}
+
+// Unqualified symbols can also come from private functions in separate
+// helpers. Do not merge such definitions, even if their NIR happens to match.
+fn has_one_template(name: &str, module: &AstModule, helpers: &[&AstModule]) -> bool {
+    let (owner, local) = name
+        .split_once('.')
+        .map_or((None, name), |(unit, name)| (Some(unit), name));
+    std::iter::once(module)
+        .chain(helpers.iter().copied())
+        .filter(|m| owner.is_none_or(|unit| unit == m.unit))
+        .flat_map(|m| &m.functions)
+        .filter(|f| f.name == local && !f.generic_params.is_empty())
+        .take(2)
+        .count()
+        == 1
 }

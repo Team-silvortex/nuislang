@@ -14,9 +14,11 @@ mod exprs_specialization;
 mod exprs_structs;
 mod hoists;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use nuis_semantics::model::{AstFunction, AstImplDef, AstStructDef, AstTypeAlias, AstTypeRef};
+use nuis_semantics::model::{
+    AstFunction, AstImplDef, AstStructDef, AstTypeAlias, AstTypeRef, NirTypeRef,
+};
 
 use self::blocks::{rewrite_generic_calls_in_block, GenericBlockRewriteInput};
 use super::{function_context::render_function_body_context, FunctionSignature};
@@ -27,6 +29,16 @@ pub(super) struct GenericImplMethodTemplate {
     pub(super) method_name: String,
     pub(super) function: AstFunction,
 }
+
+// Symbol spelling loses type punctuation. Keep the original arguments and
+// template for comparing requests from independent module scopes.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct GenericInstance {
+    pub(super) template: String,
+    pub(super) arguments: Vec<NirTypeRef>,
+}
+
+pub(super) type SpecializationCache = BTreeMap<String, GenericInstance>;
 
 pub(super) struct GenericFunctionRewriteInput<'a> {
     pub(super) function: &'a AstFunction,
@@ -40,7 +52,7 @@ pub(super) struct GenericFunctionRewriteInput<'a> {
     pub(super) impl_lookup: &'a BTreeMap<(String, String), AstImplDef>,
     pub(super) struct_table: &'a BTreeMap<String, AstStructDef>,
     pub(super) function_return_types: &'a BTreeMap<String, Option<AstTypeRef>>,
-    pub(super) specialization_cache: &'a mut BTreeSet<String>,
+    pub(super) specialization_cache: &'a mut SpecializationCache,
     pub(super) specialized_functions: &'a mut Vec<AstFunction>,
     pub(super) specialized_signatures: &'a mut Vec<(String, FunctionSignature)>,
 }
