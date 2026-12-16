@@ -77,6 +77,33 @@ fn aggregate_early_returns_pack_in_declared_field_order() {
 }
 
 #[test]
+fn immediate_returns_consume_empty_variant_markers_before_following_fields() {
+    let template = crate::call_lowering::parse_owned_struct_layout(
+        "Token{kind:__nuis_variant_union__Kind{tag:i64;Kind.Word:Kind.Word{};Kind.End:Kind.End{}};start:i64;end:i64}",
+    )
+    .unwrap();
+    let mut body = Vec::new();
+    let value =
+        crate::call_lowering::unpack_immediate_owned_struct("%token", &template, &mut body, &mut 0);
+    // The tag and both unit variants precede the two source offsets.
+    for (field, slot) in [("start", 3), ("end", 4)] {
+        let (_, LlvmValueRef::I64(reg)) =
+            value.fields.iter().find(|(name, _)| name == field).unwrap()
+        else {
+            panic!("expected an integer offset");
+        };
+        assert!(
+            body.iter().any(|line| {
+                line.contains(&format!(
+                    "{reg} = call i64 @nuis_scheduler_owned_aggregate_get_v1("
+                )) && line.ends_with(&format!("i64 {slot})"))
+            }),
+            "{body:?}"
+        );
+    }
+}
+
+#[test]
 fn inactive_variant_bytes_are_absent_but_runtime_allocations_stay_checked() {
     let template = crate::call_lowering::parse_owned_struct_layout(
         "__nuis_variant_union__Result{tag:i64;Result.Ok:Result.Ok{value:Packet{bytes:Bytes}};Result.Err:Result.Err{value:i64}}"

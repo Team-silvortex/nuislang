@@ -250,6 +250,12 @@ compare_handoffs "$work/integer-stage0/out" "$work/integer-candidate/out" intege
 grep -Fxq $'integer\t9223372036854775807' "$work/integer-candidate/out/integers.tokens.txt"
 echo "token-decode: cold integer component handoffs identical; both binaries reached i64::MAX and returned 7"
 
+cp "$root/tests/fixtures/bootstrap/accepted/compiler_scanner.ns" "$work/scanner.ns"
+build_standalone "$2" scanner-candidate scanner 4
+build_standalone "$1" scanner-stage0 scanner 4
+compare_handoffs "$work/scanner-stage0/out" "$work/scanner-candidate/out" scanner
+echo "token-scan: both compilers preserved the scanner's four-byte span after its enum field"
+
 build_standalone "$2" comparison-candidate comparisons 6 "$single_comparison" "$paired_comparison"
 build_standalone "$1" comparison-stage0 comparisons 6
 compare_handoffs "$work/comparison-stage0/out" "$work/comparison-candidate/out" comparisons
