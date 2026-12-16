@@ -85,6 +85,11 @@ fn classify(expr: &NirExpr, tagged: bool, state: &LoweringState<'_>) -> Option<T
             let kind = match rhs.as_ref() {
                 NirExpr::Int(_) => NirScalarKind::I64,
                 NirExpr::Bool(_) => NirScalarKind::Bool,
+                // The status can be compared with an already available
+                // record field. A call or checked projection is not ready.
+                NirExpr::FieldAccess { .. } if tagged && core_exprs::eager_logical_rhs(rhs) => {
+                    NirScalarKind::I64
+                }
                 _ => return None,
             };
             (lhs.as_ref(), kind)
@@ -132,8 +137,7 @@ fn classify(expr: &NirExpr, tagged: bool, state: &LoweringState<'_>) -> Option<T
     }
     (state.direct_call_functions.contains(callee)
         && args.iter().all(|arg| {
-            core_exprs::eager_logical_rhs(arg)
-                || (tagged && expected == NirScalarKind::Bool && literal_integer_call(arg, state))
+            core_exprs::eager_logical_rhs(arg) || (tagged && literal_integer_call(arg, state))
         })
         && function
             .params
@@ -270,6 +274,73 @@ mod tests {
                 error.contains("short-circuit RHS requires guarded lowering"),
                 "{error}"
             );
+        }
+    }
+
+    #[test]
+    fn tagged_registration_errors_keep_integer_calls_and_field_comparisons_lazy() {
+        let template = r#"
+            mod cpu Main {
+              struct Store { width: i64 }
+              enum Result<T, E> { Ok(T), Err(E) }
+              fn schema() -> i64 { return 103; }
+              fn register(value: Store, tag: i64) -> Result<Store, i64> {
+                if tag != 103 { return Result.Err(5); }
+                if value.width < 0 { return Result.Ok(value); }
+                return Result.Err(12 / value.width);
+              }
+              fn code(value: Store, tag: i64) -> i64 {
+                print(value.width);
+                match register(value, tag) {
+                  Result.Ok(_) => { return -1; }
+                  Result.Err(n) => { return n; }
+                }
+              }
+              fn check(a: Store, b: Store) -> Result<i64, i64> {
+                if CONDITION { return Result.Err(2); }
+                return Result.Ok(13);
+              }
+              fn main() -> i64 {
+                match check(Store { width: FIRST }, Store { width: SECOND }) {
+                  Result.Ok(n) => { return n; }
+                  Result.Err(error) => { return error; }
+                }
+              }
+            }
+        "#;
+        let registration = "code(a, schema()) != 4 || code(b, schema()) != 3";
+        let field = "a.width < 0 || code(b, 103) != a.width";
+        for (condition, first, second, expected, counts) in [
+            (registration, 2, 0, Some(2), vec!["2"]),
+            (registration, 3, 4, Some(13), vec!["3", "4"]),
+            (registration, 3, 0, None, vec![]),
+            (field, -1, 0, Some(2), vec![]),
+            (field, 3, 4, Some(13), vec!["4"]),
+            (field, 1, 4, Some(2), vec!["4"]),
+            (field, 1, 0, None, vec![]),
+        ] {
+            let source = template
+                .replace("CONDITION", condition)
+                .replace("FIRST", &first.to_string())
+                .replace("SECOND", &second.to_string());
+            let yir = crate::pipeline::compile_source(&source).unwrap().yir;
+            let trace = yir_exec::execute_module(&yir);
+            if let Some(expected) = expected {
+                let trace = trace.unwrap();
+                let entry = yir.functions.iter().find(|f| f.name == "main").unwrap();
+                let result = entry.result.as_ref().unwrap();
+                assert_eq!(trace.values[&result.node], yir_core::Value::Int(expected));
+                let emitted = trace
+                    .events
+                    .iter()
+                    .filter(|e| e.contains("cpu.print"))
+                    .map(|e| e.rsplit_once(' ').unwrap().1)
+                    .collect::<Vec<_>>();
+                assert_eq!(emitted, counts);
+            } else {
+                let error = trace.err().expect("the active lookup must divide by zero");
+                assert!(error.contains("by zero"), "{error}");
+            }
         }
     }
 }
