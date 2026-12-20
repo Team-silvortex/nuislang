@@ -1,3 +1,5 @@
+use super::arithmetic_op::Level;
+use super::name_suffix::{NameSite, NameSuffix};
 use super::*;
 
 impl Parser {
@@ -71,11 +73,10 @@ impl Parser {
 
     fn parse_xor(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_additive()?;
-        while self.peek_symbol('^') {
-            self.expect_symbol('^')?;
+        while let Some(op) = self.consume_arithmetic(Level::Xor)? {
             let rhs = self.parse_additive()?;
             expr = AstExpr::Binary {
-                op: AstBinaryOp::Xor,
+                op,
                 lhs: Box::new(expr),
                 rhs: Box::new(rhs),
             };
@@ -85,60 +86,26 @@ impl Parser {
 
     fn parse_additive(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_multiplicative()?;
-        loop {
-            if self.peek_symbol('+') {
-                self.expect_symbol('+')?;
-                let rhs = self.parse_multiplicative()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Add,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol('-') {
-                self.expect_symbol('-')?;
-                let rhs = self.parse_multiplicative()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Sub,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else {
-                break;
-            }
+        while let Some(op) = self.consume_arithmetic(Level::Additive)? {
+            let rhs = self.parse_multiplicative()?;
+            expr = AstExpr::Binary {
+                op,
+                lhs: Box::new(expr),
+                rhs: Box::new(rhs),
+            };
         }
         Ok(expr)
     }
 
     fn parse_multiplicative(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_unary()?;
-        loop {
-            if self.peek_symbol('*') {
-                self.expect_symbol('*')?;
-                let rhs = self.parse_unary()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Mul,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol('/') {
-                self.expect_symbol('/')?;
-                let rhs = self.parse_unary()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Div,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else if self.peek_symbol('%') {
-                self.expect_symbol('%')?;
-                let rhs = self.parse_unary()?;
-                expr = AstExpr::Binary {
-                    op: AstBinaryOp::Rem,
-                    lhs: Box::new(expr),
-                    rhs: Box::new(rhs),
-                };
-            } else {
-                break;
-            }
+        while let Some(op) = self.consume_arithmetic(Level::Multiplicative)? {
+            let rhs = self.parse_unary()?;
+            expr = AstExpr::Binary {
+                op,
+                lhs: Box::new(expr),
+                rhs: Box::new(rhs),
+            };
         }
         Ok(expr)
     }
@@ -149,27 +116,10 @@ impl Parser {
             let value = self.parse_unary()?;
             return Ok(AstExpr::Await(Box::new(value)));
         }
-        if self.peek_symbol('!') {
-            self.expect_symbol('!')?;
+        if let Some(op) = self.consume_unary_op()? {
             let operand = self.parse_unary()?;
             return Ok(AstExpr::Unary {
-                op: nuis_semantics::model::AstUnaryOp::Not,
-                operand: Box::new(operand),
-            });
-        }
-        if self.peek_symbol('-') {
-            self.expect_symbol('-')?;
-            let operand = self.parse_unary()?;
-            return Ok(AstExpr::Unary {
-                op: nuis_semantics::model::AstUnaryOp::Neg,
-                operand: Box::new(operand),
-            });
-        }
-        if self.peek_symbol('*') {
-            self.expect_symbol('*')?;
-            let operand = self.parse_unary()?;
-            return Ok(AstExpr::Unary {
-                op: nuis_semantics::model::AstUnaryOp::Deref,
+                op,
                 operand: Box::new(operand),
             });
         }
@@ -204,9 +154,7 @@ impl Parser {
             } else if self.peek_symbol('.') {
                 self.expect_symbol('.')?;
                 let member = self.expect_ident()?;
-                let explicit_generic_args =
-                    self.try_parse_expr_type_arg_list_followed_by_call_only()?;
-                if self.peek_symbol('(') {
+                if let NameSuffix::Call(generic_args) = self.parse_name_suffix(NameSite::Member)? {
                     self.expect_symbol('(')?;
                     let args = self.parse_argument_list(')')?;
                     self.expect_symbol(')')?;
@@ -221,14 +169,14 @@ impl Parser {
                             callee: self
                                 .qualified_expr_path(&namespace_candidate)
                                 .expect("qualified constructor path exists"),
-                            generic_args: explicit_generic_args.unwrap_or_default(),
+                            generic_args,
                             args,
                         }
                     } else {
                         AstExpr::MethodCall {
                             receiver: Box::new(expr),
                             method: member,
-                            generic_args: explicit_generic_args.unwrap_or_default(),
+                            generic_args,
                             args,
                         }
                     };
@@ -308,31 +256,21 @@ impl Parser {
             Some(Token::String(text)) => Ok(AstExpr::Text(text)),
             Some(Token::Integer(value)) => Ok(AstExpr::Int(value)),
             Some(Token::Float(value)) => Ok(AstExpr::Float(value)),
-            Some(Token::Word(name)) => {
-                let explicit_generic_args =
-                    self.try_parse_expr_type_arg_list_followed_by_call_or_literal()?;
-                if self.peek_symbol('(') {
+            Some(Token::Word(name)) => match self.parse_name_suffix(NameSite::Primary)? {
+                NameSuffix::Call(generic_args) => {
                     self.expect_symbol('(')?;
                     let args = self.parse_argument_list(')')?;
                     self.expect_symbol(')')?;
-                    Ok(AstExpr::Call {
-                        callee: name,
-                        generic_args: explicit_generic_args.unwrap_or_default(),
-                        args,
-                    })
-                } else if self.allow_struct_literals && self.peek_symbol('{') {
+                    Ok(AstExpr::Call { callee: name, generic_args, args })
+                }
+                NameSuffix::Literal(type_args) => {
                     self.expect_symbol('{')?;
                     let fields = self.parse_struct_field_list()?;
                     self.expect_symbol('}')?;
-                    Ok(AstExpr::StructLiteral {
-                        type_name: name,
-                        type_args: explicit_generic_args.unwrap_or_default(),
-                        fields,
-                    })
-                } else {
-                    Ok(AstExpr::Var(name))
+                    Ok(AstExpr::StructLiteral { type_name: name, type_args, fields })
                 }
-            }
+                NameSuffix::Bare => Ok(AstExpr::Var(name)),
+            },
             Some(Token::Symbol('(')) => {
                 let expr = self.parse_expr()?;
                 if self.peek_symbol(',') {
@@ -432,53 +370,6 @@ impl Parser {
             }
         }
         Ok(args)
-    }
-
-    pub(super) fn try_parse_expr_type_arg_list_followed_by_call_or_literal(
-        &mut self,
-    ) -> Result<Option<Vec<AstTypeRef>>, String> {
-        if !self.peek_symbol('<') {
-            return Ok(None);
-        }
-        let checkpoint = self.cursor;
-        let parsed = self.parse_type_arg_list();
-        match parsed {
-            Ok(type_args)
-                if self.peek_symbol('(')
-                    || (self.allow_struct_literals && self.peek_symbol('{')) =>
-            {
-                Ok(Some(type_args))
-            }
-            Ok(_) => {
-                self.cursor = checkpoint;
-                Ok(None)
-            }
-            Err(_) => {
-                self.cursor = checkpoint;
-                Ok(None)
-            }
-        }
-    }
-
-    pub(super) fn try_parse_expr_type_arg_list_followed_by_call_only(
-        &mut self,
-    ) -> Result<Option<Vec<AstTypeRef>>, String> {
-        if !self.peek_symbol('<') {
-            return Ok(None);
-        }
-        let checkpoint = self.cursor;
-        let parsed = self.parse_type_arg_list();
-        match parsed {
-            Ok(type_args) if self.peek_symbol('(') => Ok(Some(type_args)),
-            Ok(_) => {
-                self.cursor = checkpoint;
-                Ok(None)
-            }
-            Err(_) => {
-                self.cursor = checkpoint;
-                Ok(None)
-            }
-        }
     }
 
     pub(super) fn parse_lambda_param_list(&mut self) -> Result<Vec<AstParam>, String> {

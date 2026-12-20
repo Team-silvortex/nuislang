@@ -50,17 +50,46 @@ for source in tools/nuisc/components/*.ns; do
         echo "missing seed invocation for $name" >&2
         exit 1
     fi
-    if grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$base/log"; then
+    if grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$base/log"; then
         echo "stage0 unexpectedly used Nuis frontend components for $name" >&2
         exit 1
     fi
-    for marker in 'token-scan: selected nuis/ascii_identifier_span_v1' 'token-handoff: completed nuis/token_record_chunk_v1'; do
+    for marker in 'token-scan: selected nuis/ascii_identifier_span_v1' \
+        'token-scan: selected nuis/ascii_symbol_v1 symbol' \
+        'token-scan: selected nuis/ascii_symbol_v1 arrow' \
+        'token-handoff: verified nuis/token_record_chunk_v1 header' \
+        'token-handoff: completed nuis/token_record_chunk_v1'; do
         grep -Fxq "$marker" "$native/log" || { echo "missing seed evidence for $name: $marker" >&2; exit 1; }
     done
+    if [[ $name == ascii_identifier ]]; then
+        grep -Fxq 'expression-parse: selected nuis/unary_op_v1 not' "$native/log" || {
+            echo "missing native logical negation while manufacturing $name" >&2; exit 1;
+        }
+    fi
+    if [[ $name == token_hex ]]; then
+        grep -Fxq 'expression-parse: selected nuis/unary_op_v1 neg' "$native/log" || {
+            echo "missing native numeric negation while manufacturing $name" >&2; exit 1;
+        }
+    fi
     if [[ $name == comparison_op ]]; then
+        for kind in word number symbol quote space line doc; do
+            grep -Fxq "token-scan: selected nuis/ascii_token_start_v1 $kind" "$native/log" || {
+                echo "missing native token start $kind while manufacturing $name" >&2; exit 1;
+            }
+        done
+        for step in bare call type-args restore; do
+            grep -Fxq "expression-parse: selected nuis/name_suffix_v1 $step" "$native/log" || {
+                echo "missing native name suffix step $step while manufacturing $name" >&2; exit 1;
+            }
+        done
         for width in 1 2; do
             grep -Fxq "expression-parse: selected nuis/comparison_op_v1 width=$width" "$native/log" || {
                 echo "missing native comparison of width $width while manufacturing $name" >&2; exit 1;
+            }
+        done
+        for op in xor add sub mul div rem; do
+            grep -Fxq "expression-parse: selected nuis/arithmetic_op_v1 $op" "$native/log" || {
+                echo "missing native $op while manufacturing $name" >&2; exit 1;
             }
         done
     fi
@@ -68,6 +97,11 @@ for source in tools/nuisc/components/*.ns; do
         for op in eq ne; do
             grep -Fxq "expression-parse: selected nuis/equality_op_v1 $op" "$native/log" || {
                 echo "missing native $op while manufacturing $name" >&2; exit 1;
+            }
+        done
+        for op in assign add sub mul div rem; do
+            grep -Fxq "statement-parse: selected nuis/assignment_op_v1 $op" "$native/log" || {
+                echo "missing native assignment $op while manufacturing $name" >&2; exit 1;
             }
         done
     fi

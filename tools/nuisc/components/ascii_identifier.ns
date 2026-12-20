@@ -1,4 +1,4 @@
-/// Counts the leading ASCII identifier bytes in a zero-padded four-byte window.
+/// Classify ASCII token starts and recognize identifiers and punctuation.
 mod cpu Main {
   fn identifier_letter(byte: i64) -> bool {
     return byte == 95 || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122);
@@ -6,6 +6,26 @@ mod cpu Main {
 
   fn identifier_tail(byte: i64) -> bool {
     return identifier_letter(byte) || (byte >= 48 && byte <= 57);
+  }
+
+  // Only token starts reach this function. Two bytes of lookahead distinguish
+  // division, a line comment, a documentation record and a block comment.
+  @export(name = "nuis_ascii_token_start_v1")
+  fn ascii_token_start_v1(first: i64, second: i64, third: i64) -> i64 {
+    if identifier_letter(first) { return 1; }
+    if first >= 48 && first <= 57 { return 2; }
+    if first == 34 { return 4; }
+    if first == 32 || (first >= 9 && first <= 13) { return 5; }
+    if first == 47 {
+      if second == 47 {
+        if third == 47 { return 7; }
+        return 6;
+      }
+      if second == 42 { return 8; }
+    }
+    // The symbol recognizer owns the exact permitted set and the arrow.
+    if first >= 33 && first <= 126 { return 3; }
+    return 0;
   }
 
   @export(name = "nuis_ascii_identifier_span_v1")
@@ -17,6 +37,21 @@ mod cpu Main {
     if !identifier_tail(window / 65536 % 256) { return 2; }
     if !identifier_tail(window / 16777216 % 256) { return 3; }
     return 4;
+  }
+
+  // Single symbols have tags 1..24 in ASCII order. The adjacent arrow
+  // has its own tag. The lexer consumes comments and quoted text first.
+  @export(name = "nuis_ascii_symbol_v1")
+  fn ascii_symbol_v1(first: i64, second: i64) -> i64 {
+    if first == 45 && second == 62 { return 25; } // ->
+    if first == 33 { return 1; } // !
+    if first >= 37 && first <= 38 { return 2 + (first - 37); }   // %&
+    if first >= 40 && first <= 47 { return 4 + (first - 40); }   // ()*+,-./
+    if first >= 58 && first <= 64 { return 12 + (first - 58); }  // :;<=>?@
+    if first == 91 { return 19; } // [
+    if first >= 93 && first <= 94 { return 20 + (first - 93); }  // ]^
+    if first >= 123 && first <= 125 { return 22 + (first - 123); } // {|}
+    return 0;
   }
 
   fn main() -> i64 { return ascii_identifier_span_v1(95, 1); }

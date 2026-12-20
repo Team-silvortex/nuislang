@@ -107,6 +107,8 @@ mod network_session_demo;
 mod network_session_facade;
 #[path = "tests_generics/network_session_summary.rs"]
 mod network_session_summary;
+#[path = "tests_generics/shared_instances.rs"]
+mod shared_instances;
 #[path = "tests_generics/struct_inference.rs"]
 mod struct_inference;
 #[path = "tests_generics/thread_mutex.rs"]

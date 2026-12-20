@@ -1,5 +1,6 @@
-/// Recognize an infix comparison from two symbol scalars (-1 means non-symbol or EOF).
+/// Comparisons, the tighter infix levels and type arguments at a name.
 mod cpu Main {
+  // The second scalar is -1 for a non-symbol or EOF.
   @export(name = "nuis_comparison_op_v1")
   fn comparison_op_v1(first: i64, second: i64) -> i64 {
     if first == 60 {
@@ -13,7 +14,41 @@ mod cpu Main {
     return 0;
   }
 
+  // One symbol at the requested level. Zero leaves it for the caller.
+  @export(name = "nuis_arithmetic_op_v1")
+  fn arithmetic_op_v1(symbol: i64, level: i64) -> i64 {
+    if level == 1 && symbol == 94 { return 1; } // ^
+    if level == 2 {
+      if symbol == 43 { return 2; } // +
+      if symbol == 45 { return 3; } // -
+    }
+    if level == 3 {
+      if symbol == 42 { return 4; } // *
+      if symbol == 47 { return 5; } // /
+      if symbol == 37 { return 6; } // %
+    }
+    return 0;
+  }
+
+  // A name can be followed by type arguments or the less-than operator.
+  // Phase 0 follows the name, 1 a complete type list, 2 a failed probe.
+  // Only a call or an allowed literal can commit a type list.
+  @export(name = "nuis_name_suffix_v1")
+  fn name_suffix_v1(symbol: i64, member: i64, literals: i64, phase: i64) -> i64 {
+    if phase < 0 || phase > 2 { return -1; }
+    if member < 0 || member > 1 { return -1; }
+    if literals < 0 || literals > 1 { return -1; }
+    if phase == 2 { return 4; } // restore the cursor
+    if phase == 0 && symbol == 60 { return 3; } // try <...> once
+    if symbol == 40 { return 1; } // call
+    if symbol == 123 && member == 0 && literals == 1 { return 2; } // literal
+    if phase == 1 { return 4; }
+    return 0; // bare name or field
+  }
+
   fn main() -> i64 {
+    // Exercise all three levels while the next compiler builds this component.
+    if 9 / 3 % 2 * 4 - 1 ^ 5 != arithmetic_op_v1(37, 3) { return 0; }
     if 1 < 2 && 2 <= 2 && 3 > 2 && 3 >= 3 {
       return comparison_op_v1(60, 61) + comparison_op_v1(62, 61);
     }

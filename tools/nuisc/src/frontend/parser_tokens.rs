@@ -62,62 +62,6 @@ impl Parser {
         matches!(self.tokens.get(self.cursor), Some(Token::DocComment(_)))
     }
 
-    pub(super) fn peek_assignment_op(&self) -> Option<AssignmentOp> {
-        if self.peek_symbol('+')
-            && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol('=')))
-        {
-            Some(AssignmentOp::AddAssign)
-        } else if self.peek_symbol('-')
-            && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol('=')))
-        {
-            Some(AssignmentOp::SubAssign)
-        } else if self.peek_symbol('*')
-            && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol('=')))
-        {
-            Some(AssignmentOp::MulAssign)
-        } else if self.peek_symbol('/')
-            && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol('=')))
-        {
-            Some(AssignmentOp::DivAssign)
-        } else if self.peek_symbol('%')
-            && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol('=')))
-        {
-            Some(AssignmentOp::RemAssign)
-        } else if self.peek_symbol('=')
-            && !matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol('=')))
-        {
-            Some(AssignmentOp::Assign)
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn consume_assignment_op(&mut self, op: AssignmentOp) -> Result<(), String> {
-        match op {
-            AssignmentOp::Assign => self.expect_symbol('='),
-            AssignmentOp::AddAssign => {
-                self.expect_symbol('+')?;
-                self.expect_symbol('=')
-            }
-            AssignmentOp::SubAssign => {
-                self.expect_symbol('-')?;
-                self.expect_symbol('=')
-            }
-            AssignmentOp::MulAssign => {
-                self.expect_symbol('*')?;
-                self.expect_symbol('=')
-            }
-            AssignmentOp::DivAssign => {
-                self.expect_symbol('/')?;
-                self.expect_symbol('=')
-            }
-            AssignmentOp::RemAssign => {
-                self.expect_symbol('%')?;
-                self.expect_symbol('=')
-            }
-        }
-    }
-
     pub(super) fn peek_symbol_pair(&self, first: char, second: char) -> bool {
         matches!(self.tokens.get(self.cursor), Some(Token::Symbol(actual)) if *actual == first)
             && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol(actual)) if *actual == second)

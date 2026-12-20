@@ -38,8 +38,10 @@ mod cpu Main {
 
 The CLI first admits canonical UTF-8/LF text without knowing this exact value.
 The candidate then consumes every byte through its Nuis-owned scalar state
-machine. An independent artifact-layer implementation rebuilds the expected
-result from the source bytes and rejects any other snapshot.
+machine. Each opaque state belongs to one stage. A state from a different
+stage fails even when the two record counts agree. An independent
+artifact-layer implementation rebuilds the expected result from the source
+bytes and rejects any other snapshot.
 
 This division matters: changing `7` to `8` reaches the candidate boundary and
 fails before either create-new evidence file is persisted.
@@ -61,6 +63,15 @@ stage identities:
 Their bundle fold is `357450558`. The result is canonical, path-free, reread
 after persistence, and independently replayed before the capability is
 accepted.
+
+The candidate counts lines, words and punctuation as it reads the snapshot.
+It applies the token-end marker when a delimiter closes a word. A partial
+token-count query uses the next permitted snapshot byte to report completed
+tokens. The fold itself uses only received bytes. The digits of `i64` stay
+inside the type name. The standalone return digit supplies the NIR and YIR
+literal record, and the completed YIR state supplies both the Nsld return
+value and the corresponding term in the materialization fold. The exact
+snapshot check still runs before each transition.
 
 These values are front-end stage identities, not serialized general-purpose
 token, AST, NIR, or YIR files. V1 is a constrained compiler kernel that proves

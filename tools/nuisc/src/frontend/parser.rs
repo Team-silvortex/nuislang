@@ -8,8 +8,14 @@ use nuis_semantics::model::{
 
 use super::lexer::{describe_token, Token};
 
+#[path = "parser_arithmetic_op.rs"]
+mod arithmetic_op;
+#[path = "parser_assignment_op.rs"]
+mod assignment_op;
 #[path = "parser_comparison_op.rs"]
 mod comparison_op;
+#[path = "parser_name_suffix.rs"]
+mod name_suffix;
 #[path = "parser_attributes.rs"]
 mod parser_attributes;
 #[path = "parser_blocks.rs"]
@@ -43,6 +49,8 @@ mod parser_test_metadata;
 mod parser_tokens;
 #[path = "parser_types.rs"]
 mod parser_types;
+#[path = "parser_unary_op.rs"]
+mod unary_op;
 
 pub struct Parser {
     tokens: Vec<Token>,

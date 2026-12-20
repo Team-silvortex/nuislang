@@ -46,8 +46,9 @@ impl Parser {
         }
 
         let expr = self.parse_expr()?;
-        if self.peek_symbol('=') {
-            self.expect_symbol('=')?;
+        // Only plain assignment can follow a full expression. Use the same
+        // recognizer as the postfix probe before rewriting or rejecting its target.
+        if self.peek_symbol('=') && self.consume_assignment_op()? == Some(AssignmentOp::Assign) {
             let value = self.parse_expr()?;
             self.expect_symbol(';')?;
             return self.rewrite_assignment_stmt(expr, value);
@@ -81,11 +82,10 @@ impl Parser {
                 return Ok(None);
             }
         };
-        let Some(op) = self.peek_assignment_op() else {
+        let Some(op) = self.consume_assignment_op()? else {
             self.cursor = checkpoint;
             return Ok(None);
         };
-        self.consume_assignment_op(op)?;
         let value = self.parse_expr()?;
         self.expect_symbol(';')?;
         let stmt = match op {

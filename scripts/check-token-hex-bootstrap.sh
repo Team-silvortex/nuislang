@@ -70,7 +70,10 @@ trap 'rm -rf "$work"' EXIT
 name=argv_runtime_demo
 demo="$root/examples/projects/tooling/$name"
 marker='token-handoff: completed nuis/token_record_chunk_v1'
+header_marker='token-handoff: verified nuis/token_record_chunk_v1 header'
 scan_marker='token-scan: selected nuis/ascii_identifier_span_v1'
+symbol_marker='token-scan: selected nuis/ascii_symbol_v1 symbol'
+arrow_marker='token-scan: selected nuis/ascii_symbol_v1 arrow'
 integer_marker='token-scan: selected nuis/decimal_span_v1 integer'
 fraction_marker='token-scan: selected nuis/decimal_span_v1 fraction'
 quote_marker='token-scan: selected nuis/quoted_string_span_v1'
@@ -83,6 +86,27 @@ equal_marker='expression-parse: selected nuis/equality_op_v1 eq'
 unequal_marker='expression-parse: selected nuis/equality_op_v1 ne'
 and_marker='expression-parse: selected nuis/logical_op_v1 and'
 or_marker='expression-parse: selected nuis/logical_op_v1 or'
+arithmetic_markers=()
+for op in xor add sub mul div rem; do
+    arithmetic_markers+=("expression-parse: selected nuis/arithmetic_op_v1 $op")
+done
+unary_markers=()
+for op in not neg deref; do
+    unary_markers+=("expression-parse: selected nuis/unary_op_v1 $op")
+done
+start_markers=()
+for kind in word number symbol quote space line doc; do
+    start_markers+=("token-scan: selected nuis/ascii_token_start_v1 $kind")
+done
+block_marker='token-scan: selected nuis/ascii_token_start_v1 block'
+name_markers=()
+for step in bare call literal type-args restore; do
+    name_markers+=("expression-parse: selected nuis/name_suffix_v1 $step")
+done
+assignment_markers=()
+for op in assign add sub mul div rem; do
+    assignment_markers+=("statement-parse: selected nuis/assignment_op_v1 $op")
+done
 
 cold_compile() {
     local compiler=$1 dir=$2
@@ -96,8 +120,11 @@ cold_compile() {
 
 require_native() {
     grep -Fxq "$scan_marker" "$1/log" || { echo "no native identifier scan: $1" >&2; return 1; }
+    grep -Fxq "$symbol_marker" "$1/log" || { echo "no native symbol scan: $1" >&2; return 1; }
+    grep -Fxq "$arrow_marker" "$1/log" || { echo "no native arrow scan: $1" >&2; return 1; }
     grep -Fxq "$integer_marker" "$1/log" || { echo "no native decimal scan: $1" >&2; return 1; }
     grep -Fxq "$value_marker" "$1/log" || { echo "no native integer conversion: $1" >&2; return 1; }
+    grep -Fxq "$header_marker" "$1/log" || { echo "no native stream header: $1" >&2; return 1; }
     grep -Fxq "$marker" "$1/log" || { echo "no native encoder invocation: $1" >&2; return 1; }
 }
 
@@ -108,7 +135,7 @@ build() {
     cold_compile "$compiler" "$dir"
     if [[ "$lane" == candidate* ]]; then
         require_native "$dir"
-    elif grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$dir/log"; then
+    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$dir/log"; then
         echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
         return 1
     fi
@@ -134,13 +161,19 @@ check_scanners() {
         return 1
     fi
 }
-check_scanners "$2" "$work/check-project" "$scan_marker" "$integer_marker" "$value_marker"
+check_scanners "$2" "$work/check-project" "$scan_marker" "$symbol_marker" "$arrow_marker" "$integer_marker" "$value_marker"
 cp "$root/examples/projects/task/task_float_context_demo/main.ns" "$work/floats.ns"
 check_scanners "$2" "$work/floats.ns" "$integer_marker" "$fraction_marker"
 cp "$root/tools/nuisc/components/comparison_op.ns" "$work/comparisons.ns"
-check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison"
+check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison" "${start_markers[@]}"
+cp "$root/scripts/bootstrap/fixtures/arithmetic_ops.ns" "$work/arithmetic.ns"
+check_scanners "$2" "$work/arithmetic.ns" "${arithmetic_markers[@]}" "$block_marker"
+cp "$root/scripts/bootstrap/fixtures/name_suffix.ns" "$work/names.ns"
+check_scanners "$2" "$work/names.ns" "${name_markers[@]}"
+cp "$root/scripts/bootstrap/fixtures/unary_ops.ns" "$work/unary.ns"
+check_scanners "$2" "$work/unary.ns" "${unary_markers[@]}"
 cp "$root/tools/nuisc/components/equality_op.ns" "$work/equality.ns"
-check_scanners "$2" "$work/equality.ns" "$equal_marker" "$unequal_marker"
+check_scanners "$2" "$work/equality.ns" "$equal_marker" "$unequal_marker" "${assignment_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/logical_effects.ns" "$work/logical_effects.ns"
 check_scanners "$2" "$work/logical_effects.ns" "$and_marker" "$or_marker"
 cp "$root/examples/ns/core/hello_world.ns" "$work/plain.ns"
@@ -185,10 +218,46 @@ fi
 grep -Fxq "$overflow_marker" "$work/range.log" || { echo "missing native integer overflow trace" >&2; exit 1; }
 printf '%s' 'mod cpu Main { fn main() { print("abc\"' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'unterminated string literal'
+printf '%s\n' 'mod cpu Main { /* one /* two */ }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'unterminated block comment'
 printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 < /* gap */ = = 2; } }' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'found symbol `=`'
 printf '%s\n' 'mod cpu Main { fn main() -> bool { return 1 >; } }' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'found symbol `;`'
+# A member cannot consume a literal. A trailing comma cannot commit type arguments.
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { return x.field<i64> { value: 1 }; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'found symbol `{`'
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { return x<i64,>(1); } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'expected `;`, found symbol `,`'
+# Valid type syntax followed by the wrong token must also rewind to comparison.
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { return x < y > ; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'found symbol `;`'
+for symbol in '^' '+' '-' '*' '/' '%'; do
+    printf 'mod cpu Main { fn main() -> i64 { return 1 %s ; } }\n' "$symbol" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" 'found symbol `;`'
+done
+for symbol in '!' '-' '*'; do
+    printf 'mod cpu Main { fn main() -> i64 { return %s ; } }\n' "$symbol" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" 'found symbol `;`'
+done
+for expr in '!1' '-true' '*7'; do
+    printf 'mod cpu Main { fn main() -> i64 { return %s; } }\n' "$expr" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" "unary \`${expr:0:1}\` currently expects"
+done
+for op in '=' '+=' '-=' '*=' '/=' '%='; do
+    printf 'mod cpu Main { fn main() -> i64 { let mut x: i64 = 1; x %s ; return x; } }\n' "$op" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" 'found symbol `;`'
+done
+# The initial postfix probe stops at +. The full expression then meets =.
+printf '%s\n' 'mod cpu Main { fn main() -> i64 { let x: i64 = 1; x + 1 = 3; return x; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'assignment target is not supported'
+if NUISC_TRACE_TOKEN_HEX=1 "$2" check "$work/rejected.ns" >"$work/assignment.log" 2>&1; then
+    echo "traced candidate unexpectedly accepted a binary assignment target" >&2
+    exit 1
+fi
+grep -Fxq 'statement-parse: selected nuis/assignment_op_v1 assign' "$work/assignment.log" || {
+    echo "missing native assignment after expression lookahead" >&2; exit 1;
+}
 for symbol in '=' '!' '&' '|'; do
     printf 'mod cpu Main { fn main() -> bool { return 1 %s 2; } }\n' "$symbol" >"$work/rejected.ns"
     compare_rejection "$1" "$2" "expected \`;\`, found symbol \`$symbol\`"
@@ -231,13 +300,26 @@ build_standalone() {
         for scan in "$@"; do
             grep -Fxq "$scan" "$dir/log" || { echo "missing in $stem build: $scan" >&2; return 1; }
         done
-    elif grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$dir/log"; then
+    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$dir/log"; then
         echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
         return 1
     fi
     "$dir/out/$stem" >"$dir/stdout" || rc=$?
     [[ $rc -eq $expected_rc ]] || { echo "$stem returned $rc, expected $expected_rc" >&2; return 1; }
 }
+# Exercise the ordinary writer on the candidate's canonical source. This
+# compares full token bytes independently of the fresh-source identity proof.
+cp "$root/tests/fixtures/bootstrap/accepted/compiler_candidate_fresh_snapshot.ns" "$work/fresh.ns"
+build_standalone "$2" fresh-candidate fresh 7 "$symbol_marker" "$arrow_marker"
+build_standalone "$1" fresh-stage0 fresh 7
+compare_handoffs "$work/fresh-stage0/out" "$work/fresh-candidate/out" fresh
+cmp "$work/fresh.ns" "$work/fresh-candidate/out/fresh.source.ns"
+cmp "$work/fresh-stage0/out/fresh.ll" "$work/fresh-candidate/out/fresh.ll"
+[[ $(wc -l <"$work/fresh-candidate/out/fresh.tokens.txt") -eq 17 ]] || {
+    echo "expected the stream header and 16 canonical tokens" >&2; exit 1;
+}
+echo "token-scan: canonical fresh snapshot, header and 16 records identical, both binaries returned 7"
+
 build_standalone "$2" float-candidate floats 29 "$fraction_marker"
 build_standalone "$1" float-stage0 floats 29 "$fraction_marker"
 compare_handoffs "$work/float-stage0/out" "$work/float-candidate/out" floats
@@ -256,12 +338,30 @@ build_standalone "$1" scanner-stage0 scanner 4
 compare_handoffs "$work/scanner-stage0/out" "$work/scanner-candidate/out" scanner
 echo "token-scan: both compilers preserved the scanner's four-byte span after its enum field"
 
-build_standalone "$2" comparison-candidate comparisons 6 "$single_comparison" "$paired_comparison"
+build_standalone "$2" comparison-candidate comparisons 6 "$single_comparison" "$paired_comparison" "${start_markers[@]}"
 build_standalone "$1" comparison-stage0 comparisons 6
 compare_handoffs "$work/comparison-stage0/out" "$work/comparison-candidate/out" comparisons
 echo "expression-parse: cold comparison component handoffs identical; both binaries returned 6"
 
-build_standalone "$2" equality-candidate equality 12 "$equal_marker" "$unequal_marker"
+build_standalone "$2" arithmetic-candidate arithmetic 23 "${arithmetic_markers[@]}" "$block_marker"
+build_standalone "$1" arithmetic-stage0 arithmetic 23
+compare_handoffs "$work/arithmetic-stage0/out" "$work/arithmetic-candidate/out" arithmetic
+cmp "$work/arithmetic-stage0/out/arithmetic.ll" "$work/arithmetic-candidate/out/arithmetic.ll"
+echo "expression-parse: arithmetic and XOR handoffs and LLVM identical; both binaries returned 23"
+
+build_standalone "$2" names-candidate names 13 "${name_markers[@]}"
+build_standalone "$1" names-stage0 names 13
+compare_handoffs "$work/names-stage0/out" "$work/names-candidate/out" names
+cmp "$work/names-stage0/out/names.ll" "$work/names-candidate/out/names.ll"
+echo "expression-parse: calls, literals and comparison lookahead match. Both binaries returned 13"
+
+build_standalone "$2" unary-candidate unary 19 "${unary_markers[@]}"
+build_standalone "$1" unary-stage0 unary 19
+compare_handoffs "$work/unary-stage0/out" "$work/unary-candidate/out" unary
+cmp "$work/unary-stage0/out/unary.ll" "$work/unary-candidate/out/unary.ll"
+echo "expression-parse: prefix and infix handoffs and LLVM identical; both binaries returned 19"
+
+build_standalone "$2" equality-candidate equality 12 "$equal_marker" "$unequal_marker" "${assignment_markers[@]}"
 build_standalone "$1" equality-stage0 equality 12
 compare_handoffs "$work/equality-stage0/out" "$work/equality-candidate/out" equality
 echo "expression-parse: mixed equality, comparison, negation and assignment handoffs identical; both binaries returned 12"
@@ -336,7 +436,7 @@ compare_showcase_pair() {
     done
     "$1" verify-build-manifest "$dir/out/nuis.build.manifest.toml" >/dev/null
     build_showcase "$1" "$reference" "$3" "${6:-}"
-    if grep -Eq '^(token-(scan|decode|handoff)|expression-parse):' "$reference/log"; then
+    if grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$reference/log"; then
         echo "showcase stage0 unexpectedly used Nuis frontend components" >&2; exit 1
     fi
     "$1" verify-build-manifest "$reference/out/nuis.build.manifest.toml" >/dev/null

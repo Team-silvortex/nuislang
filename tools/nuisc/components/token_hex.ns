@@ -1,4 +1,4 @@
-/// Streaming writer for the seven canonical token record kinds.
+/// Streaming writer for the canonical token header and seven record kinds.
 mod cpu Main {
   fn hex_payload_chunk(byte: i64) -> i64 {
     let high: i64 = byte / 16;
@@ -11,6 +11,17 @@ mod cpu Main {
   // Up to four ASCII bytes, in output order. Unused high bytes are zero.
   fn pack4(a: i64, b: i64, c: i64, d: i64) -> i64 {
     return a + 256 * (b + 256 * (c + 256 * d));
+  }
+
+  // Private selector zero writes the stream header before any token records.
+  fn stream_header(slot: i64) -> i64 {
+    if slot == 0 { return pack4(110, 117, 105, 115); } // nuis
+    if slot == 1 { return pack4(45, 116, 111, 107); }  // -tok
+    if slot == 2 { return pack4(101, 110, 45, 115); }  // en-s
+    if slot == 3 { return pack4(116, 114, 101, 97); }  // trea
+    if slot == 4 { return pack4(109, 45, 118, 49); }   // m-v1
+    if slot == 5 { return 8589934592 + 10; }
+    return -1;
   }
 
   // Kind IDs are shared with StdCompilerTokenEmit. Arrow has no TAB.
@@ -56,6 +67,10 @@ mod cpu Main {
   // Bit 32 consumes the offered byte. Bit 33 finishes the record.
   @export(name = "nuis_token_record_chunk_v1")
   fn token_record_chunk_v1(kind: i64, slot: i64, scalar: i64, byte: i64) -> i64 {
+    if kind == 0 {
+      if scalar != 0 || byte != -1 { return -1; }
+      return stream_header(slot);
+    }
     if slot < 3 { return record_prefix(kind, slot); }
     if kind == 2 || kind == 4 {
       if slot == 3 { return if scalar < 0 { 45 } else { 0 }; }

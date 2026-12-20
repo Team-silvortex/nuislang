@@ -29,7 +29,7 @@ pub(super) struct GenericStructLiteralRewriteInput<'a> {
     pub(super) impl_lookup: &'a BTreeMap<(String, String), AstImplDef>,
     pub(super) struct_table: &'a BTreeMap<String, AstStructDef>,
     pub(super) function_return_types: &'a BTreeMap<String, Option<AstTypeRef>>,
-    pub(super) specialization_cache: &'a mut BTreeSet<String>,
+    pub(super) specialization_cache: &'a mut super::SpecializationCache,
     pub(super) specialized_functions: &'a mut Vec<AstFunction>,
     pub(super) specialized_signatures: &'a mut Vec<(String, FunctionSignature)>,
 }
@@ -49,7 +49,7 @@ pub(super) struct GenericFieldAccessRewriteInput<'a> {
     pub(super) impl_lookup: &'a BTreeMap<(String, String), AstImplDef>,
     pub(super) struct_table: &'a BTreeMap<String, AstStructDef>,
     pub(super) function_return_types: &'a BTreeMap<String, Option<AstTypeRef>>,
-    pub(super) specialization_cache: &'a mut BTreeSet<String>,
+    pub(super) specialization_cache: &'a mut super::SpecializationCache,
     pub(super) specialized_functions: &'a mut Vec<AstFunction>,
     pub(super) specialized_signatures: &'a mut Vec<(String, FunctionSignature)>,
 }

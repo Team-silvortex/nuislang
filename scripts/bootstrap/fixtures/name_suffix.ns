@@ -1,0 +1,14 @@
+mod cpu Main {
+  struct Cell<T> { value: T }
+  fn keep<T>(value: T) -> T { return value; }
+  fn take(x: Cell<i64>) -> i64 { return x.value; }
+  fn main() -> i64 {
+    let lo: i64 = 2;
+    let hi: i64 = 8;
+    let n: i64 = keep<i64>(5);
+    if lo < n && n < hi {
+      return take(Cell<i64> { value: keep(n) + hi });
+    }
+    return 0;
+  }
+}

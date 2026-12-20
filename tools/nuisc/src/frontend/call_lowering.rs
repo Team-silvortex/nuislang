@@ -221,10 +221,14 @@ fn lower_explicit_trait_qualified_call(
             lowered_args.len()
         ));
     }
-    Ok(Some(NirExpr::Call {
-        callee: signature.symbol_name.clone(),
-        args: lowered_args,
-    }))
+    super::call_helpers::checked_impl_call(
+        signature,
+        lowered_args,
+        bindings,
+        signatures,
+        struct_table,
+    )
+    .map(Some)
 }
 
 struct PayloadStructConstructorInput<'a> {

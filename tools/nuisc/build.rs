@@ -56,18 +56,35 @@ fn main() {
         fs::remove_dir_all(&scratch).unwrap();
     }
     fs::create_dir(&scratch).unwrap();
+    // A frozen compiler can outlive its source checkout. Give its existing
+    // cwd fallback access to the tracked registry without sharing compile caches.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        fs::canonicalize("../../nustar-packages").expect("resolve workspace NuStar packages"),
+        scratch.join("nustar-packages"),
+    )
+    .expect("link workspace NuStar packages into the seed directory");
     let mut archive = Command::new("ar");
     archive
         .current_dir(&scratch)
         .args(["crs", "libnuis_token_hex.a"]);
-    for (module, entry) in [
+    for (module, entries) in [
         ("token_hex", "nuis_fn_token_record_chunk_v1"),
-        ("ascii_identifier", "nuis_fn_ascii_identifier_span_v1"),
+        (
+            "ascii_identifier",
+            "nuis_fn_ascii_identifier_span_v1,nuis_fn_ascii_symbol_v1,nuis_fn_ascii_token_start_v1",
+        ),
         ("decimal_span", "nuis_fn_decimal_span_v1"),
         ("decimal_i64", "nuis_fn_decimal_i64_v1"),
-        ("comparison_op", "nuis_fn_comparison_op_v1"),
-        ("equality_op", "nuis_fn_equality_op_v1"),
-        ("logical_op", "nuis_fn_logical_op_v1"),
+        (
+            "comparison_op",
+            "nuis_fn_comparison_op_v1,nuis_fn_arithmetic_op_v1,nuis_fn_name_suffix_v1",
+        ),
+        (
+            "equality_op",
+            "nuis_fn_equality_op_v1,nuis_fn_assignment_op_v1",
+        ),
+        ("logical_op", "nuis_fn_logical_op_v1,nuis_fn_unary_op_v1"),
         ("quoted_string", "nuis_fn_quoted_string_span_v1"),
         ("string_unescape", "nuis_fn_string_unescape_v1"),
     ] {
@@ -78,10 +95,10 @@ fn main() {
             .arg("compile")
             .arg(source)
             .args([module, "--packaging-mode", "native-cpu-llvm"]));
-        // Link only the selected leaf from each module, never its application entry.
+        // Link only the selected leaves from each module, never its application entry.
         run(Command::new(llvm.join("opt")).current_dir(&scratch).args([
             "-passes=internalize,globaldce,default<O2>",
-            &format!("-internalize-public-api-list={entry}"),
+            &format!("-internalize-public-api-list={entries}"),
             &format!("{module}/{module}.ll"),
             "-o",
             "leaf.bc",

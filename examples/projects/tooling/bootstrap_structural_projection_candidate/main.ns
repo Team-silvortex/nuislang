@@ -531,6 +531,25 @@ mod cpu Main {
     if sample_fold != 29408 || sample_bundle != 12678050 {
       return 70;
     }
+    // NIR and YIR have equal record counts, but their states are not interchangeable.
+    let nir_prefix: i64 = compiler_candidate_stage_fold(compiler_candidate_stage_seed(13), 13, 109);
+    if nir_prefix < 0 || compiler_candidate_bundle_fold(nir_prefix, 23, 0) != 0 {
+      return 84;
+    }
+    if compiler_candidate_stage_fold(nir_prefix, 14, 111) >= 0
+      || compiler_candidate_bundle_fold(nir_prefix, 24, 0) >= 0 {
+      return 85;
+    }
+    // A prefix of "mod" has no completed token. Its delimiter adds no second token.
+    let m: i64 = compiler_candidate_stage_fold(compiler_candidate_stage_seed(11), 11, 109);
+    let mo: i64 = compiler_candidate_stage_fold(m, 11, 111);
+    let keyword: i64 = compiler_candidate_stage_fold(mo, 11, 100);
+    let space: i64 = compiler_candidate_stage_fold(keyword, 11, 32);
+    if compiler_candidate_bundle_fold(mo, 21, 0) != 0
+      || compiler_candidate_bundle_fold(keyword, 21, 0) != 1
+      || compiler_candidate_bundle_fold(space, 21, 0) != 1 {
+      return 86;
+    }
     if compiler_candidate_token_max_bytes() != 4194304 {
       return 74;
     }

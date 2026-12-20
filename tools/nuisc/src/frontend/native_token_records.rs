@@ -4,8 +4,21 @@ extern "C" {
     fn nuis_fn_token_record_chunk_v1(kind: i64, slot: i64, scalar: i64, byte: i64) -> i64;
 }
 
+// Selector zero carries no payload. Token IDs remain 1 through 7.
+const STREAM_HEADER: i64 = 0;
+
 pub(super) fn render(tokens: Vec<Token>) -> Result<String, String> {
-    let mut out = format!("{STAGE_NEUTRAL_TOKEN_STREAM_PROTOCOL}\n");
+    let mut out = String::new();
+    write_record(&mut out, STREAM_HEADER, 0, &[])?;
+    if out.strip_suffix('\n') != Some(STAGE_NEUTRAL_TOKEN_STREAM_PROTOCOL) {
+        return Err("invalid Nuis token stream header".into());
+    }
+    static FIRST_HEADER: std::sync::Once = std::sync::Once::new();
+    FIRST_HEADER.call_once(|| {
+        if std::env::var_os("NUISC_TRACE_TOKEN_HEX").is_some() {
+            eprintln!("token-handoff: verified nuis/token_record_chunk_v1 header");
+        }
+    });
     for token in tokens {
         // Only the source kind and its value cross the boundary. Framing is Nuis-owned.
         let (kind, scalar, text): (i64, i64, &[u8]) = match &token {
@@ -46,6 +59,9 @@ fn write_record(out: &mut String, kind: i64, scalar: i64, text: &[u8]) -> Result
             packed >>= 8;
         }
         if action == 2 {
+            if kind == STREAM_HEADER {
+                return Ok(());
+            }
             static FIRST_RECORD: std::sync::Once = std::sync::Once::new();
             FIRST_RECORD.call_once(|| {
                 if std::env::var_os("NUISC_TRACE_TOKEN_HEX").is_some() {
@@ -61,6 +77,25 @@ fn write_record(out: &mut String, kind: i64, scalar: i64, text: &[u8]) -> Result
 #[cfg(test)]
 mod token_hex_component_tests {
     use super::*;
+
+    #[test]
+    fn native_header_alone_is_the_canonical_empty_stream() {
+        let mut header = String::new();
+        write_record(&mut header, STREAM_HEADER, 0, &[]).unwrap();
+        let expected = super::super::render_reference_tokens(Vec::new());
+        assert_eq!(header, expected);
+        assert_eq!(render(Vec::new()).unwrap(), expected);
+        super::super::verify_stage_neutral_token_stream("", &header).unwrap();
+    }
+
+    #[test]
+    fn native_header_rejects_payloads_before_emitting_bytes() {
+        for (scalar, text) in [(1, &b""[..]), (0, &b"x"[..])] {
+            let mut out = String::new();
+            assert!(write_record(&mut out, STREAM_HEADER, scalar, text).is_err());
+            assert!(out.is_empty());
+        }
+    }
 
     #[test]
     fn native_payload_covers_every_byte() {

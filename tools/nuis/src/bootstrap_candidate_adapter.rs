@@ -73,12 +73,6 @@ pub(crate) fn run_candidate_adapter(
         );
     }
 
-    fs::create_dir_all(candidate_dir).map_err(|error| {
-        format!(
-            "failed to create candidate output `{}`: {error}",
-            candidate_dir.display()
-        )
-    })?;
     let adapter_source = candidate_dir.join(ADAPTER_SOURCE_FILE);
     let runtime_object = candidate_dir.join(ADAPTER_RUNTIME_OBJECT_FILE);
     let adapter_path = candidate_dir.join(COMPILER_CANDIDATE_ADAPTER_FILE);
@@ -117,7 +111,7 @@ pub(crate) fn run_candidate_adapter(
     let payload_paths = handoff
         .records
         .iter()
-        .map(|record| stage0_dir.join(&record.payload_file))
+        .map(|record| candidate_dir.join(&record.payload_file))
         .collect::<Vec<_>>();
     let output = Command::new(&adapter_path)
         .args(&payload_paths)

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{
     organize_project, organize_project_exchanges, packet, parse_project_manifest,
@@ -93,17 +93,9 @@ pub fn load_project_with_galaxy_resolution_provider(
     load_project_with_galaxy_provider(input, GalaxyProviderMode::Explicit(provider.clone()))
 }
 
-fn load_project_with_galaxy_provider(
+fn read_project_manifest(
     input: &Path,
-    provider_mode: GalaxyProviderMode,
-) -> Result<
-    (
-        LoadedProject,
-        crate::stdlib_registry::GalaxyResolutionProviderRequest,
-        crate::stdlib_registry::GalaxyResolutionProviderReport,
-    ),
-    String,
-> {
+) -> Result<(PathBuf, PathBuf, super::NuisProjectManifest), String> {
     let manifest_path = if input.is_dir() {
         input.join("nuis.toml")
     } else {
@@ -121,6 +113,30 @@ fn load_project_with_galaxy_provider(
     let source = fs::read_to_string(&manifest_path)
         .map_err(|error| format!("failed to read `{}`: {error}", manifest_path.display()))?;
     let manifest = parse_project_manifest(&source, &manifest_path)?;
+    Ok((manifest_path, root, manifest))
+}
+
+/// Read the declared entry snapshot without resolving dependencies or compiling the project.
+/// The candidate builder compares this independently read input with its verified reference.
+pub fn read_project_entry_source(input: &Path) -> Result<String, String> {
+    let (_, root, manifest) = read_project_manifest(input)?;
+    let entry = root.join(&manifest.entry);
+    fs::read_to_string(&entry)
+        .map_err(|error| format!("failed to read `{}`: {error}", entry.display()))
+}
+
+fn load_project_with_galaxy_provider(
+    input: &Path,
+    provider_mode: GalaxyProviderMode,
+) -> Result<
+    (
+        LoadedProject,
+        crate::stdlib_registry::GalaxyResolutionProviderRequest,
+        crate::stdlib_registry::GalaxyResolutionProviderReport,
+    ),
+    String,
+> {
+    let (manifest_path, root, manifest) = read_project_manifest(input)?;
     let locked_cache = match &provider_mode {
         GalaxyProviderMode::Workspace => None,
         GalaxyProviderMode::Compile => super::galaxy_cache::locked_project_galaxy_cache(&root)?,

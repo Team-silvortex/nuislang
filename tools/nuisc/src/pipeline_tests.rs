@@ -84,3 +84,38 @@ fn project_contracts_preserve_the_selected_cpu_resource_and_abi() {
     assert_eq!(config.op.args[1], target.abi);
     assert_eq!(cpu.kind.raw, format!("cpu.{}", target.machine_arch));
 }
+
+#[test]
+fn private_generics_in_different_helpers_do_not_become_one_declaration() {
+    use crate::frontend::parse_nuis_ast;
+    let entry = parse_nuis_ast(
+        "use cpu A; use cpu B; use cpu C; mod cpu Main {
+            fn main() -> i64 { return first() + second(); }
+        }",
+    )
+    .unwrap();
+    let shared = parse_nuis_ast("mod cpu A { pub enum Wrap<T> { Val(T), Empty } }").unwrap();
+    let helper = |unit: &str, caller: &str| {
+        let source = r#"use cpu A; mod cpu Unit {
+            fn pack<T>(v: T) -> Wrap<T> { return Wrap.Val(v); }
+            pub fn caller() -> i64 {
+                let x: Wrap<i64> = pack(3);
+                match x { Wrap.Val(n) => { return n; } Wrap.Empty => { return 0; } }
+            }
+        }"#;
+        parse_nuis_ast(&source.replace("Unit", unit).replace("caller", caller)).unwrap()
+    };
+    // Both bodies are identical. The current shared symbol is still a
+    // collision between private declarations and must not pass verification.
+    let err = super::compile_ast_with_helper_modules(
+        entry,
+        &[shared, helper("B", "first"), helper("C", "second")],
+        &Default::default(),
+    )
+    .err()
+    .expect("two private declarations were treated as one");
+    assert!(
+        err.contains("duplicate node") && err.contains("pack__i64"),
+        "{err}"
+    );
+}

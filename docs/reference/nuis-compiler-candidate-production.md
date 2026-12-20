@@ -184,6 +184,36 @@ The adapter is rebuilt without the ordinary process `main`; the normal Nuis
 runtime shim remains otherwise unchanged. Its exact binary length and SHA-256
 are part of the production proof.
 
+## Rebuilding the entry handoff
+
+After verifying the stage0 probe, the host reads the project manifest and its
+declared entry again. It emits a fresh token stream from that source, checks
+the stream against the Rust reference lexer and parses the decoded records
+to produce the entry AST. The [seeded frontend](nuis-bootstrap-frontend-components.md)
+uses the linked Nuis scanners, record writer and expression components. The
+default build uses the Rust frontend. Both paths still use Rust to construct
+and render the AST.
+
+The builder compares the source, token stream and AST byte for byte with the
+verified stage0 handoff, including whitespace in the source. It retains the
+stage0 project NIR and YIR and requires the same five-stage bundle identity.
+A disagreement stops the build before it writes candidate payloads.
+When reusing an output directory, the host removes the previous candidate
+handoff, component and production records after checking the new inputs and
+before writing the first payload. If it cannot remove one of these records,
+it stops. Both the scalar adapter and the structural pagination request
+consume files in `stage1-candidate/`. The host publishes the handoff manifest
+after both checks succeed. A failed adapter attempt may leave working files
+in that directory. Readers must verify the records before using those files.
+The same checks run on a compile cache hit and during both clean builds for
+`bootstrap-reproducibility`.
+
+Stage0 remains necessary for the reference, project dependencies, native
+image, build manifest and compiled artifact. The existing v11 proof attests
+the verified bytes. It makes no independent claim about which implementation
+produced those bytes. The [direct compile command](nuis-compiler-candidate-direct-compile-capability.md)
+continues to require all five verified inputs.
+
 ## Promotion
 
 The candidate handoff preserves the producer-neutral semantic bundle while
