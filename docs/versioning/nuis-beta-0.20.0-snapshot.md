@@ -1,6 +1,6 @@
 # Nuis beta-0.20 Git Snapshot
 
-Audit date: 2026-12-13. The filename tracks the minor entry.
+Audit date: 2026-12-20. The filename tracks the minor entry.
 
 | Identity | Git commit | Commit date |
 | --- | --- | --- |
@@ -8,7 +8,11 @@ Audit date: 2026-12-13. The filename tracks the minor entry.
 | Minor entry, beta-0.20.0 | `0364202d` | 2026-12-12 |
 | Patch, beta-0.20.1 | `3008bbde` | 2026-12-13 |
 | Patch, beta-0.20.2 | `d14f8545` | 2026-12-13 |
-| Latest committed patch at this audit, beta-0.20.3 | `9aa3c1bf` | 2026-12-13 |
+| Patch, beta-0.20.3 | `9aa3c1bf` | 2026-12-13 |
+| Patch, beta-0.20.4 | `40b865b0` | 2026-12-13 |
+| Patch, beta-0.20.5 | `ec2cc493` | 2026-12-16 |
+| Patch, beta-0.20.6 | `44c4d934` | 2026-12-16 |
+| Latest committed patch at this audit, beta-0.20.7 | `f06da94d` | 2026-12-20 |
 
 Resolve release commits from Git, not the branch tip or Cargo package versions:
 
@@ -17,6 +21,14 @@ git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]
 ```
 
 ## beta-0.20.7
+
+The [release notes](../../site/beta-0.20.7.html) point to
+[`f06da94d`](https://github.com/Team-silvortex/nuislang/commit/f06da94d2a4667f53350293a9e7ec850ee1acda7),
+the first-parent merge of [PR #7](https://github.com/Team-silvortex/nuislang/pull/7).
+Its tree matches candidate `94898a15`, including the checkpoint below.
+For the full validation checklist use [`b7306820`](https://github.com/Team-silvortex/nuislang/commit/b730682061666f26782cf33049ff16ed17dac686).
+This follow-up updates the development tensor's checks for the split XOR
+parser, guarded call roots and scalar predicates without changing code generation.
 
 The 2026-12-20 source checkpoint covers [18 commits](https://github.com/Team-silvortex/nuislang/compare/44c4d93487908d911010905d7f3e8a41bb61bdae...5a47279cc482a060143a8e5ab390ebe380a8c7df)
 after beta-0.20.6 (`44c4d934`), through `5a47279c`. The seeded
@@ -31,6 +43,15 @@ was removed. The [candidate build](../reference/nuis-compiler-candidate-producti
 regenerates the entry source, token stream and AST from the project and
 checks all three against stage0. Full self-hosting remains open. The host
 still uses Rust, and stage0 supplies NIR, YIR and native artifacts.
+
+On Apple Silicon, [both generations](../../scripts/check-frontend-generations.sh)
+reproduced the nine components' handoffs and LLVM byte for byte. Each
+candidate and the frozen stage0 independently built the strict ns-nova
+`window` bundle. The [live Metal check](../reference/nuis-development-tensor-mainline.md#desktop-reproduction)
+matched the first bitmap (`93b89f8a81019ec7`) and all four marker frames.
+Four draws returned slots A/B twice each. Closing during draw three drained
+the late frame, preserved all 76,800 bytes of frame two and returned A/B
+2/1. This checks delivery and ownership, not sustained throughput.
 
 ## beta-0.20.6
 
@@ -53,6 +74,15 @@ after beta-0.20.4 (`40b865b0`), through `66ab125b`. They update ns-nova
 replay validation, guarded Canvas readback and native session diagnostics.
 Linux replay used synthetic frames. The [live recovery check](../reference/nuis-artifact-file-publication-v1.md#replaying-the-recovered-pair)
 still requires Metal and WindowServer on macOS.
+
+## beta-0.20.4
+
+The [three-device pipeline](../../examples/device_window_pipeline.ns) carries
+Buffer windows across stages. Frames can finish out of order, but delivery
+stays ordered and reuse requires an [explicit return](../reference/nustar-capability-split-boundary.md#explicit-buffer-return).
+These devices are simulated. The separate [Metal window check](../reference/nuis-development-tensor-mainline.md#desktop-reproduction)
+tracks two real upload and render slots through redraw and close. CPU preparation
+can overlap a draw; the next callback still waits for its predecessor's receipt.
 
 ## beta-0.20.3
 

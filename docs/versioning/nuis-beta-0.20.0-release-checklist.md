@@ -25,7 +25,32 @@ cargo test --locked -p nuis-artifact --lib file_publication
 cargo test --locked -p nsdb --lib provider_runtime_result_stream
 ```
 
-For beta-0.20.3, run the [simulated device checks](../reference/nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join)
+For beta-0.20.7, use the [integrated source](https://github.com/Team-silvortex/nuislang/tree/b730682061666f26782cf33049ff16ed17dac686)
+including the tensor correction. Install `jq` and `ar`; make LLVM `opt` and
+`clang` available on PATH or set [`NUISC_LLVM_BIN`](../reference/nuis-bootstrap-token-hex.md#reproduce-or-roll-back)
+to their shared directory. Check generic specialization, project handoff drift and
+[two frontend generations](../reference/nuis-bootstrap-token-hex.md#seed-the-next-generation):
+
+```sh
+cargo test --locked -p nuisc --lib -- frontend:: pipeline_tests:: --test-threads=1
+cargo test --locked -p nuis --bin nuis candidate_entry_
+cargo test --locked -p nuis --test compiler_structural_projection_candidate \
+  pure_nuis_candidate_produces_an_attested_equivalent_stage1_component -- --exact
+bash scripts/check-frontend-generations.sh
+```
+
+The project test checks an attested stage1 component, not a replacement
+compiler. Both seed runs must produce identical handoff files and LLVM for all nine
+components. Check each resulting compiler against the frozen Rust stage0.
+This compares frontend work, not independently generated backends.
+
+On Apple Silicon with WindowServer and Metal, use
+`bash scripts/check-frontend-generations.sh --showcase-window-live` instead
+to include the [window checks](../reference/nuis-development-tensor-mainline.md#desktop-reproduction).
+Compare pixels and slot returns across redraws and close. A drained frame
+must not replace the last visible frame.
+
+Run the [simulated device checks](../reference/nustar-capability-split-boundary.md#independent-branches-and-a-cpu-join)
 without a GPU or a window session:
 
 ```sh

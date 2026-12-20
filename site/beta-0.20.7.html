@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nuis beta-0.20.7 | Release notes</title>
+  <meta name="description" content="Build two generations of the Nuis frontend and compare each compiler with the Rust seed.">
+  <meta name="theme-color" content="#090911">
+  <meta property="og:title" content="Nuis beta-0.20.7 | Release notes">
+  <meta property="og:description" content="Build two generations of the Nuis frontend and compare each compiler with the Rust seed.">
+  <meta property="og:image" content="https://team-silvortex.github.io/nuislang/nuis-logo/Nuis_Social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Nuis: one language, many targets">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../nuis-logo/Nuis_Logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="orbit.js"></script>
+</head>
+<body class="release">
+  <header class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="44" height="44" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <nav aria-label="Main">
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/docs">Docs</a>
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/examples">Examples</a>
+      <a href="beta-0.20.7.html" aria-current="page">Release notes</a>
+    </nav>
+    <a class="github external" href="https://github.com/Team-silvortex/nuislang">GitHub</a>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div class="intro">
+        <p class="eyebrow">Release notes / <time datetime="2026-12-20">20 Dec 2026</time></p>
+        <h1>Nuis <em>beta-0.20.7</em></h1>
+        <p>Build two generations of the Nuis frontend and compare each compiler with the Rust seed.</p>
+        <div class="actions">
+          <a class="button external" href="https://github.com/Team-silvortex/nuislang/tree/b730682061666f26782cf33049ff16ed17dac686">Browse source</a>
+          <a class="button secondary external" href="https://github.com/Team-silvortex/nuislang/compare/44c4d934...b730682061666f26782cf33049ff16ed17dac686">Changes since 0.20.6</a>
+        </div>
+      </div>
+      <div class="orbit" aria-hidden="true">
+        <canvas></canvas>
+        <img src="../nuis-logo/Nuis_Logo.svg" alt="" width="320" height="320">
+      </div>
+    </div>
+    <section class="notes" aria-labelledby="changes">
+      <h2 id="changes">What changed</h2>
+      <article>
+        <h3>Scan and parse more syntax in Nuis</h3>
+        <p>Nuis code classifies ASCII token starts, recognizes operators and decides how to read a name followed by an angle bracket. If the tokens do not form a type argument list, the parser rewinds so it can read a comparison instead.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/f06da94d2a4667f53350293a9e7ec850ee1acda7/docs/reference/nuis-bootstrap-frontend-components.md">Explore the frontend components</a>
+      </article>
+      <article>
+        <h3>Rebuild the entry from the project</h3>
+        <p>The candidate regenerates the entry source, token stream and syntax tree. It compares each with the stage0 record before passing control to later stages. A change in the source still matters even if the tokens match.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/f06da94d2a4667f53350293a9e7ec850ee1acda7/docs/reference/nuis-compiler-candidate-production.md">Follow the candidate build</a>
+      </article>
+      <article>
+        <h3>Share generic code without changing method lookup</h3>
+        <p>Modules that request the same generic instance can share one copy. The compiler checks the full method call and keeps unrelated implementations outside the template's scope from changing the result.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/f06da94d2a4667f53350293a9e7ec850ee1acda7/tools/nuisc/src/frontend/tests_generics/shared_instances.rs">Read the regression cases</a>
+      </article>
+    </section>
+    <section class="notes" aria-labelledby="scope">
+      <h2 id="scope">What we tested</h2>
+      <p>On Linux x86-64, the frozen compiler rebuilt all nine components after its original checkout was removed. It found the NuStar registry in the new checkout. Run <code>bash scripts/check-frontend-generations.sh</code> to compare the handoff files and LLVM output across two generations.</p>
+      <p>On Apple Silicon, both candidates built the ns-nova window independently. Metal rendered the same pixels as stage0. Closing during the third draw kept frame two visible and drained the late frame without displaying it.</p>
+      <p>This is a frontend milestone, not a self-hosted compiler. Rust still hosts the compiler, and the project candidate still relies on stage0 for NIR, YIR and native artifacts.</p>
+      <p>Release merge: <a href="https://github.com/Team-silvortex/nuislang/commit/f06da94d2a4667f53350293a9e7ec850ee1acda7"><code>f06da94d</code></a>. The source link includes the follow-up <a href="https://github.com/Team-silvortex/nuislang/commit/b730682061666f26782cf33049ff16ed17dac686">development tensor correction</a>.</p>
+      <div class="actions">
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-beta-0.20.0-release-checklist.md">Reproduce the checks</a>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-beta-0.20.0-snapshot.md">Git snapshot</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="32" height="32" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <a href="https://github.com/Team-silvortex/nuislang/blob/main/LICENSE">MIT License</a>
+    <a class="external" href="https://github.com/Team-silvortex/nuislang/issues">Report an issue</a>
+  </footer>
+</body>
+</html>
