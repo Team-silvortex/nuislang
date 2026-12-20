@@ -16,6 +16,22 @@ Resolve release commits from Git, not the branch tip or Cargo package versions:
 git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]*$'
 ```
 
+## beta-0.20.7
+
+The 2026-12-20 source checkpoint covers [18 commits](https://github.com/Team-silvortex/nuislang/compare/44c4d93487908d911010905d7f3e8a41bb61bdae...5a47279cc482a060143a8e5ab390ebe380a8c7df)
+after beta-0.20.6 (`44c4d934`), through `5a47279c`. The seeded
+[Nuis frontend](../reference/nuis-bootstrap-frontend-components.md) classifies
+ASCII token starts, recognizes operators and decides when to rewind a
+tentative type argument list. The compiler also shares identical generic
+instances across modules and checks method arguments before lowering calls.
+
+On Linux x86-64, a frozen compiler rebuilt all nine frontend components
+using the current checkout's NuStar registry after its original checkout
+was removed. The [candidate build](../reference/nuis-compiler-candidate-production.md)
+regenerates the entry source, token stream and AST from the project and
+checks all three against stage0. Full self-hosting remains open. The host
+still uses Rust, and stage0 supplies NIR, YIR and native artifacts.
+
 ## beta-0.20.6
 
 The 2026-12-16 source checkpoint covers [23 commits](https://github.com/Team-silvortex/nuislang/compare/ec2cc4936510ab1b308c9e4b7b8464b7d7796fb3...ef5e8332824ba27edce8b8410cd5d7d763544359)
