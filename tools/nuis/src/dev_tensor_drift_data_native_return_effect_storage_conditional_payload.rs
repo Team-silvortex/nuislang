@@ -4,7 +4,11 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     DevTensorDriftCheckSpec {
         id: "native-return-effect-storage-conditional-payload-scalar-lowering",
         path: "tools/nuisc/src/lowering/buffer_loop_outline/scalar_control.rs",
-        required_patterns: &["let condition = logical_conditions::predicate(", "self.guarded", "value: condition"],
+        required_patterns: &[
+            "fn gate(&mut self, condition: NirExpr",
+            "logical_conditions::predicate(condition, scope, self.names, self.helpers, self.guarded)",
+            "value: condition",
+        ],
     },
     DevTensorDriftCheckSpec {
         id: "native-return-effect-storage-conditional-payload-shared-predicates",

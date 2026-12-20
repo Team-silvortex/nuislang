@@ -162,10 +162,18 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         ],
     },
     DevTensorDriftCheckSpec {
-        id: "native-bool-xor-source-caret-token",
+        id: "native-bool-xor-source-symbol-selection",
         path: "tools/nuisc/src/frontend/lexer.rs",
+        required_patterns: &["ascii_symbol::selected", "ascii_symbol::reference"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "native-bool-xor-source-caret-token",
+        path: "tools/nuisc/src/frontend/ascii_symbol.rs",
         required_patterns: &[
-            "| '^' => tokens.push(Token::Symbol(ch))",
+            "| '^' |",
+            "Ok(Token::Symbol(first))",
+            "char::from(SYMBOLS[tag as usize - 1]) == first",
+            "nuis_fn_ascii_symbol_v1(",
         ],
     },
     DevTensorDriftCheckSpec {
@@ -174,8 +182,18 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         required_patterns: &[
             "fn parse_xor(&mut self)",
             "let mut expr = self.parse_xor()?",
-            "while self.peek_symbol('^')",
-            "op: AstBinaryOp::Xor",
+            "let mut expr = self.parse_additive()?",
+            "while let Some(op) = self.consume_arithmetic(Level::Xor)?",
+            "let rhs = self.parse_additive()?",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "native-bool-xor-source-operator-selection",
+        path: "tools/nuisc/src/frontend/parser_arithmetic_op.rs",
+        required_patterns: &[
+            "(Level::Xor, S('^')) => Some(AstBinaryOp::Xor)",
+            "(Level::Xor, 1) => (AstBinaryOp::Xor, '^')",
+            "nuis_fn_arithmetic_op_v1(",
         ],
     },
     DevTensorDriftCheckSpec {

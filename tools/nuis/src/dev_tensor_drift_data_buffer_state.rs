@@ -740,10 +740,21 @@ pub(crate) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         ],
     },
     DevTensorDriftCheckSpec {
+        id: "aggregate-helper-host-and-guarded-roots",
+        path: "tools/nuisc/src/lowering/bootstrap.rs",
+        required_patterns: &[
+            "let aggregate_roots = host_entries",
+            ".union(&outlined.guarded_functions)",
+            "collect_aggregate_param_direct_call_functions(",
+            "&aggregate_roots,",
+        ],
+    },
+    DevTensorDriftCheckSpec {
         id: "aggregate-helper-host-root-reachability",
         path: "tools/nuisc/src/lowering/direct_calls/aggregate_params.rs",
         required_patterns: &[
-            "pending.extend(host_entries.iter().cloned())",
+            "reachable_function_names(module, extra_roots)",
+            "pending.extend(extra_roots.iter().cloned())",
             "\"export\" | \"noinline\"",
         ],
     },
