@@ -261,9 +261,9 @@ attributes. A missing comma leaves the next token for the brace owner.
 The [adapter](../../tools/nuisc/src/frontend/parser_declaration_fields.rs)
 checks actions and appends a field only after its type succeeds. Attribute
 order and duplicate names survive in the AST; field visibility and attributes
-do not carry to the next field. Rust retains attribute arguments, AST storage
-and semantic validation. Nested type lists own their commas. Tuple variants
-and patterns do not use the declaration field list.
+do not carry to the next field. [Attribute arguments](#attribute-arguments)
+and nested type lists own their commas. Rust retains AST storage and semantic
+validation. Tuple variants and patterns do not use the declaration field list.
 The Rust list loop is available only in stage0 and tests.
 
 The [tests](../../tools/nuisc/src/frontend/parser_declaration_fields_tests.rs)
@@ -423,8 +423,9 @@ otherwise, including EOF. The enum declaration consumes the outer braces.
 | `}` at entry or after a comma | End an empty list or a list with a trailing comma, respectively. |
 
 The [Rust adapter](../../tools/nuisc/src/frontend/parser_enum_variants.rs)
-validates each reply before acting, parses attribute arguments, and appends
-each completed variant with its own attributes. It does not select a Rust
+validates each reply before acting, delegates
+[attribute arguments](#attribute-arguments), and appends each completed
+variant with its own attributes. It does not select a Rust
 fallback on a bad reply. The [independent list reader](../../tools/nuisc/src/frontend/parser_items.rs)
 is built only for stage0 and tests and uses reference readers for both payload
 forms. Constructors, pattern parsing and type checking are unchanged.
@@ -436,6 +437,142 @@ all ten actions when compiling this component for candidate 2. The
 ordered docs, cold handoffs and LLVM. With zero, one and two extra arguments,
 the [native program](../../scripts/bootstrap/fixtures/enum_variants.ns) selects
 `Idle`, `Move` and `Paint` and returns 17, 63 and 87.
+
+## Attribute arguments
+
+After the opening `(` of an annotation, the candidate asks
+[`attribute_argument_step_v1`](../../tools/nuisc/components/attribute_arguments.ns)
+for the next action. Three scalar inputs carry the previous action (zero at
+entry), the current token and one token of lookahead. A word is `-2`, a
+symbol uses its scalar value, and everything else, including EOF, is `-1`.
+No identifier or string storage crosses the component boundary.
+
+| Action | Effect |
+| --- | --- |
+| `empty` | Only an immediate `)` closes an empty list. |
+| `label` | Consume a word followed by `=`. Even `true` and `false` can be labels. |
+| `positional` | Read a value without a label. |
+| `named` | Read exactly one value for the pending label, without probing for a second label. |
+| `comma` | Require another argument. A trailing comma is not accepted. |
+| `finish` | Require the closing `)` after a complete argument. |
+
+The [adapter](../../tools/nuisc/src/frontend/parser_attribute_arguments.rs)
+checks the reply before changing the cursor. A bad reply fails compilation;
+it cannot select the reference loop. A bad value leaves its token unread,
+whereas a missing separator reaches the usual closer diagnostic. The
+[Rust reader](../../tools/nuisc/src/frontend/parser_attributes.rs) still
+materializes each string, integer, boolean or identifier. The independent
+list reader is built only for stage0 and tests. Attribute validation and
+the separate `test(...)` and `benchmark(...)` declaration syntax are unchanged.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_attribute_arguments_tests.rs)
+compare AST or error and the final cursor on 12,000 inputs and exercise a
+4,097-argument list. The [CLI gate](../../scripts/bootstrap/attribute-arguments.sh)
+checks 40 syntax and metadata diagnostics. Both `check` and a cold `compile`
+must use all six actions, as must candidate 1 when it builds this component
+for candidate 2. The [program](../../scripts/bootstrap/fixtures/attribute_arguments.ns)
+preserves documentation order, test and benchmark metadata and the exported
+wrapper. It returns 18, 31 and 44 with zero, one and two extra arguments.
+
+## Match arms
+
+[`match_arm_step_v1`](../../tools/nuisc/components/match_arms.ns) drives
+the list between the braces of both `match` forms. The caller supplies a
+block mode (statement 0, expression 1), the previous action (zero at entry)
+and one token (a symbol, `-2` for the word `if`, or `-1` otherwise). Each
+nested list starts with fresh state. The caller owns the closing brace.
+
+| Action | Effect |
+| --- | --- |
+| `pattern` | Read one complete pattern, including any alternatives. |
+| `guard` | Consume `if` after a pattern and read one condition. |
+| `arrow` | Require `=` and then `>`, preserving the error position for each. |
+| `statement` | Read a statement block. A bare tail value is not allowed. |
+| `expression` | Read a control-expression block. A tail value is not a function return. |
+| `comma` | Consume one optional separator after a complete body. |
+| `finish` | Leave `}` unread, including after a trailing comma or at entry. |
+
+The [adapter](../../tools/nuisc/src/frontend/parser_match_arms.rs) rejects
+out-of-order replies, a changed block mode and attempts to resume a closed
+list. Each completed body takes its own [pattern](#match-patterns) and
+optional guard. Rust still coordinates conditions and
+[block contents](../../tools/nuisc/src/frontend/parser_blocks.rs).
+Only stage0 and tests build the reference list loop. An empty list can be
+parsed; the semantic check still rejects a match with no arms.
+
+The [tests](../../tools/nuisc/src/frontend/parser_match_arms_tests.rs)
+compare AST or error, cursor and struct-literal mode on 12,800 inputs
+and parse 4,097 consecutive arms. Candidate 1 must use all seven actions
+to build the next component. The [CLI check](../../scripts/bootstrap/match-arms.sh)
+compares 51 diagnostics and requires all seven actions during both `check`
+and cold compilation. The [program](../../scripts/bootstrap/fixtures/match_arms.ns)
+returns 14, 27 and 50. The second input matches the first pattern but fails
+its guard, then enters a nested match. The third input matches the range
+in the following statement but fails its guard and returns 50 rather than
+falling through to 40. The AST dump retains the guarded empty arm.
+
+For this last statement, the [CPU lowerer](../../tools/nuisc/src/lowering/body_linear.rs)
+can join the empty arm's immediate scalar return with a direct return in
+the other arm. Only non-optional integer or boolean results qualify. The
+condition and both values must use constants, already bound names and
+non-failing scalar operators. Calls, resource reads, division, remainder
+and extra suffix statements do not qualify for this shortcut.
+
+## Match patterns
+
+The nineteenth [component](../../tools/nuisc/components/match_patterns.ns)
+drives both arm and field patterns, including those requested by `if let`
+and `while let`. It makes two decisions:
+
+* `match_pattern_step_v1` selects an atom from up to three token classes,
+  selects fields, a single payload or a qualified unit after a type, and
+  distinguishes a group from a tuple (including a trailing comma). Its
+  field-list actions retain the seed's optional separators.
+* `match_alternative_v1` advances on a single `|`, never on `||`.
+  Each list has independent state. A direct wildcard in a list or a
+  direct binding in a field list sets a pending error. The final decision
+  waits for all members, so `_ | 1 | )` reports the bad atom first.
+
+For example, `Packet { tag: 1 | 2, value: bound } if bound == 21 || bound == 22`
+binds one field and tests another; the guard is not part of the pattern.
+`tag: bound | 2` remains invalid. Top-level alternatives with bindings
+are parsed but rejected during lowering. A standalone `_` can guard an
+arm or ignore a tuple slot or payload; an unnecessary named `field: _`
+still has the existing omit-the-field diagnostic.
+
+The [adapter](../../tools/nuisc/src/frontend/parser_match_pattern_native.rs)
+owns recursion and AST allocation. Rust [checks each reply](../../tools/nuisc/src/frontend/parser_match_pattern_steps.rs)
+before consuming tokens, reads range endpoints, dispatches type references
+and formats diagnostics. A bad reply is an error, not a fallback. Only stage0
+and tests compile the [reference reader](../../tools/nuisc/src/frontend/parser_match_patterns.rs),
+which calls the seed type reader at every depth.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_match_patterns_tests.rs)
+compare AST or diagnostic and cursor on 16,384 arm/field inputs and check a
+flat list of 4,097 alternatives. Candidate 1 must trace nine atom/field
+actions and six position-specific list actions while building the next
+generation. The [CLI gate](../../scripts/bootstrap/match-patterns.sh)
+compares 30 additional errors, requires rejection traces, compares cold
+handoffs, AST/NIR dumps, docs and LLVM, and runs each executable:
+
+| Fixture | Zero, one, two extra arguments | What changes |
+| --- | --- | --- |
+| [Patterns](../../scripts/bootstrap/fixtures/match_patterns.ns) | 24, 25, 43 | Range, nested generic fields, guard and fallback |
+| [Wildcards](../../scripts/bootstrap/fixtures/match_wildcards.ns) | 21, 42, 88 | Ignored tuple slot, guarded wildcard and empty arm |
+| [Variants](../../scripts/bootstrap/fixtures/match_variants.ns) | 41, 42, 43 | Single-variant binding, unit and ignored payload |
+| [Payloads](../../scripts/bootstrap/fixtures/match_payloads.ns) | 41, 42, 70 | Inactive record test, active payload alternatives |
+| [Single field](../../scripts/bootstrap/fixtures/match_single_field.ns) | 41, 42, 9 | Plain struct via alias, guarded binding and fallback |
+| [Scope](../../scripts/bootstrap/fixtures/match_scope.ns) | 63, 68, 73 | Nested shadows, assignments and a payload binding |
+
+These execution checks still depend on Rust lowering. A sole fallback
+retains its full statement sequence, not just the first binding. Matching
+only a subset of a variant's payload does not cover the entire variant.
+The payload syntax of a one-field struct reads its ordinary field, even
+through a generic alias. Only enum narrowing introduces a variant test.
+The CPU [constructor proof](../../tools/nuisc/src/lowering/core_exprs_variants.rs)
+is local to a previously constructed value. It does not authorize eager
+projection from an unknown tag or general speculative reads, calls or
+checked arithmetic.
 
 ## Token handoff
 

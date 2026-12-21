@@ -125,7 +125,15 @@ impl Parser {
         Ok(AstAttribute { name, args })
     }
 
-    fn parse_attribute_arg_list(&mut self) -> Result<Vec<AstAttributeArg>, String> {
+    #[cfg(not(nuis_token_hex_native))]
+    pub(super) fn parse_attribute_arg_list(&mut self) -> Result<Vec<AstAttributeArg>, String> {
+        self.parse_reference_attribute_arg_list()
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_attribute_arg_list(
+        &mut self,
+    ) -> Result<Vec<AstAttributeArg>, String> {
         self.expect_symbol('(')?;
         let mut args = Vec::new();
         if self.peek_symbol(')') {
@@ -156,7 +164,7 @@ impl Parser {
         Ok(args)
     }
 
-    fn parse_attribute_value(&mut self) -> Result<AstAttributeValue, String> {
+    pub(super) fn parse_attribute_value(&mut self) -> Result<AstAttributeValue, String> {
         match self.tokens.get(self.cursor) {
             Some(Token::Word(word)) if word == "true" => {
                 self.cursor += 1;

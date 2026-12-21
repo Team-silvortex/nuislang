@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use super::match_lowering::{lower_match_stmt_with_async, MatchStmtLoweringInput};
+use super::match_lowering::{
+    lower_match_stmt_with_async, scope_single_arm, source_binding_name, MatchStmtLoweringInput,
+};
 use super::metadata::ModuleConstValue;
 use super::stmt_lowering_control::{
     expand_nested_control_expr_stmt, lower_if_expr_stmt_with_context,
@@ -39,7 +41,7 @@ pub(super) struct StmtLoweringInput<'a> {
     pub(super) struct_table: &'a BTreeMap<String, NirStructDef>,
 }
 
-pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirStmt, String> {
+fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<Vec<NirStmt>, String> {
     let StmtLoweringInput {
         stmt,
         current_domain,
@@ -74,6 +76,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
                 else_body: $else_body,
                 context: control_context!($wrap_terminal),
             })
+            .map(|stmt| vec![stmt])
         };
     }
     macro_rules! lower_match_expr {
@@ -86,10 +89,11 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
         };
     }
 
-    Ok(match stmt {
+    let lowered = match stmt {
         AstStmt::Let {
             name, ty, value, ..
         } => {
+            let source_name = source_binding_name(name);
             if let super::AstExpr::If {
                 condition,
                 then_body,
@@ -105,7 +109,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
                 }
                 let final_type = expected.clone().ok_or_else(|| {
                     format!(
-                        "`if` expression let binding `{name}` currently requires an explicit type annotation"
+                        "`if` expression let binding `{source_name}` currently requires an explicit type annotation"
                     )
                 })?;
                 let lowered =
@@ -133,7 +137,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
                 }
                 let final_type = expected.clone().ok_or_else(|| {
                     format!(
-                        "`match` expression let binding `{name}` currently requires an explicit type annotation"
+                        "`match` expression let binding `{source_name}` currently requires an explicit type annotation"
                     )
                 })?;
                 let lowered = lower_match_expr!(value, arms, &|value| AstStmt::Let {
@@ -169,7 +173,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
                 allow_async_calls: false,
             })?;
             let inferred = infer_nir_expr_type(&lowered, bindings, signatures, struct_table);
-            let final_type = resolve_declared_or_inferred(name, expected, inferred)?;
+            let final_type = resolve_declared_or_inferred(source_name, expected, inferred)?;
             bindings.insert(name.clone(), final_type.clone());
             NirStmt::Let {
                 name: name.clone(),
@@ -178,10 +182,11 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
             }
         }
         AstStmt::AssignLocal { name, value } => {
+            let source_name = source_binding_name(name);
             let current_ty = bindings
                 .get(name)
                 .cloned()
-                .ok_or_else(|| format!("cannot assign to unknown local `{name}`"))?;
+                .ok_or_else(|| format!("cannot assign to unknown local `{source_name}`"))?;
             let lowered = lower_expr_with_async(ExprWithAsyncInput {
                 expr: value,
                 current_domain,
@@ -195,7 +200,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
             })?;
             let inferred = infer_nir_expr_type(&lowered, bindings, signatures, struct_table);
             let final_type =
-                resolve_declared_or_inferred(name, Some(current_ty.clone()), inferred)?;
+                resolve_declared_or_inferred(source_name, Some(current_ty.clone()), inferred)?;
             bindings.insert(name.clone(), final_type.clone());
             NirStmt::Let {
                 name: name.clone(),
@@ -204,6 +209,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
             }
         }
         AstStmt::Const { name, ty, value } => {
+            let source_name = source_binding_name(name);
             if let super::AstExpr::If {
                 condition,
                 then_body,
@@ -212,7 +218,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
             {
                 if ty.is_none() {
                     return Err(format!(
-                        "`if` expression const binding `{name}` currently requires an explicit type annotation"
+                        "`if` expression const binding `{source_name}` currently requires an explicit type annotation"
                     ));
                 }
                 let expected = lower_type_ref_with_aliases(ty.as_ref().unwrap(), type_aliases)?;
@@ -231,7 +237,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
             if let super::AstExpr::Match { value, arms } = value {
                 if ty.is_none() {
                     return Err(format!(
-                        "`match` expression const binding `{name}` currently requires an explicit type annotation"
+                        "`match` expression const binding `{source_name}` currently requires an explicit type annotation"
                     ));
                 }
                 let expected = lower_type_ref_with_aliases(ty.as_ref().unwrap(), type_aliases)?;
@@ -263,7 +269,7 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
                 allow_async_calls: false,
             })?;
             let inferred = infer_nir_expr_type(&lowered, bindings, signatures, struct_table);
-            let final_type = resolve_declared_or_inferred(name, expected, inferred)?;
+            let final_type = resolve_declared_or_inferred(source_name, expected, inferred)?;
             bindings.insert(name.clone(), final_type.clone());
             NirStmt::Const {
                 name: name.clone(),
@@ -354,19 +360,21 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
                 })?,
             }
         }
-        AstStmt::Match { value, arms } => lower_match_stmt_with_async(MatchStmtLoweringInput {
-            value,
-            arms,
-            current_domain,
-            current_function_is_async,
-            bindings,
-            module_consts,
-            return_type,
-            type_aliases,
-            signatures,
-            struct_table,
-            allow_non_exhaustive_enum_fallthrough: true,
-        })?,
+        AstStmt::Match { value, arms } => {
+            return lower_match_stmt_with_async(MatchStmtLoweringInput {
+                value,
+                arms: &scope_single_arm(arms, bindings),
+                current_domain,
+                current_function_is_async,
+                bindings,
+                module_consts,
+                return_type,
+                type_aliases,
+                signatures,
+                struct_table,
+                allow_non_exhaustive_enum_fallthrough: true,
+            })
+        }
         AstStmt::While { condition, body } => {
             let mut loop_bindings = bindings.clone();
             NirStmt::While {
@@ -446,7 +454,8 @@ pub(super) fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<NirS
             "internal error: destructuring let must be lowered through statement-sequence lowering"
                 .to_owned(),
         ),
-    })
+    };
+    Ok(vec![lowered])
 }
 
 pub(super) struct StmtSequenceLoweringInput<'a> {
@@ -555,7 +564,7 @@ pub(super) fn lower_stmt_sequence_with_async(
             struct_table,
         });
     }
-    Ok(vec![lower_stmt_with_async(StmtLoweringInput {
+    lower_stmt_with_async(StmtLoweringInput {
         stmt,
         current_domain,
         current_function_is_async,
@@ -565,5 +574,5 @@ pub(super) fn lower_stmt_sequence_with_async(
         type_aliases,
         signatures,
         struct_table,
-    })?])
+    })
 }

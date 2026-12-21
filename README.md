@@ -31,7 +31,7 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 ## Current Line
 
 The repository is on `beta-0.20.*`. Git history is authoritative; Cargo and protocol versions are independent.
-See the [release notes](site/beta-0.20.8.html), [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
+See the [release notes](site/beta-0.20.9.html), [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
 [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md) and [versioning index](docs/versioning/README.md).
 Run `bash scripts/check-mock-device.sh` for the [three-device NSB pipeline](examples/device_window_pipeline.ns),
 [ordered delivery](docs/reference/nustar-capability-split-boundary.md#continuous-frames) and [explicit Buffer return](docs/reference/nustar-capability-split-boundary.md#explicit-buffer-return).
@@ -39,8 +39,8 @@ The [Metal window check](docs/reference/nuis-development-tensor-mainline.md#desk
 
 The mainline is **ns-nova application-led development**. The formal staged self-hosting migration line
 moves compiler modules to Nuis as they become independently testable.
-The [frontend check](scripts/check-frontend-generations.sh) compares two generations of sixteen Nuis components with Rust stage0.
-Nuis drives [infix grouping](docs/reference/nuis-bootstrap-frontend-components.md#infix-grouping), [postfix chains](docs/reference/nuis-bootstrap-frontend-components.md#postfix-chains), [fields](docs/reference/nuis-bootstrap-frontend-components.md#declaration-fields), [signatures](docs/reference/nuis-bootstrap-frontend-components.md#signature-lists), [type references](docs/reference/nuis-bootstrap-frontend-components.md#type-references) and [enum variants](docs/reference/nuis-bootstrap-frontend-components.md#enum-variants). Rust stores the AST, checks types and lowers the project.
+The [frontend check](scripts/check-frontend-generations.sh) compares two generations of nineteen Nuis components with Rust stage0.
+Nuis drives [infix grouping](docs/reference/nuis-bootstrap-frontend-components.md#infix-grouping), [postfix chains](docs/reference/nuis-bootstrap-frontend-components.md#postfix-chains), [fields](docs/reference/nuis-bootstrap-frontend-components.md#declaration-fields), [signatures](docs/reference/nuis-bootstrap-frontend-components.md#signature-lists), [type references](docs/reference/nuis-bootstrap-frontend-components.md#type-references), [enum variants](docs/reference/nuis-bootstrap-frontend-components.md#enum-variants), [attribute arguments](docs/reference/nuis-bootstrap-frontend-components.md#attribute-arguments), [`match` arms](docs/reference/nuis-bootstrap-frontend-components.md#match-arms) and [patterns](docs/reference/nuis-bootstrap-frontend-components.md#match-patterns). Rust stores the AST, validates attributes and types and lowers the project.
 This is not yet a self-hosted compiler, stable public API or production-ready engine.
 
 Start with the [mainline map](docs/current-mainline-map.md), [development tensor](docs/reference/nuis-development-tensor.md),

@@ -3,6 +3,32 @@ use crate::frontend::parse_nuis_module;
 use std::collections::BTreeMap;
 
 #[test]
+fn empty_match_and_if_success_arms_return_from_the_helper_not_the_caller() {
+    for branch in [
+        "match n { 1 | 2 if n < 2 => {} _ => { return 20 + n; } }",
+        "if n == 1 {} else { return 20 + n; }",
+    ] {
+        for (n, expected) in [(1, 13), (2, 24), (3, 25)] {
+            let source = format!(
+                "mod cpu Main {{
+                    fn score(n: i64) -> i64 {{ {branch} return 10 + n; }}
+                    fn main() -> i64 {{ return score({n}) + 2; }}
+                }}"
+            );
+            let yir = crate::pipeline::compile_source(&source).unwrap().yir;
+            let trace = yir_exec::execute_module(&yir).unwrap();
+            let main = yir.functions.iter().find(|f| f.name == "main").unwrap();
+            let result = main.result.as_ref().unwrap();
+            assert_eq!(
+                trace.values[&result.node],
+                yir_core::Value::Int(expected),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
 fn lowers_guard_return_with_async_survivor_binding_once() {
     let module = parse_nuis_module(
         r#"

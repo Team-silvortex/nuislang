@@ -105,9 +105,22 @@ pub(crate) const DEV_TENSOR_LANGUAGE_DRIFT_CHECKS: &[DevTensorDriftCheckSpec] = 
         id: "language-named-enum-pattern-tagged-field-projection",
         path: "tools/nuisc/src/frontend/match_pattern_lowering.rs",
         required_patterns: &[
-            "let is_enum_variant =",
+            "parent == scrutinee.name",
+            "pattern_variant(&lowered_pattern_ty, value_ty)",
+            "pattern_field(lowered_value, variant, field_name)",
+            "pattern_field(lowered_value, variant, &field.name)",
             "NirExpr::VariantIs",
-            "NirExpr::VariantFieldAccess",
+            "Some(tag) => NirExpr::VariantFieldAccess",
+            "None => NirExpr::FieldAccess",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "language-pattern-payload-projection-regression",
+        path: "tools/nuisc/src/frontend/tests_match_wildcards.rs",
+        required_patterns: &[
+            "single_field_struct_payloads_use_ordinary_fields_even_through_aliases",
+            "skipped_variant_never_projects_its_payload_even_in_nested_fallbacks",
+            "a_partial_payload_does_not_make_a_match_exhaustive",
         ],
     },
     DevTensorDriftCheckSpec {

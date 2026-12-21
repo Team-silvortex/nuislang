@@ -1,0 +1,14 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  type Alias<T> = Just<T>;
+  struct Just<T> { value: T }
+
+  fn main() -> i64 {
+    let p = Alias<i64>(host_argv_count());
+    match p {
+      Alias<i64>(0 | 1) => { return 41; }
+      Just<i64>(payload) if payload == 2 => { return 40 + payload; }
+      _ => { return 9; }
+    }
+  }
+}

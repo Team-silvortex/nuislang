@@ -1,0 +1,18 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  enum Event { Idle, Code(i64) }
+  enum Packet { Number(i64) }
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let event: Event = Event.Code(n);
+    let packet: Packet = Packet.Number(n + 37);
+    let decoded: i64 = match packet {
+      Packet.Number(inner) => { let extra: i64 = 3; inner + extra }
+    };
+    match event {
+      Event.Idle => { return 51; }
+      Event.Code(_) => { return decoded; }
+      _ => { return 90; }
+    }
+  }
+}

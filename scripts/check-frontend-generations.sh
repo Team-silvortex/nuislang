@@ -57,6 +57,12 @@ source "$root/scripts/bootstrap/signature-lists.sh"
 source "$root/scripts/bootstrap/type-reference.sh"
 # shellcheck source=bootstrap/enum-variants.sh
 source "$root/scripts/bootstrap/enum-variants.sh"
+# shellcheck source=bootstrap/attribute-arguments.sh
+source "$root/scripts/bootstrap/attribute-arguments.sh"
+# shellcheck source=bootstrap/match-arms.sh
+source "$root/scripts/bootstrap/match-arms.sh"
+# shellcheck source=bootstrap/match-patterns.sh
+source "$root/scripts/bootstrap/match-patterns.sh"
 count=0
 for source in tools/nuisc/components/*.ns; do
     name=$(basename "$source" .ns)
@@ -161,6 +167,27 @@ for source in tools/nuisc/components/*.ns; do
         for marker in "${enum_variant_markers[@]}"; do
             grep -Fxq "$marker" "$native/log" || {
                 echo "missing enum variant action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == attribute_arguments ]]; then
+        for marker in "${attribute_argument_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing attribute argument action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == match_arms ]]; then
+        for marker in "${match_arm_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing match arm action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == match_patterns ]]; then
+        for marker in "${match_pattern_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing match pattern action while manufacturing $name: $marker" >&2; exit 1;
             }
         done
     fi

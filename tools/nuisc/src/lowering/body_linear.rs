@@ -171,6 +171,17 @@ fn lower_stmts(
                 )? {
                     return Ok(Some(returned));
                 }
+                // An empty success arm falls through to the immediately following
+                // return. Reuse the two-return lowering, not a guard that could
+                // accidentally exit an inlined helper's caller.
+                let tail = &stmts[index + 1..];
+                let then_body = if then_body.is_empty()
+                    && can_join_scalar_returns(condition, tail, else_body, state, bindings)
+                {
+                    tail
+                } else {
+                    then_body
+                };
                 if let Some(returned) = lower_if_stmt(
                     condition,
                     then_body,
@@ -218,6 +229,50 @@ fn lower_stmts(
     }
 
     Ok(None)
+}
+
+fn can_join_scalar_returns(
+    condition: &NirExpr,
+    tail: &[NirStmt],
+    other: &[NirStmt],
+    state: &LoweringState<'_>,
+    bindings: &BTreeMap<String, String>,
+) -> bool {
+    let ([NirStmt::Return(Some(left))], [NirStmt::Return(Some(right))]) = (tail, other) else {
+        return false;
+    };
+    let result = state
+        .call_stack
+        .last()
+        .and_then(|name| state.function_map.get(name.as_str()))
+        .and_then(|function| function.return_type.as_ref());
+    if !result.is_some_and(|ty| !ty.is_optional && (ty.is_integer_scalar() || ty.is_bool_scalar()))
+    {
+        return false;
+    }
+    local_select_inputs([condition, left, right], bindings)
+}
+
+// A select may materialize both operands. Purity alone would also admit
+// checked arithmetic, calls and reads through borrowed resources.
+fn local_select_inputs(inputs: [&NirExpr; 3], bindings: &BTreeMap<String, String>) -> bool {
+    let mut pending = Vec::from(inputs);
+    while let Some(value) = pending.pop() {
+        match value {
+            NirExpr::Bool(_) | NirExpr::Int(_) => {}
+            NirExpr::Var(name) if bindings.contains_key(name) => {}
+            NirExpr::Binary { op, lhs, rhs } => {
+                use NirBinaryOp::*;
+                match op {
+                    Div | Rem => return false,
+                    Add | Sub | Mul | Eq | Ne | Lt | Le | Ge | Gt | And | Or | Xor => {}
+                }
+                pending.extend([lhs.as_ref(), rhs.as_ref()]);
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 fn lower_early_return_continuation_if(
@@ -272,4 +327,43 @@ fn lower_early_return_continuation_if(
         tail_return_name,
         state,
     )?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scalar_fallthrough_never_speculates_reads_calls_or_checked_arithmetic() {
+        let bindings = BTreeMap::from([("n".to_owned(), "arg_n".to_owned())]);
+        let n = NirExpr::Var("n".into());
+        let binary = |op, operand| NirExpr::Binary {
+            op,
+            lhs: Box::new(n.clone()),
+            rhs: Box::new(operand),
+        };
+        let condition = binary(NirBinaryOp::Gt, NirExpr::Int(1));
+        let sum = binary(NirBinaryOp::Add, NirExpr::Int(40));
+        assert!(local_select_inputs([&condition, &sum, &n], &bindings));
+        for value in [
+            NirExpr::Var("unbound".into()),
+            NirExpr::SessionInputByte(Box::new(n.clone())),
+            NirExpr::LoadAt {
+                buffer: Box::new(NirExpr::Var("buffer".into())),
+                index: Box::new(n.clone()),
+            },
+            NirExpr::Call {
+                callee: "read".into(),
+                args: vec![n.clone()],
+            },
+            binary(NirBinaryOp::Div, n.clone()),
+            binary(NirBinaryOp::Rem, n.clone()),
+        ] {
+            let nested = binary(NirBinaryOp::Add, value);
+            let test = binary(NirBinaryOp::Eq, nested.clone());
+            assert!(!local_select_inputs([&test, &n, &sum], &bindings));
+            assert!(!local_select_inputs([&condition, &nested, &sum], &bindings));
+            assert!(!local_select_inputs([&condition, &sum, &nested], &bindings));
+        }
+    }
 }

@@ -11,6 +11,26 @@ use super::super::{
 
 pub(super) type MatchPatternConditionAndBindings = (NirExpr, Vec<(String, NirTypeRef, NirExpr)>);
 
+// Payload syntax is also shorthand for an ordinary single-field struct.
+// Only narrowing an enum to a variant needs a tag and a guarded projection.
+fn pattern_variant<'a>(ty: &'a NirTypeRef, scrutinee: &NirTypeRef) -> Option<&'a str> {
+    let (parent, _) = ty.name.rsplit_once('.')?;
+    (parent == scrutinee.name).then_some(ty.name.as_str())
+}
+
+fn pattern_field(value: &NirExpr, variant: Option<&str>, name: &str) -> NirExpr {
+    let base = Box::new(value.clone());
+    let field = name.to_owned();
+    match variant {
+        Some(tag) => NirExpr::VariantFieldAccess {
+            base,
+            variant: tag.to_owned(),
+            field,
+        },
+        None => NirExpr::FieldAccess { base, field },
+    }
+}
+
 pub(super) fn lower_match_pattern_condition_and_bindings(
     pattern: &AstMatchPattern,
     lowered_value: &NirExpr,
@@ -19,9 +39,9 @@ pub(super) fn lower_match_pattern_condition_and_bindings(
     struct_table: &BTreeMap<String, NirStructDef>,
 ) -> Result<MatchPatternConditionAndBindings, String> {
     match (pattern, value_ty.scalar_kind()) {
-        (AstMatchPattern::Wildcard, _) => {
-            unreachable!("wildcard pattern should be handled before lowering")
-        }
+        // Only a final unguarded wildcard is removed as the fallback. A
+        // guarded wildcard or an ignored tuple slot matches without binding.
+        (AstMatchPattern::Wildcard, _) => Ok((NirExpr::Bool(true), Vec::new())),
         (AstMatchPattern::Bool(true), Some(nuis_semantics::model::NirScalarKind::Bool)) => {
             Ok((lowered_value.clone(), Vec::new()))
         }
@@ -173,24 +193,21 @@ pub(super) fn lower_match_pattern_condition_and_bindings(
             let field = &definition.fields[0];
             let field_ty =
                 instantiate_struct_field_type(&lowered_pattern_ty, definition, &field.ty);
+            let variant = pattern_variant(&lowered_pattern_ty, value_ty);
+            let field_expr = pattern_field(lowered_value, variant, &field.name);
+            let (payload_condition, bindings) = lower_match_pattern_condition_and_bindings(
+                payload,
+                &field_expr,
+                &field_ty,
+                type_aliases,
+                struct_table,
+            )?;
+            let Some(tag) = variant else {
+                return Ok((payload_condition, bindings));
+            };
             let variant_condition = NirExpr::VariantIs {
                 base: Box::new(lowered_value.clone()),
-                variant: lowered_pattern_ty.name.clone(),
-            };
-            let field_expr = NirExpr::VariantFieldAccess {
-                base: Box::new(lowered_value.clone()),
-                variant: lowered_pattern_ty.name.clone(),
-                field: field.name.clone(),
-            };
-            let (payload_condition, bindings) = match payload.as_ref() {
-                AstMatchPattern::Wildcard => (NirExpr::Bool(true), Vec::new()),
-                other => lower_match_pattern_condition_and_bindings(
-                    other,
-                    &field_expr,
-                    &field_ty,
-                    type_aliases,
-                    struct_table,
-                )?,
+                variant: tag.to_owned(),
             };
             Ok((
                 match payload_condition {
@@ -229,17 +246,14 @@ pub(super) fn lower_match_pattern_condition_and_bindings(
                     lowered_pattern_ty.render()
                 )
             })?;
-            let is_enum_variant = lowered_pattern_ty
-                .name
-                .rsplit_once('.')
-                .is_some_and(|(parent, _)| parent == value_ty.name);
+            let variant = pattern_variant(&lowered_pattern_ty, value_ty);
             if fields.is_empty() {
                 if definition.fields.is_empty() {
                     return Ok((
-                        if is_enum_variant {
+                        if let Some(tag) = variant {
                             NirExpr::VariantIs {
                                 base: Box::new(lowered_value.clone()),
-                                variant: lowered_pattern_ty.name,
+                                variant: tag.to_owned(),
                             }
                         } else {
                             NirExpr::Bool(true)
@@ -253,10 +267,10 @@ pub(super) fn lower_match_pattern_condition_and_bindings(
                 ));
             }
             let mut conditions = Vec::new();
-            if is_enum_variant {
+            if let Some(tag) = variant {
                 conditions.push(NirExpr::VariantIs {
                     base: Box::new(lowered_value.clone()),
-                    variant: lowered_pattern_ty.name.clone(),
+                    variant: tag.to_owned(),
                 });
             }
             let mut bindings = Vec::new();
@@ -273,18 +287,7 @@ pub(super) fn lower_match_pattern_condition_and_bindings(
                         field_name
                     )
                 })?;
-                let field_expr = if is_enum_variant {
-                    NirExpr::VariantFieldAccess {
-                        base: Box::new(lowered_value.clone()),
-                        variant: lowered_pattern_ty.name.clone(),
-                        field: field_name.clone(),
-                    }
-                } else {
-                    NirExpr::FieldAccess {
-                        base: Box::new(lowered_value.clone()),
-                        field: field_name.clone(),
-                    }
-                };
+                let field_expr = pattern_field(lowered_value, variant, field_name);
                 let field_ty =
                     instantiate_struct_field_type(&lowered_pattern_ty, definition, &field_def.ty);
                 let (field_condition, field_bindings) = lower_match_pattern_condition_and_bindings(
@@ -294,7 +297,7 @@ pub(super) fn lower_match_pattern_condition_and_bindings(
                     type_aliases,
                     struct_table,
                 )?;
-                if !is_enum_variant || !matches!(field_condition, NirExpr::Bool(true)) {
+                if variant.is_none() || !matches!(field_condition, NirExpr::Bool(true)) {
                     conditions.push(field_condition);
                 }
                 bindings.extend(field_bindings);

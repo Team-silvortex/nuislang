@@ -193,6 +193,9 @@ pub fn render_ast(module: &AstModule) -> String {
                             .as_ref()
                             .map(|guard| format!("{pattern} if {}", render_ast_expr(guard)))
                             .unwrap_or(pattern);
+                        if arm.body.is_empty() {
+                            out.push_str(&format!("      arm {guarded_pattern} {{}}\n"));
+                        }
                         for stmt in &arm.body {
                             out.push_str(&format!(
                                 "      arm {} {}\n",

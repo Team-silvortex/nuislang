@@ -1,7 +1,7 @@
 # Compiler ownership slices: source spans, comparisons and token records
 
 A seeded compiler can use Nuis to scan source, recognize operators, group
-infix expressions, parse postfix chains, fields, [type lists](nuis-bootstrap-frontend-components.md#generic-and-tuple-lists), [signatures](nuis-bootstrap-frontend-components.md#signature-lists), [type references](nuis-bootstrap-frontend-components.md#type-references) and [enum variants](nuis-bootstrap-frontend-components.md#enum-variants),
+infix expressions, parse postfix chains, fields, [type lists](nuis-bootstrap-frontend-components.md#generic-and-tuple-lists), [signatures](nuis-bootstrap-frontend-components.md#signature-lists), [type references](nuis-bootstrap-frontend-components.md#type-references), [enum variants](nuis-bootstrap-frontend-components.md#enum-variants), [attribute arguments](nuis-bootstrap-frontend-components.md#attribute-arguments), [match arms](nuis-bootstrap-frontend-components.md#match-arms) and [patterns](nuis-bootstrap-frontend-components.md#match-patterns),
 and write the token stream. Cargo builds the Rust host. The independent reader still checks the stream against source.
 See [Frontend components](nuis-bootstrap-frontend-components.md) for the private interfaces, input bounds and division of work.
 The CPU checks below exercise the selected path and the default Rust compiler.
@@ -96,7 +96,7 @@ not select a result after both arms have run.
 The [literal probe](../../scripts/bootstrap/fixtures/literal_fields.ns) requires [seven actions](nuis-bootstrap-frontend-components.md#struct-literal-fields) during check and cold compile.
 Compare the AST, remaining handoff, LLVM, fourteen rejections, `BA`/47 and silent skip/13.
 The [declaration probe](../../scripts/bootstrap/declaration-fields.sh) checks [struct and variant fields](nuis-bootstrap-frontend-components.md#declaration-fields), prefixes, twenty diagnostics, matching documentation and native exits 55, 68 and 81.
-The [enum probe](../../scripts/bootstrap/enum-variants.sh) checks all three payload forms, ordered docs, 36 diagnostics and native exits 17, 63 and 87.
+The [enum probe](../../scripts/bootstrap/enum-variants.sh) checks all three payload forms, ordered docs, 36 diagnostics and native exits 17, 63 and 87. The [attribute probe](../../scripts/bootstrap/attribute-arguments.sh) checks 40 diagnostics, the export wrapper and exits 18, 31 and 44. The [match probe](../../scripts/bootstrap/match-arms.sh) checks both block forms, 51 diagnostics and exits 14, 27 and 50. The [pattern probe](../../scripts/bootstrap/match-patterns.sh) adds 30 matching diagnostics and five applications with three argument counts each.
 The [type list probes](../../scripts/bootstrap/type-lists.sh) check 28 diagnostics, AST/NIR dumps, specializations and exits 58/71/84 and 34/47/60.
 The [signature probes](../../scripts/bootstrap/signature-lists.sh) check 42 diagnostics, ordered bounds, typed parameters and exits 48/61/74 and 48/57/66.
 The [type reference probes](../../scripts/bootstrap/type-reference.sh) check 40 diagnostics, nested optional references, a live node and error propagation with exits 49/60/71 and 12/73/26.
@@ -1974,7 +1974,7 @@ comparisons and all six arithmetic and XOR operators. It must also shift,
 reduce a tie and reduce a tighter pending operator through `infix_step_v1`.
 Candidate 1 must use its own named call, member probe, field reduction and all four
 argument decisions in `postfix.ns`, seven actions in `literal_fields.ns`, ten in
-`declaration_fields.ns`, fourteen in `type_lists.ns`, 21 in `signature_lists.ns`, eight in `type_reference.ns` and ten in `enum_variants.ns`.
+`declaration_fields.ns`, fourteen in `type_lists.ns`, 21 in `signature_lists.ns`, eight in `type_reference.ns`, ten in `enum_variants.ns`, six in `attribute_arguments.ns`, seven in `match_arms.ns` and 15 pattern and alternative markers in `match_patterns.ns`.
 Both strict showcase builds exercise indexing, `?`, calls, methods, fields, bounds, type lists, function parameters, type references and unit variants.
 All three infix decisions are required again in the strict showcase. The candidate must
 recognize both `==` and `!=` while manufacturing the equality component and

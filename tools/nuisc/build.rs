@@ -98,6 +98,12 @@ fn main() {
         ("signature_lists", "nuis_fn_signature_step_v1"),
         ("type_reference", "nuis_fn_type_reference_step_v1"),
         ("enum_variants", "nuis_fn_enum_variant_step_v1"),
+        ("attribute_arguments", "nuis_fn_attribute_argument_step_v1"),
+        ("match_arms", "nuis_fn_match_arm_step_v1"),
+        (
+            "match_patterns",
+            "nuis_fn_match_pattern_step_v1,nuis_fn_match_alternative_v1",
+        ),
         ("quoted_string", "nuis_fn_quoted_string_span_v1"),
         ("string_unescape", "nuis_fn_string_unescape_v1"),
     ] {

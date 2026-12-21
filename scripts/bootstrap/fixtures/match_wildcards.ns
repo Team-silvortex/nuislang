@@ -1,0 +1,16 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let answer: i64 = match n {
+      _ => { let value: i64 = n + 14; value + 5 }
+    };
+    match n { _ => {} }
+    let pair: (i64, i64) = (n, answer);
+    match pair {
+      (_, (value),) if value == 20 => { return value + 1; }
+      _ if n == 2 => { return answer * 2; }
+      _ => { return answer * 4; }
+    }
+  }
+}

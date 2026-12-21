@@ -1,0 +1,20 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  struct Inner { tag: i64, ready: bool }
+  struct Packet<T> { header: T, value: i64 }
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let base: i64 = match n {
+      1 | 2..=3 => { 20 }
+      _ => { 60 }
+    };
+    let p: Packet<Inner> = Packet<Inner> {
+      header: Inner { tag: n, ready: true }, value: base + n,
+    };
+    match p {
+      Packet<Inner> { header: { tag: 1 | 2, ready: true }, value: bound }
+          if bound == 21 || bound == 22 => { return bound + 3; }
+      _ => { return base + n + 20; }
+    }
+  }
+}

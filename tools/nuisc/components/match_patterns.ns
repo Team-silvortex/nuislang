@@ -1,0 +1,106 @@
+/// The host keeps token storage. A word is -2, '_' is -3, true/false
+/// are -4 and an integer is -5. Other non-symbols (including EOF) are -1.
+mod cpu Main {
+  @export(name = "nuis_match_pattern_step_v1")
+  fn match_pattern_step_v1(site: i64, token: i64, next: i64, after: i64) -> i64 {
+    const wildcard: i64 = 1;
+    const boolean: i64 = 2;
+    const binding: i64 = 3;
+    const typed: i64 = 4;
+    const integer: i64 = 5;
+    const range: i64 = 6;
+    const paren: i64 = 7;
+    const fields: i64 = 8;
+    const payload: i64 = 9;
+    const unit: i64 = 10;
+    const field: i64 = 11;
+    const comma: i64 = 12;
+    const end_fields: i64 = 13;
+    const group: i64 = 14;
+    const element: i64 = 15;
+    const trailing: i64 = 16;
+    const end_tuple: i64 = 17;
+    const bad_pattern: i64 = 18;
+    const bad_type: i64 = 19;
+
+    if site == 0 {
+      if token == -3 { return wildcard; }
+      if token == -4 { return boolean; }
+      if token == -2 {
+        // An ordinary name binds unless a shape, type list or path follows.
+        if next == 123 || next == 40 || next == 60 || next == 46 { return typed; }
+        return binding;
+      }
+      if token == -5 {
+        if next == 46 && after == 46 { return range; }
+        return integer;
+      }
+      if token == 40 { return paren; }
+      if token == 123 { return fields; }
+      return bad_pattern;
+    }
+    // After a type, only a qualified path can stand alone as a unit variant.
+    if site == 1 || site == 2 {
+      if token == 123 { return fields; }
+      if token == 40 { return payload; }
+      if site == 2 { return unit; }
+      return bad_type;
+    }
+    // The field list accepts adjacent fields and a single trailing comma.
+    if site == 3 || site == 4 {
+      if token == 125 { return end_fields; }
+      if site == 4 && token == 44 { return comma; }
+      return field;
+    }
+    // After the first item, a comma distinguishes (p,) from (p).
+    if site == 5 || site == 6 {
+      if token == 44 {
+        if next == 41 { return trailing; }
+        return element;
+      }
+      if site == 5 { return group; }
+      return end_tuple;
+    }
+    return -1;
+  }
+
+  /// Track a forbidden member until the entire list has parsed. A malformed
+  /// later pattern must win over the diagnostic for an earlier '_' or binding.
+  @export(name = "nuis_match_alternative_v1")
+  fn match_alternative_v1(field: i64, previous: i64, member: i64, token: i64, next: i64) -> i64 {
+    const more: i64 = 1;
+    const pending_error: i64 = 2;
+    const single: i64 = 3;
+    const alternatives: i64 = 4;
+    const reject: i64 = 5;
+
+    if field < 0 || field > 1 { return -1; }
+    if previous < 0 || previous > pending_error { return -1; }
+    if member < 0 || member > 2 { return -1; }
+    // 1 is a direct wildcard, 2 a direct binding, 0 any other complete pattern.
+    let forbidden: bool = previous == pending_error || member == 1 || (field == 1 && member == 2);
+    if token == 124 && next != 124 {
+      if forbidden { return pending_error; }
+      return more;
+    }
+    if previous == 0 { return single; }
+    if forbidden { return reject; }
+    return alternatives;
+  }
+
+  struct Packet { tag: i64, value: i64, ready: bool }
+
+  fn main() -> i64 {
+    let tag: i64 = match match_pattern_step_v1(0, -5, 46, 46) {
+      5 | 6 => { 2 },
+      _ => { 0 },
+    };
+    let p: Packet = Packet { tag: tag, value: 2, ready: true };
+    match p {
+      Packet { tag: 1 | 2, value: bound, ready: true } if bound == 2 || bound == 3 => {
+        return match_alternative_v1(1, 0, bound, 124, 124) - 3;
+      }
+      _ => { return 1; }
+    }
+  }
+}

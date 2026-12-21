@@ -15,14 +15,17 @@ use super::{
 mod match_lowering_input;
 #[path = "match_pattern_lowering.rs"]
 mod match_pattern_lowering;
+#[path = "match_scope.rs"]
+mod match_scope;
 pub(super) use match_lowering_input::MatchStmtLoweringInput;
 use match_pattern_lowering::{
     lower_match_pattern_condition_and_bindings, lower_pattern_type_for_scrutinee,
 };
+pub(super) use match_scope::{scope_single_arm, source_binding_name};
 
 pub(super) fn lower_match_stmt_with_async(
     input: MatchStmtLoweringInput<'_>,
-) -> Result<NirStmt, String> {
+) -> Result<Vec<NirStmt>, String> {
     let MatchStmtLoweringInput {
         value,
         arms,
@@ -107,7 +110,7 @@ pub(super) fn lower_match_stmt_with_async(
         let mut wildcard_bindings = bindings.clone();
         let else_body = lower_block!(&arms[wildcard_index].body, &mut wildcard_bindings)?;
         (&arms[..wildcard_index], else_body)
-    } else if is_exhaustive_enum_match(arms, &value_ty, type_aliases, struct_table)? {
+    } else if check_match_coverage(arms, true, &value_ty, type_aliases, struct_table)? {
         let (last_arm, arms_to_lower) = arms
             .split_last()
             .ok_or_else(|| "internal error: exhaustive match has no arms".to_owned())?;
@@ -131,7 +134,7 @@ pub(super) fn lower_match_stmt_with_async(
         else_body.extend(lower_block!(&last_arm.body, &mut last_bindings)?);
         (arms_to_lower, else_body)
     } else if allow_non_exhaustive_in_unit_context
-        && is_non_exhaustive_enum_match(arms, &value_ty, type_aliases, struct_table)?
+        && check_match_coverage(arms, false, &value_ty, type_aliases, struct_table)?
     {
         (arms, Vec::new())
     } else {
@@ -199,29 +202,29 @@ pub(super) fn lower_match_stmt_with_async(
         }];
     }
 
-    let lowered_match = else_body
-        .into_iter()
-        .next()
-        .ok_or_else(|| "internal error: lowered empty `match` body".to_owned())?;
+    // With only a fallback (including a single exhaustive variant) there
+    // is no enclosing if. Preserve every binding, effect and terminal.
     if let Some(hoisted_scrutinee) = hoisted_scrutinee {
-        Ok(NirStmt::If {
+        else_body.insert(0, hoisted_scrutinee);
+        Ok(vec![NirStmt::If {
             condition: NirExpr::Bool(true),
-            then_body: vec![hoisted_scrutinee, lowered_match],
+            then_body: else_body,
             else_body: Vec::new(),
-        })
+        }])
     } else {
-        Ok(lowered_match)
+        Ok(else_body)
     }
 }
 
-fn is_exhaustive_enum_match(
+fn check_match_coverage(
     arms: &[AstMatchArm],
+    require_exhaustive: bool,
     value_ty: &NirTypeRef,
     type_aliases: &BTreeMap<String, AstTypeAlias>,
     struct_table: &BTreeMap<String, NirStructDef>,
 ) -> Result<bool, String> {
     if value_ty.scalar_kind() == Some(NirScalarKind::Bool) {
-        return match_bool_pattern_coverage(arms, /*require_exhaustive=*/ true);
+        return match_bool_pattern_coverage(arms, require_exhaustive);
     }
     if arms.is_empty() || arms.iter().any(|arm| arm.guard.is_some()) {
         return Ok(false);
@@ -242,57 +245,58 @@ fn is_exhaustive_enum_match(
         } else {
             parent_name = Some(parent);
         }
-        variants.insert(variant);
-    }
-
-    let Some(parent_name) = parent_name else {
-        return Ok(false);
-    };
-
-    let all_variants = exhaustive_enum_variants(&parent_name, struct_table);
-    Ok(variants == all_variants)
-}
-
-fn is_non_exhaustive_enum_match(
-    arms: &[AstMatchArm],
-    value_ty: &NirTypeRef,
-    type_aliases: &BTreeMap<String, AstTypeAlias>,
-    struct_table: &BTreeMap<String, NirStructDef>,
-) -> Result<bool, String> {
-    if value_ty.scalar_kind() == Some(NirScalarKind::Bool) {
-        return match_bool_pattern_coverage(arms, /*require_exhaustive=*/ false);
-    }
-    if arms.is_empty() || arms.iter().any(|arm| arm.guard.is_some()) {
-        return Ok(false);
-    }
-
-    let mut parent_name: Option<String> = None;
-    let mut variants = BTreeSet::new();
-    for arm in arms {
-        let Some((parent, variant)) =
-            exhaustive_enum_variant_name(&arm.pattern, value_ty, type_aliases)?
-        else {
-            return Ok(false);
-        };
-        if let Some(existing) = parent_name.as_ref() {
-            if existing != &parent {
-                return Ok(false);
-            }
-        } else {
-            parent_name = Some(parent);
+        if covers_variant_fields(&arm.pattern, type_aliases)? {
+            variants.insert(variant);
         }
-        variants.insert(variant);
     }
 
     let Some(parent_name) = parent_name else {
         return Ok(false);
     };
+
     let all_variants = exhaustive_enum_variants(&parent_name, struct_table);
     if all_variants.is_empty() {
         return Ok(false);
     }
+    Ok((variants == all_variants) == require_exhaustive)
+}
 
-    Ok(variants.len() < all_variants.len())
+// Only a whole variant may become an unconditional fallback. A tag alone
+// does not prove that a literal, range or nested variant also matches.
+fn covers_variant_fields(
+    pattern: &AstMatchPattern,
+    aliases: &BTreeMap<String, AstTypeAlias>,
+) -> Result<bool, String> {
+    let mut pending = Vec::new();
+    match pattern {
+        AstMatchPattern::PayloadStruct { payload, .. } => pending.push(payload.as_ref()),
+        AstMatchPattern::StructFields { fields, .. } => {
+            pending.extend(fields.iter().map(|(_, p)| p))
+        }
+        _ => return Ok(false),
+    }
+    while let Some(pattern) = pending.pop() {
+        match pattern {
+            AstMatchPattern::Wildcard | AstMatchPattern::Bind(_) => {}
+            AstMatchPattern::Tuple(items) => pending.extend(items),
+            AstMatchPattern::StructFields { type_ref, fields } => {
+                if let Some(ty) = type_ref {
+                    if resolve_ast_type_ref_aliases(ty, aliases)?
+                        .name
+                        .contains('.')
+                    {
+                        return Ok(false);
+                    }
+                }
+                pending.extend(fields.iter().map(|(_, p)| p));
+            }
+            AstMatchPattern::Or(items)
+                if items.contains(&AstMatchPattern::Bool(true))
+                    && items.contains(&AstMatchPattern::Bool(false)) => {}
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 fn exhaustive_enum_variant_name(

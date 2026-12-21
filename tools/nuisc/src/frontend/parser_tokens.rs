@@ -69,6 +69,7 @@ impl Parser {
         matches!(self.tokens.get(self.cursor), Some(Token::DocComment(_)))
     }
 
+    #[cfg(any(not(nuis_token_hex_native), test))]
     pub(super) fn peek_symbol_pair(&self, first: char, second: char) -> bool {
         matches!(self.tokens.get(self.cursor), Some(Token::Symbol(actual)) if *actual == first)
             && matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol(actual)) if *actual == second)

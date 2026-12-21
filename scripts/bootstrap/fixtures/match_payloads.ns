@@ -1,0 +1,18 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  enum Event { Idle, Code(i64), Pair { tag: i64, value: i64 } }
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let idle: Event = Event.Idle;
+    let active: Event = Event.Code(n);
+    let base: i64 = match idle {
+      Event.Pair { tag: 1 | 2, value: v } => { v + 80 }
+      _ => { 40 }
+    };
+    match active {
+      Event.Idle | Event.Code(1 | 2) => { return base + n; }
+      Event.Code(_) => { return base + 30; }
+      _ => { return 90; }
+    }
+  }
+}

@@ -425,9 +425,27 @@ impl Parser {
         self.expect_word("match")?;
         let value = self.parse_match_scrutinee_expr()?;
         self.expect_symbol('{')?;
+        let arms = self.parse_match_arms(allow_tail_expr_in_arm)?;
+        self.expect_symbol('}')?;
+        Ok((value, arms))
+    }
+
+    #[cfg(not(nuis_token_hex_native))]
+    pub(super) fn parse_match_arms(
+        &mut self,
+        allow_tail_expr_in_arm: bool,
+    ) -> Result<Vec<AstMatchArm>, String> {
+        self.parse_reference_match_arms(allow_tail_expr_in_arm)
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_match_arms(
+        &mut self,
+        allow_tail_expr_in_arm: bool,
+    ) -> Result<Vec<AstMatchArm>, String> {
         let mut arms = Vec::new();
         while !self.peek_symbol('}') {
-            let pattern = self.parse_match_pattern()?;
+            let pattern = self.parse_reference_match_pattern()?;
             let guard = if self.peek_word("if") {
                 self.expect_word("if")?;
                 Some(self.parse_condition_expr()?)
@@ -450,8 +468,7 @@ impl Parser {
                 self.expect_symbol(',')?;
             }
         }
-        self.expect_symbol('}')?;
-        Ok((value, arms))
+        Ok(arms)
     }
 
     pub(super) fn parse_match_scrutinee_expr(&mut self) -> Result<AstExpr, String> {

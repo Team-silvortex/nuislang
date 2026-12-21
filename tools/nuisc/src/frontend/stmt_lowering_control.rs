@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use nuis_semantics::model::AstMatchArm;
 
-use super::match_lowering::{lower_match_stmt_with_async, MatchStmtLoweringInput};
+use super::match_lowering::{
+    lower_match_stmt_with_async, scope_single_arm, MatchStmtLoweringInput,
+};
 use super::metadata::ModuleConstValue;
 use super::stmt_lowering::{lower_stmt_block_with_async, StmtBlockLoweringInput};
 use super::stmt_lowering_control_rewrite::rewrite_control_expr_terminal_branch;
@@ -137,7 +139,7 @@ fn lower_if_expr_branch_with_async(
 
 pub(super) fn lower_match_expr_stmt_with_context(
     input: MatchExprStmtLoweringInput<'_>,
-) -> Result<NirStmt, String> {
+) -> Result<Vec<NirStmt>, String> {
     let MatchExprStmtLoweringInput {
         value,
         arms,
@@ -154,7 +156,7 @@ pub(super) fn lower_match_expr_stmt_with_context(
         struct_table,
         wrap_terminal,
     } = context;
-    let rewritten_arms = arms
+    let rewritten_arms = scope_single_arm(arms, bindings)
         .iter()
         .map(|arm| {
             Ok(AstMatchArm {
