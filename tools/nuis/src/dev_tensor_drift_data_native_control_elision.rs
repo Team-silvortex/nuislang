@@ -81,7 +81,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-ready-value-control-tensor-evidence",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "57 reachable native functions",
             "predicates still run once",

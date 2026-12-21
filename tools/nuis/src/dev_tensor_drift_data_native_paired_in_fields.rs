@@ -83,7 +83,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-paired-in-fields-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Paired source-arm exits follow-up:", "Previous five-child common-tail checkpoint:", "Previous five-child common-tail task checkpoint:", "Previous five-child common-tail blocker checkpoint:", "Previous five-child common-tail action checkpoint:", "Previous five-child common-tail validation checkpoint:", "Previous five-child common-tail artifact checkpoint:", "nuis-native-paired-field-arm-exits-v1.md"],
     },
     DevTensorDriftCheckSpec {

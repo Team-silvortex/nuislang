@@ -1,6 +1,34 @@
 use super::*;
 use nuis_semantics::model::{AstDestructureBinding, AstDestructureField};
 
+pub(super) fn nested_binding(
+    type_ref: Option<AstTypeRef>,
+    fields: Vec<AstDestructureField>,
+) -> Result<AstDestructureBinding, String> {
+    if fields.is_empty() {
+        return Err("nested destructuring let pattern requires at least one field".to_owned());
+    }
+    Ok(AstDestructureBinding::Nested { type_ref, fields })
+}
+
+pub(super) fn invalid_binding(actual: Option<Token>) -> String {
+    let found = actual
+        .as_ref()
+        .map(describe_token)
+        .unwrap_or_else(|| "end of input".to_owned());
+    format!("expected identifier, `_`, or nested destructuring pattern, found {found}")
+}
+
+pub(super) fn duplicate_field(field: &str) -> String {
+    format!("duplicate field `{field}` in destructuring let pattern")
+}
+
+pub(super) fn duplicate_binding(name: &str) -> String {
+    format!("duplicate binding `{name}` in destructuring let pattern")
+}
+
+// Candidate tests must re-enter the independent seed readers at every depth.
+#[cfg(any(not(nuis_token_hex_native), test))]
 impl Parser {
     pub(super) fn starts_destructure_let(&self) -> bool {
         matches!(self.tokens.get(self.cursor), Some(Token::Symbol('{')))
@@ -9,27 +37,14 @@ impl Parser {
                     || matches!(self.tokens.get(self.cursor + 1), Some(Token::Symbol('<'))))
     }
 
-    pub(super) fn parse_destructure_let_stmt(&mut self) -> Result<AstStmt, String> {
-        let type_ref = if self.peek_symbol('{') {
-            None
-        } else {
-            Some(self.parse_type_ref()?)
-        };
-        let fields = self.parse_destructure_fields()?;
-        if fields.is_empty() {
-            return Err("destructuring let pattern requires at least one field".to_owned());
-        }
-        self.expect_symbol('=')?;
-        let value = self.parse_expr()?;
-        self.expect_symbol(';')?;
-        Ok(AstStmt::DestructureLet {
-            type_ref,
-            fields,
-            value,
-        })
+    #[cfg(all(test, not(nuis_token_hex_native)))]
+    pub(super) fn parse_destructure_fields(&mut self) -> Result<Vec<AstDestructureField>, String> {
+        self.parse_reference_destructure_fields()
     }
 
-    fn parse_destructure_fields(&mut self) -> Result<Vec<AstDestructureField>, String> {
+    pub(super) fn parse_reference_destructure_fields(
+        &mut self,
+    ) -> Result<Vec<AstDestructureField>, String> {
         self.expect_symbol('{')?;
         let mut fields = Vec::new();
         while !self.peek_symbol('}') {
@@ -38,13 +53,11 @@ impl Parser {
                 .iter()
                 .any(|existing: &AstDestructureField| existing.field == field)
             {
-                return Err(format!(
-                    "duplicate field `{field}` in destructuring let pattern"
-                ));
+                return Err(duplicate_field(&field));
             }
             let binding = if self.peek_symbol(':') {
                 self.expect_symbol(':')?;
-                self.parse_destructure_binding()?
+                self.parse_reference_destructure_binding()?
             } else {
                 AstDestructureBinding::Bind(field.clone())
             };
@@ -55,9 +68,7 @@ impl Parser {
                     .iter()
                     .any(|existing: &AstDestructureField| field_binds_name(existing, &binding_name))
                 {
-                    return Err(format!(
-                        "duplicate binding `{binding_name}` in destructuring let pattern"
-                    ));
+                    return Err(duplicate_binding(&binding_name));
                 }
             }
             fields.push(AstDestructureField { field, binding });
@@ -70,52 +81,28 @@ impl Parser {
         Ok(fields)
     }
 
-    fn parse_destructure_binding(&mut self) -> Result<AstDestructureBinding, String> {
+    fn parse_reference_destructure_binding(&mut self) -> Result<AstDestructureBinding, String> {
         if matches!(self.tokens.get(self.cursor), Some(Token::Word(word)) if word == "_") {
             self.cursor += 1;
             return Ok(AstDestructureBinding::Ignore);
         }
         if self.peek_symbol('{') {
-            let fields = self.parse_destructure_fields()?;
-            if fields.is_empty() {
-                return Err(
-                    "nested destructuring let pattern requires at least one field".to_owned(),
-                );
-            }
-            return Ok(AstDestructureBinding::Nested {
-                type_ref: None,
-                fields,
-            });
+            return nested_binding(None, self.parse_reference_destructure_fields()?);
         }
         if self.starts_destructure_let() {
-            let type_ref = self.parse_type_ref()?;
-            let fields = self.parse_destructure_fields()?;
-            if fields.is_empty() {
-                return Err(
-                    "nested destructuring let pattern requires at least one field".to_owned(),
-                );
-            }
-            return Ok(AstDestructureBinding::Nested {
-                type_ref: Some(type_ref),
-                fields,
-            });
+            let type_ref = self.parse_reference_type_ref()?;
+            return nested_binding(Some(type_ref), self.parse_reference_destructure_fields()?);
         }
         match self.next() {
             Some(Token::Word(actual)) if actual != "true" && actual != "false" => {
                 Ok(AstDestructureBinding::Bind(actual))
             }
-            Some(other) => Err(format!(
-                "expected identifier, `_`, or nested destructuring pattern, found {}",
-                describe_token(&other)
-            )),
-            None => Err(
-                "expected identifier, `_`, or nested destructuring pattern, found end of input"
-                    .to_owned(),
-            ),
+            actual => Err(invalid_binding(actual)),
         }
     }
 }
 
+#[cfg(any(not(nuis_token_hex_native), test))]
 fn collect_destructure_bindings(binding: &AstDestructureBinding, bindings: &mut Vec<String>) {
     match binding {
         AstDestructureBinding::Bind(name) => bindings.push(name.clone()),
@@ -128,6 +115,7 @@ fn collect_destructure_bindings(binding: &AstDestructureBinding, bindings: &mut 
     }
 }
 
+#[cfg(any(not(nuis_token_hex_native), test))]
 fn field_binds_name(field: &AstDestructureField, binding_name: &str) -> bool {
     let mut bindings = Vec::new();
     collect_destructure_bindings(&field.binding, &mut bindings);

@@ -226,6 +226,13 @@ mod project_imports_and_scheduler;
 #[path = "main_tests/test_dirs.rs"]
 mod test_dirs;
 
+#[path = "../../../tests/support/example_inputs.rs"]
+mod example_inputs;
+
+pub(crate) fn stage_example(example: &str) -> test_dirs::TestDir {
+    example_inputs::stage_example(example, test_dirs::TestDir::new)
+}
+
 fn temp_dir(label: &str) -> test_dirs::TestDir {
     enable_test_quiet_success_logs();
     test_dirs::TestDir::new(label)
@@ -257,10 +264,18 @@ abi = ["cpu={abi}"]
 }
 
 fn assert_checked_in_tooling_project_runs(project_root: &str, output_label: &str) {
-    let project_root = checked_in_path(project_root);
+    let project_root = stage_example(project_root);
     let output_dir = temp_dir(output_label);
 
-    handle_build(project_root, output_dir.clone(), false, None, None, None).expect("build passes");
+    handle_build(
+        project_root.clone(),
+        output_dir.clone(),
+        false,
+        None,
+        None,
+        None,
+    )
+    .expect("build passes");
     handle_run_artifact(output_dir.join("nuis.build.manifest.toml"), false)
         .expect("checked-in tooling project run-artifact passes");
 }

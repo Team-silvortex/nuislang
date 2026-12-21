@@ -190,17 +190,20 @@ fn executes_ns_nova_owned_image_upload_and_invert_through_nuis_worker() {
 #[cfg(target_os = "macos")]
 fn execute_nova_projection(image: bool) {
     let output_dir = temp_output_dir();
-    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap();
-    let project_root = workspace_root.join(if image {
-        "examples/projects/domains/ns_nova_image_showcase"
+    let project_root = crate::tests::stage_example(if image {
+        "domains/ns_nova_image_showcase"
     } else {
-        "examples/projects/domains/ns_nova_showcase"
+        "domains/ns_nova_showcase"
     });
-    crate::handle_build(project_root, output_dir.clone(), false, None, None, None)
-        .expect("NS Nova showcase AOT build should succeed");
+    crate::handle_build(
+        project_root.clone(),
+        output_dir.clone(),
+        false,
+        None,
+        None,
+        None,
+    )
+    .expect("NS Nova showcase AOT build should succeed");
 
     let run_json = crate::render_run_artifact_json(&output_dir);
     assert!(run_json.contains("\"device_provider_sample_manifest_persisted\":true"));

@@ -113,7 +113,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-stored-projections-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Stored call-result projection follow-up:",
             "stored projection readiness is not unbound inline authority or computed-call spilling",

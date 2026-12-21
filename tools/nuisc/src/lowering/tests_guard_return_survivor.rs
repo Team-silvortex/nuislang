@@ -3,6 +3,45 @@ use crate::frontend::parse_nuis_module;
 use std::collections::BTreeMap;
 
 #[test]
+fn partial_nested_returns_keep_both_arms_and_share_the_fallthrough() {
+    for (n, expected) in [(1, 41), (2, 12), (3, 43), (4, 14), (5, 51)] {
+        let source = format!(
+            "mod cpu Main {{
+                fn score(n: i64) -> i64 {{
+                    if n < 5 {{
+                        if n < 3 {{
+                            if n == 1 {{ return 41; }}
+                        }} else {{
+                            if n == 3 {{ return 43; }}
+                        }}
+                        return 10 + n;
+                    }}
+                    return 51;
+                }}
+                fn main() -> i64 {{ return score({n}); }}
+            }}"
+        );
+        let yir = crate::pipeline::compile_source(&source).unwrap().yir;
+        let trace = yir_exec::execute_module(&yir).unwrap();
+        let main = yir.functions.iter().find(|f| f.name == "main").unwrap();
+        let result = main.result.as_ref().unwrap();
+        assert_eq!(
+            trace.values[&result.node],
+            yir_core::Value::Int(expected),
+            "{source}"
+        );
+        assert_eq!(
+            yir.nodes
+                .iter()
+                .filter(|node| node.op.module == "cpu" && node.op.instruction == "add")
+                .count(),
+            1,
+            "the shared continuation must only be lowered once"
+        );
+    }
+}
+
+#[test]
 fn empty_match_and_if_success_arms_return_from_the_helper_not_the_caller() {
     for branch in [
         "match n { 1 | 2 if n < 2 => {} _ => { return 20 + n; } }",

@@ -142,7 +142,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-i32-division-argument-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Checked i32 division argument print witnesses:",
             "Previous i32-arithmetic checkpoint:",

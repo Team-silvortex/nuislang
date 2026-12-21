@@ -98,7 +98,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-state-grouped-argument-print-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "State-bounded grouped-exit witnesses:",
             "Previous state-short-circuit checkpoint:",

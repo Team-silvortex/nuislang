@@ -1,26 +1,39 @@
 use super::*;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use crate::test_dirs::{stage_example, temp_dir, TestDir};
+use std::{fs, path::Path, process::Command};
 
-fn temp_dir(label: &str) -> PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("nuisc_{label}_{nonce}"));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-fn write_temp_project_fixture(name: &str, manifest: &str, entry_source: &str) -> PathBuf {
+fn write_temp_project_fixture(name: &str, manifest: &str, entry_source: &str) -> TestDir {
     let root = temp_dir(name);
     fs::write(root.join("nuis.toml"), manifest).unwrap();
     fs::write(root.join("main.ns"), entry_source).unwrap();
     root
+}
+
+#[test]
+fn dropping_a_fixture_removes_its_cache_but_not_a_peer_with_the_same_label() {
+    let first = temp_dir("project");
+    let second = temp_dir("project");
+    let copy = first.to_path_buf();
+    fs::create_dir_all(copy.join(".nuis/cache/compile")).unwrap();
+    fs::write(second.join("keep"), "other project").unwrap();
+    drop(first);
+    assert!(!copy.exists());
+    assert_eq!(
+        fs::read_to_string(second.join("keep")).unwrap(),
+        "other project"
+    );
+}
+
+#[test]
+fn failed_builds_release_their_partial_outputs_during_unwind() {
+    let fixture = temp_dir("partial");
+    let path = fixture.to_path_buf();
+    let failed = std::panic::catch_unwind(move || {
+        fs::write(fixture.join("partial"), "incomplete").unwrap();
+        panic!("simulated failure before publication");
+    });
+    assert!(failed.is_err());
+    assert!(!path.exists());
 }
 
 #[test]
@@ -382,8 +395,8 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
     let output_dir = temp_dir("verify_build_manifest_contract_json_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -448,8 +461,8 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
     let output_dir = temp_dir("inspect_artifact_contract_json_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -530,8 +543,8 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
     let output_dir = temp_dir("inspect_artifact_v2_section_table_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -610,8 +623,8 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
     let output_dir = temp_dir("artifact_report_contract_summary_json_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -662,12 +675,12 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
 
 #[test]
 fn benchmark_report_file_tooling_outputs_support_inspect_and_verify_json() {
-    let project_root = PathBuf::from("../../examples/projects/tooling/benchmark_report_file_demo");
+    let project_root = stage_example("tooling/benchmark_report_file_demo");
     let output_dir = temp_dir("benchmark_report_file_artifact_json_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,

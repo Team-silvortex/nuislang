@@ -1,0 +1,16 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  fn main() -> i64 {
+    let n = host_argv_count();
+    let mut step = n;
+    step = step + 2;
+    if n == 3 { return step * 10; }
+    match n {
+      1 => {}
+      _ => { return step + 30; }
+    }
+    let value: i64 = if n == 1 { step + 5 } else { 0 };
+    value * 2
+  }
+}

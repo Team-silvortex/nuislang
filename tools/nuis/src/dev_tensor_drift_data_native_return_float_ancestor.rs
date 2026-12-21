@@ -93,7 +93,7 @@ DevTensorDriftCheckSpec {
     },
     DevTensorDriftCheckSpec {
         id: "native-return-float-ancestor-tensor-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Float-ancestor private bool follow-up:", "Previous i64-ancestor checkpoint:", "Previous i64-ancestor task checkpoint:", "Previous i64-ancestor blocker checkpoint:", "Previous i64-ancestor action checkpoint:", "Previous i64-ancestor validation checkpoint:", "Previous i64-ancestor artifact checkpoint:", "nuis-native-private-float-ancestor-continuations-v1.md"],
     },
 ];

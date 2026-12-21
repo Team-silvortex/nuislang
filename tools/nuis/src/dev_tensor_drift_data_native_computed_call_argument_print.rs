@@ -157,7 +157,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-computed-call-argument-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Computed integer/bool call argument print witnesses:",
             "Previous float-call checkpoint:",

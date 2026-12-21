@@ -162,7 +162,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-i64-xor-argument-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Restricted i64 XOR argument print witnesses:",
             "Previous i64-arithmetic checkpoint:",

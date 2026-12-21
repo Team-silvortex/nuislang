@@ -10,7 +10,7 @@ Canonical short map:
 * [docs/versioning/nuis-0.20.0-std-refactor-frontdoor.md](../../docs/versioning/nuis-0.20.0-std-refactor-frontdoor.md)
   Use that historical file for the refactor order inherited by the current
   mainline.
-* [docs/versioning/nuis-beta-0.12.0-snapshot.md](../../docs/versioning/nuis-beta-0.12.0-snapshot.md)
+* [Current line and checkpoints](../../docs/versioning/README.md#current-line)
   Use that file for the current application-led pressure on std and the
   toolchain. The five bounded compiler-preparation gates remain closed;
   broader application resource safety and self-hosting are separate work.
@@ -26,7 +26,7 @@ Current source-style rule:
 
 ## Current Refactor Frontdoor
 
-For the current `beta-0.12.*` line, do not read `std` as one flat bucket first.
+Read `std` by responsibility, not as a single flat package.
 Keep these independent lanes usable while ns-nova exposes their next gaps.
 
 Read it in this order:

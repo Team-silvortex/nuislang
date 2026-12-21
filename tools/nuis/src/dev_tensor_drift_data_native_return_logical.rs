@@ -57,7 +57,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-logical-complete-top-level-let-history-and-next-private-prefix-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Paired logical bool returns follow-up:", "Previous top-level checkpoint:", "Previous top-level task checkpoint:",
             "Previous top-level blocker checkpoint:", "Previous top-level action checkpoint:", "Previous top-level artifact checkpoint:",
             "Prove guarded logical bool return prefixes in top-level two-sided scalar selections", "native_return_logical_effectful_scalar_selections"],

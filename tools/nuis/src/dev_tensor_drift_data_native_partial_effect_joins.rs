@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-partial-effect-joins-tensor-preserves-prior-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Partial effect-result join follow-up:", "Previous paired-result join checkpoint:", "Paired effect-result join follow-up:", "149 distinct selected tests", "conditional_return_partial_effect_joins"],
     },
 ];

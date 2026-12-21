@@ -1,17 +1,6 @@
-use std::{
-    fs,
-    path::Path,
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+mod support;
 
-fn temp_output_dir() -> std::path::PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock should follow the Unix epoch")
-        .as_nanos();
-    std::env::temp_dir().join(format!("nuis_owned_object_{nonce}"))
-}
+use std::{path::Path, process::Command};
 
 #[test]
 fn lowers_registered_owned_object_with_static_reads_and_exact_cleanup() {
@@ -103,15 +92,13 @@ fn rejects_owned_object_raw_buffer_fallback() {
 
 #[test]
 fn aot_owned_object_returns_to_zero_live_allocations() {
-    let output_dir = temp_output_dir();
+    let project = support::stage_example("ffi/owned_return_object_demo");
+    let scratch = support::temp_dir("owned_object");
+    let output_dir = scratch.join("bundle");
     let compile = Command::new(env!("CARGO_BIN_EXE_nuisc"))
-        .args([
-            "compile",
-            "../../examples/projects/ffi/owned_return_object_demo",
-            output_dir
-                .to_str()
-                .expect("temporary output path should be UTF-8"),
-        ])
+        .arg("compile")
+        .arg(project.as_os_str())
+        .arg(&output_dir)
         .output()
         .expect("nuisc should launch");
     assert!(
@@ -129,6 +116,4 @@ fn aot_owned_object_returns_to_zero_live_allocations() {
         "owned object values or exact cleanup count drifted:\n{}",
         String::from_utf8_lossy(&run.stderr)
     );
-
-    fs::remove_dir_all(output_dir).expect("temporary AOT output should be removable");
 }

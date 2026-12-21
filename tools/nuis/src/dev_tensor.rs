@@ -1,10 +1,11 @@
+pub(crate) use crate::dev_tensor_render::{render_dev_tensor_json, render_dev_tensor_text};
 use crate::{
     dev_tensor_data::DEV_TENSOR_CELLS,
     dev_tensor_drift::{
         dev_tensor_drift_summary as build_dev_tensor_drift_summary, DevTensorDriftSummary,
     },
     dev_tensor_drift_data::dev_tensor_drift_checks,
-    dev_tensor_hierarchy::dev_tensor_hierarchy_summary,
+    dev_tensor_hierarchy::{dev_tensor_hierarchy_summary, DevTensorHierarchySummary},
     dev_tensor_mainline::{mainline_selection, MainlineSelection},
     dev_tensor_manifest::{dev_tensor_manifest_coverage, DevTensorManifestCoverage},
     dev_tensor_milestones::{
@@ -124,8 +125,18 @@ pub(crate) fn dev_tensor_summary() -> DevTensorSummary {
 }
 
 pub(crate) fn dev_tensor_summary_with_drift(drift_status: &str) -> DevTensorSummary {
-    let coverage = dev_tensor_coverage_summary();
-    let hierarchy = dev_tensor_hierarchy_summary();
+    dev_tensor_summary_from(
+        drift_status,
+        &dev_tensor_coverage_summary(),
+        &dev_tensor_hierarchy_summary(),
+    )
+}
+
+pub(crate) fn dev_tensor_summary_from(
+    drift_status: &str,
+    coverage: &DevTensorCoverageSummary,
+    hierarchy: &DevTensorHierarchySummary,
+) -> DevTensorSummary {
     let mut architectures = BTreeSet::new();
     let mut modules = BTreeSet::new();
     let mut functions = BTreeSet::new();
@@ -193,6 +204,7 @@ pub(crate) fn dev_tensor_summary_with_drift(drift_status: &str) -> DevTensorSumm
         hierarchy_validation_first_error: hierarchy
             .validation
             .first_error
+            .clone()
             .unwrap_or_else(|| "<none>".to_owned()),
         architecture_count: architectures.len(),
         module_count: modules.len(),
@@ -412,14 +424,6 @@ pub(crate) fn dev_tensor_coordinate_key(
 
 pub(crate) fn dev_tensor_drift_summary() -> DevTensorDriftSummary {
     build_dev_tensor_drift_summary(dev_tensor_drift_checks())
-}
-
-pub(crate) fn render_dev_tensor_json() -> String {
-    super::dev_tensor_render::render_dev_tensor_json_impl()
-}
-
-pub(crate) fn render_dev_tensor_text() -> Vec<String> {
-    super::dev_tensor_render::render_dev_tensor_text_impl()
 }
 
 #[cfg(test)]

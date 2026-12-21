@@ -23,7 +23,6 @@ fn runtime_relocation_rejects_incomplete_build_lock_metadata() {
             "{error}"
         );
     }
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

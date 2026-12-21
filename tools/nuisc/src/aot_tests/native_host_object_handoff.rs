@@ -148,5 +148,4 @@ fn native_compile_embeds_real_relocatable_host_objects() {
     );
 
     let _ = fs::remove_dir_all(cache_entry);
-    fs::remove_dir_all(dir).unwrap();
 }

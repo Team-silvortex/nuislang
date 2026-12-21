@@ -48,7 +48,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-staged-return-effects-tensor-preserves-prior-alias-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Staged return-effect initializer follow-up:", "Previous interleaved atom-alias checkpoint:", "Interleaved return-print alias acceptance:", "Final selected acceptance passes 2087 distinct tests", "conditional_return_staged_initializers"],
     },
 ];

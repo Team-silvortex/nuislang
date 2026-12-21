@@ -74,7 +74,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-epoch-local-plan-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Epoch-local initializer plan witnesses:",
             "Previous ready-local checkpoint:", "Previous ready-local task checkpoint:",

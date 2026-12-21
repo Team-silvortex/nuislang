@@ -7,8 +7,11 @@ machine-readable v2 source is
 Completed stage2-equivalent compiler ownership remains a later
 `gamma-0.5.*` through `gamma-0.10.*` closure window.
 
-Current development follows the
-[application-led mainline](../versioning/nuis-beta-0.11-application-led-mainline.md).
+The [Gamma development entry](../versioning/nuis-gamma-0.0.0-snapshot.md)
+continues the [application-led mainline](../versioning/nuis-beta-0.11-application-led-mainline.md).
+The [two-generation gate](nuis-bootstrap-token-hex.md#seed-the-next-generation)
+rebuilds selected frontend components with the preceding compiler. Both
+candidates still use a Rust host, shared type checking and shared lowering.
 These five gates retain their bounded preparation meaning. Actual compiler-module
 ownership transfer has a separate tensor coordinate; Nuis-written engine code
 and readiness alone do not authorize stage0 replacement.
@@ -27,8 +30,8 @@ nonterminal scores and can only close independently.
 ## Active Migration Semantics
 
 Readiness v2 separates phase activation from final readiness. The current
-manifest reports `stage0-to-stage1-migration/active` because Git has entered
-`beta-0.10.*`. All `5/5` preparation gates are now closed and the frontdoor
+manifest reports `stage0-to-stage1-migration/active`, the migration that began
+in `beta-0.10.*`. All `5/5` preparation gates are now closed and the frontdoor
 reports `ready = true`, so candidate-owned vertical slices may proceed as the
 mainline. Readiness still does not authorize stage0 removal, component
 replacement, or final selection.

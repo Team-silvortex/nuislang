@@ -4,7 +4,7 @@ use nuis_semantics::model::{AstModule, NirModule};
 use yir_core::YirModule;
 
 use crate::aot::CpuBuildTarget;
-use crate::aot_c_shim_source::render_c_shim_source;
+use crate::aot_c_shim_source::render_c_shim_for_nodes;
 use crate::aot_manifest_types::{
     CompileArtifacts, CompileHostObject, CompileStageHandoffArtifacts,
 };
@@ -147,7 +147,7 @@ fn write_and_link_impl(
         fs::write(&ll_path, llvm_ir)
             .map_err(|error| format!("failed to write `{}`: {error}", ll_path.display()))?;
         if !native {
-            fs::write(&shim_path, render_c_shim_source(ast))
+            fs::write(&shim_path, render_c_shim_for_nodes(ast, &yir.nodes))
                 .map_err(|error| format!("failed to write `{}`: {error}", shim_path.display()))?;
         }
     }

@@ -104,6 +104,9 @@ fn main() {
             "match_patterns",
             "nuis_fn_match_pattern_step_v1,nuis_fn_match_alternative_v1",
         ),
+        ("destructure_fields", "nuis_fn_destructure_field_step_v1"),
+        ("local_heads", "nuis_fn_local_head_step_v1"),
+        ("blocks", "nuis_fn_block_step_v1"),
         ("quoted_string", "nuis_fn_quoted_string_span_v1"),
         ("string_unescape", "nuis_fn_string_unescape_v1"),
     ] {

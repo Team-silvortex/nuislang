@@ -58,7 +58,7 @@ DevTensorDriftCheckSpec {
     },
     DevTensorDriftCheckSpec {
         id: "native-return-float-pair-complete-i64-predecessor-and-event-atomicity-next",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Float-pair mixed return bool-update follow-up:", "Previous i64-pair checkpoint:", "Previous i64-pair task checkpoint:", "Previous i64-pair blocker checkpoint:", "Previous i64-pair action checkpoint:", "Previous i64-pair validation checkpoint:", "Previous i64-pair artifact checkpoint:", "Prove event-time failure atomicity for typed private continuations", "nuis-native-private-float-pair-continuations-v1.md"],
     },
 ];

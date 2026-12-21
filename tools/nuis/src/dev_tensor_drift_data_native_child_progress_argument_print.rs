@@ -77,7 +77,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-child-progress-argument-print-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Later-child epoch-local argument print witnesses:",
             "Previous parent-reentry checkpoint:", "Previous parent-reentry task checkpoint:",

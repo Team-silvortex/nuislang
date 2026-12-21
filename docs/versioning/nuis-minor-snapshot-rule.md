@@ -27,6 +27,20 @@ Example:
 This repository currently treats the `.0` file as the anchor for the whole
 minor line unless a later patch needs its own separate historical note.
 
+### Opening a line before its first commit
+
+A new development series may start before its first version commit. In that
+case the new snapshot carries an explicit `Development entry:` line ending
+in `(unreleased).` and links the preceding snapshot. Its single “Latest
+committed patch at this audit” row must match the preceding snapshot's
+version, Git identity and date exactly. Never use a previous hash for a new
+patch. The public release notes still point to the committed checkpoint.
+
+Once the first version commit exists, record its actual hash and date, move
+the old row to “Previous minor tip”, remove the unreleased marker and pin
+the new notes to the tested source. A documentation change is not a tag,
+binary distribution or deployment.
+
 ## Snapshot Scope
 
 Each snapshot should stay short and should include:

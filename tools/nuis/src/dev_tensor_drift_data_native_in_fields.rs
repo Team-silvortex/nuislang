@@ -88,7 +88,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-in-fields-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["In-selection field exit follow-up:", "Previous early mixed-field exit checkpoint:", "Previous early mixed-field exit task checkpoint:", "Previous early mixed-field exit blocker checkpoint:", "Previous early mixed-field exit action checkpoint:", "Previous early mixed-field exit validation checkpoint:", "Previous early mixed-field exit artifact checkpoint:", "nuis-native-in-selection-field-exits-v1.md"],
     },
     DevTensorDriftCheckSpec {

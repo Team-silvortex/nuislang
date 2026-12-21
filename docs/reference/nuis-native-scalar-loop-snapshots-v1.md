@@ -92,6 +92,16 @@ varying. Join, parent-entry and post-loop summaries reuse these typed origins;
 literal parsing exhaustion publishes neither a snapshot nor an advanced clock.
 Whole-function admission/revalidation and inner-only fallback remain unchanged.
 
+The [return rewrite](../../tools/nuisc/src/lowering/buffer_loop_outline/control_loops/return_invariants.rs)
+includes the induction write in that fixed point. A leading step changes the
+current iteration's index. A trailing step can invalidate an entry alias on
+the next iteration, even when the first read still equals the initial literal.
+A terminal `break` (including a normalized return) or `continue` skips the
+syntactic trailing step. An explicit advance before `continue` still counts.
+This affects only the proof, not where or how often the step executes.
+The [regressions](../../tools/nuisc/src/lowering/buffer_loop_outline/control_loops/return_invariant_literal_execution_tests.rs)
+keep a constant sibling field compact while the returned index changes.
+
 The new mixed/nested fixture initializes one wide-state leaf to `99` on both
 preheader arms, then repeats that literal while changing tag and count. At width
 64 its inner/outer carries fit 60/64 words, rather than 61/65 when that leaf is

@@ -94,7 +94,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-child-epoch-print-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Fresh child-epoch print witnesses:",
             "Previous carry-epoch checkpoint:",

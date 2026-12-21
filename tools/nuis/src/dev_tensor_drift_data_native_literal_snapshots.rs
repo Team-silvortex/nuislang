@@ -41,6 +41,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         id: "native-literal-snapshot-differential-return-storage",
         path: "tools/nuisc/src/lowering/buffer_loop_outline/control_loops/return_invariant_literal_execution_tests.rs",
         required_patterns: &[
+            "return_invariants_distinguish_an_induction_value_from_its_equal_entry_literal",
             "return_invariant_literals_match_independent_returns_exits_and_selected_failures",
             "normalize(function, &layouts)",
             "nested_tests::execute(&independent)",

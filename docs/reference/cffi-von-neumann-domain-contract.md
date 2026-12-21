@@ -129,7 +129,7 @@ Short rule:
 
 `host compatibility is a domain adapter; it is not the root of the universe`
 
-## Current Beta Reading
+## Current Implementation Boundary
 
 The repository now has a registered `official.cffi` Nustar and a strict source
 boundary. Checked-in Nuis declarations using `extern` live under `mod cffi`;

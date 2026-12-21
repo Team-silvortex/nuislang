@@ -153,7 +153,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-i32-widening-argument-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Sign-preserving i32 widening argument print witnesses:",
             "Previous i32-negation checkpoint:",

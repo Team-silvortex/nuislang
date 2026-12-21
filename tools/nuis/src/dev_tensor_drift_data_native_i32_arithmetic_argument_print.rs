@@ -149,7 +149,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-i32-arithmetic-argument-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Canonical i32 arithmetic argument print witnesses:",
             "Previous bool-XOR checkpoint:",

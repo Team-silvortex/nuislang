@@ -79,7 +79,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-effect-join-captures-tensor-preserves-prior-receipts",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Effect-join capture follow-up:",
             "Previous one-sided result join checkpoint:",

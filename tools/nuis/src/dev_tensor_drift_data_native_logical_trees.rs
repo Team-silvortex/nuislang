@@ -108,7 +108,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-logical-trees-tensor-proof-history-and-selected-acceptance",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Nested logical-tree follow-up:",
             "Nested logical-tree acceptance:",

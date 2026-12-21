@@ -1,0 +1,14 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  fn main() -> i64 {
+    host_stdout_write(text_handle("P"));
+    if host_argv_count() == 2 {
+      host_stdout_write(text_handle("F"));
+      return 17;
+    }
+    host_stdout_write(text_handle("T"));
+    9
+  }
+}

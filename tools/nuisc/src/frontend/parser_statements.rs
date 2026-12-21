@@ -2,11 +2,10 @@ use super::*;
 
 impl Parser {
     pub(super) fn parse_stmt(&mut self) -> Result<AstStmt, String> {
-        if self.peek_word("let") {
-            return self.parse_let_stmt();
-        }
-        if self.peek_word("const") {
-            return self.parse_const_stmt();
+        if let Some(head) = self.parse_local_head()? {
+            let value = self.parse_expr()?;
+            self.expect_symbol(';')?;
+            return Ok(head.with_value(value));
         }
         if self.peek_word("link") {
             return self.parse_link_stmt();
@@ -229,40 +228,6 @@ impl Parser {
         let value = self.parse_expr()?;
         self.expect_symbol(';')?;
         Ok(AstStmt::Await(value))
-    }
-
-    fn parse_let_stmt(&mut self) -> Result<AstStmt, String> {
-        self.expect_word("let")?;
-        if self.starts_destructure_let() {
-            return self.parse_destructure_let_stmt();
-        }
-        let mutable = if self.peek_word("mut") {
-            self.expect_word("mut")?;
-            true
-        } else {
-            false
-        };
-        let name = self.expect_ident()?;
-        let ty = self.parse_optional_type_annotation()?;
-        self.expect_symbol('=')?;
-        let value = self.parse_expr()?;
-        self.expect_symbol(';')?;
-        Ok(AstStmt::Let {
-            mutable,
-            name,
-            ty,
-            value,
-        })
-    }
-
-    fn parse_const_stmt(&mut self) -> Result<AstStmt, String> {
-        self.expect_word("const")?;
-        let name = self.expect_ident()?;
-        let ty = self.parse_optional_type_annotation()?;
-        self.expect_symbol('=')?;
-        let value = self.parse_expr()?;
-        self.expect_symbol(';')?;
-        Ok(AstStmt::Const { name, ty, value })
     }
 
     fn parse_link_stmt(&mut self) -> Result<AstStmt, String> {

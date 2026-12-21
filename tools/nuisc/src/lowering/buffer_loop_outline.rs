@@ -335,6 +335,7 @@ fn outline_body(
     break_controls: &mut BTreeMap<String, String>,
 ) {
     for stmt in body {
+        logical_conditions::outline_byte_guards(stmt, scope, names, helpers, guarded);
         match stmt {
             NirStmt::Let { name, ty, value } => {
                 let inferred = ty.clone().or_else(|| infer_local(value, scope, catalog));

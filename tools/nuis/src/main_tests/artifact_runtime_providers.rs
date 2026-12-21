@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn build_report_json_exposes_real_heterogeneous_runtime_summary() {
-    let project_root = checked_in_path("../../examples/projects/domains/shader_profile_demo");
+    let project_root = stage_example("domains/shader_profile_demo");
     let output_dir = temp_dir("build_report_shader_profile_outputs");
 
     handle_build(
@@ -153,8 +153,7 @@ mod cpu Main {
 
 #[test]
 fn build_report_json_exposes_kernel_result_profile_bundle_summary() {
-    let project_root =
-        checked_in_path("../../examples/projects/domains/kernel_result_profile_demo");
+    let project_root = stage_example("domains/kernel_result_profile_demo");
     let output_dir = temp_dir("build_report_kernel_result_profile_outputs");
 
     handle_build(
@@ -193,7 +192,7 @@ fn build_report_json_exposes_kernel_result_profile_bundle_summary() {
 
 #[test]
 fn run_artifact_json_exposes_real_heterogeneous_runtime_summary() {
-    let project_root = checked_in_path("../../examples/projects/domains/shader_profile_demo");
+    let project_root = stage_example("domains/shader_profile_demo");
     let output_dir = temp_dir("run_artifact_shader_profile_outputs");
 
     handle_build(
@@ -218,7 +217,7 @@ fn run_artifact_json_exposes_real_heterogeneous_runtime_summary() {
 
 #[test]
 fn build_report_json_exposes_bridge_bearing_exchange_summary() {
-    let project_root = checked_in_path("../../examples/projects/domains/shader_packet_bridge_demo");
+    let project_root = stage_example("domains/shader_packet_bridge_demo");
     let output_dir = temp_dir("build_report_shader_packet_bridge_outputs");
 
     handle_build(

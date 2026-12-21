@@ -28,7 +28,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-sealed-binding-history-and-next-stateful-proof",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Sealed-binding preflight repair:", "Previous ordinary bool-const checkpoint:", "Previous ordinary bool-const task checkpoint:", "Previous ordinary bool-const blocker checkpoint:", "Previous ordinary bool-const action checkpoint:", "Previous ordinary bool-const validation checkpoint:", "Previous ordinary bool-const artifact checkpoint:", "nuis-native-sealed-binding-preflight-v1.md", "actual prior bool-State consumption"],
     },
     DevTensorDriftCheckSpec {

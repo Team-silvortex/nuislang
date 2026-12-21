@@ -181,7 +181,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-literal-print-build-complete-six-field-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Literal-print build policy follow-up:",
             "Previous literal-print policy checkpoint:",

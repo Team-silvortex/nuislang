@@ -1,6 +1,53 @@
 use super::support::*;
 
 #[test]
+fn byte_intrinsics_require_exact_word_contracts_and_one_declaration_per_symbol() {
+    let mut module = module_with_cpu0();
+    let mut expected = Vec::new();
+    for (symbol, arity) in [
+        ("host_deserialize_byte_from", 2),
+        ("host_serialize_byte_into", 3),
+        ("host_fill_bytes", 4),
+        ("host_buffer_find_byte", 4),
+        ("host_copy_bytes", 6),
+        ("host_compare_bytes", 6),
+    ] {
+        let mut args = vec!["c", symbol];
+        args.extend(vec!["word"; arity]);
+        for call in 0..2 {
+            push_cpu_node(
+                &mut module,
+                &format!("{symbol}_{call}"),
+                "cpu.extern_call_i64",
+                args.clone(),
+            );
+        }
+        let node = module.nodes.last().unwrap();
+        assert_eq!(crate::byte_intrinsic_binding(node), Some((symbol, arity)));
+        let rejects = |edit: fn(&mut Operation)| {
+            let mut other = node.clone();
+            edit(&mut other.op);
+            assert_eq!(crate::byte_intrinsic_binding(&other), None);
+        };
+        rejects(|op| op.module = "other".into());
+        rejects(|op| op.instruction = "extern_call_i32".into());
+        rejects(|op| op.args[0] = "libc".into());
+        rejects(|op| op.args[1] = "host_unknown".into());
+        rejects(|op| op.args.truncate(op.args.len() - 1));
+        rejects(|op| op.args.push("extra".into()));
+        expected.push(format!(
+            "declare i64 @{symbol}({})",
+            vec!["i64"; arity].join(", ")
+        ));
+    }
+    expected.sort();
+    assert_eq!(
+        crate::extern_abi::render_dynamic_extern_decls(&module),
+        expected
+    );
+}
+
+#[test]
 fn lowers_owned_ffi_buffer_header_and_registered_destructor() {
     let mut module = module_with_cpu0();
     push_cpu_const_i64(&mut module, "seed", "7");

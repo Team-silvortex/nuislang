@@ -3,7 +3,9 @@
 ![Nuis social preview](../nuis-logo/Nuis_Social.png)
 
 Visit the [developer preview](https://team-silvortex.github.io/nuislang/)
-or open [index.html](index.html) in a local browser. The [beta-0.20.9 page](beta-0.20.9.html)
+or open [index.html](index.html) in a local browser. The version badge
+identifies [Gamma development](../docs/versioning/nuis-gamma-0.0.0-snapshot.md),
+not a published release. The [beta-0.20.9 page](beta-0.20.9.html)
 summarizes the [dated Git snapshot](../docs/versioning/nuis-beta-0.20.0-snapshot.md).
 Earlier notes: [beta-0.20.8](beta-0.20.8.html), [beta-0.20.7](beta-0.20.7.html),
 [beta-0.20.3](beta-0.20.3.html),
@@ -34,7 +36,7 @@ can publish the checked artifact to GitHub Pages.
 
 For a new release, add a dated page, keep its source links pinned to the
 checkpoint and update the homepage and navigation. Check the
-[validation checklist](../docs/versioning/nuis-beta-0.20.0-release-checklist.md)
+[validation checklist](../docs/versioning/nuis-gamma-0.0.0-release-checklist.md)
 before making public claims about hardware or self-hosting.
 
 ## Social card

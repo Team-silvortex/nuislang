@@ -67,7 +67,8 @@ pub(crate) fn lower_cpu_extern_call_node(
         return Ok(true);
     }
 
-    let dynamic_args = abi == "libc" || !is_builtin_host_ffi_symbol(symbol);
+    let dynamic_args = abi == "libc"
+        || (!is_builtin_host_ffi_symbol(symbol) && crate::byte_intrinsic_binding(node).is_none());
     let lowered_args = node.op.args[2..]
         .iter()
         .map(|arg| {

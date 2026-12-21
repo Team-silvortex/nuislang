@@ -179,6 +179,29 @@ pub(crate) fn collect_host_ffi_symbols(ast: &AstModule) -> BTreeMap<String, AstE
     out
 }
 
+pub(crate) fn implicit_byte_intrinsic(symbol: &str, arity: usize) -> AstExternFunction {
+    let word = AstTypeRef {
+        name: "i64".to_owned(),
+        generic_args: vec![],
+        is_optional: false,
+        is_ref: false,
+    };
+    AstExternFunction {
+        visibility: nuis_semantics::model::AstVisibility::Private,
+        abi: "c".to_owned(),
+        interface: None,
+        name: symbol.to_owned(),
+        params: (0..arity)
+            .map(|index| nuis_semantics::model::AstParam {
+                name: format!("arg{index}"),
+                ty: word.clone(),
+            })
+            .collect(),
+        return_type: word,
+        host_symbol: None,
+    }
+}
+
 pub(crate) fn render_host_ffi_stub(symbol: &str, function: AstExternFunction) -> String {
     let mut signature = String::new();
     if function.params.is_empty() {

@@ -116,7 +116,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-state-loop-returns-six-field-complete-predecessor-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Stateful effectful loop returns follow-up:",
             "Previous parent-local return checkpoint:",

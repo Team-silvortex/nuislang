@@ -7,7 +7,7 @@ packaging plans such as macOS `.app`/`.dmg`, Windows MSIX, Linux AppImage, and
 future Nuis OS native packages. It does not own linker graph construction,
 section/container assembly, or core binary emission.
 
-Current early-beta commands:
+Current commands:
 
 ```sh
 cargo run -p nsbdr -- status

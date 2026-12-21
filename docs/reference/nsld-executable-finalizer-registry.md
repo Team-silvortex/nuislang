@@ -1,6 +1,6 @@
 # Nsld Executable Finalizer Registry
 
-Status: implemented early-beta contract, incomplete platform-writer parity.
+Status: registry implemented; platform writers do not yet have feature parity.
 
 ## Purpose
 

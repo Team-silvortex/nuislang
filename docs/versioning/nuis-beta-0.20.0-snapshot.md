@@ -14,7 +14,7 @@ Audit date: 2026-12-21. The filename tracks the minor entry.
 | Patch, beta-0.20.6 | `44c4d934` | 2026-12-16 |
 | Patch, beta-0.20.7 | `f06da94d` | 2026-12-20 |
 | Patch, beta-0.20.8 | `745856d4` | 2026-12-21 |
-| Latest committed patch at this audit, beta-0.20.9 | `9797bc26` | 2026-12-21 |
+| Latest committed patch at this audit, beta-0.20.9 | `04169ec6` | 2026-12-21 |
 
 Resolve release commits from Git, not the branch tip or Cargo package versions:
 
@@ -24,8 +24,12 @@ git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]
 
 ## beta-0.20.9
 
-The [release notes](../../site/beta-0.20.9.html) point to
-[`9797bc26`](https://github.com/Team-silvortex/nuislang/commit/9797bc2668b0287181b9164067c9782c168fe527).
+[`04169ec6`](https://github.com/Team-silvortex/nuislang/commit/04169ec60648ecb3dbaff4229c6e9960cd46af21)
+merged [PR #8](https://github.com/Team-silvortex/nuislang/pull/8) and closes Beta.
+The [release notes](../../site/beta-0.20.9.html) retain the tested source
+checkpoint [`9797bc26`](https://github.com/Team-silvortex/nuislang/commit/9797bc2668b0287181b9164067c9782c168fe527).
+Only documentation and preview files changed between that checkpoint and the merge.
+
 The seeded frontend grew from sixteen to nineteen Nuis components.
 [Attribute arguments](../reference/nuis-bootstrap-frontend-components.md#attribute-arguments)
 distinguish labels from positional values.

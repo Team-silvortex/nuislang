@@ -409,40 +409,48 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
 
 #[test]
 fn dev_tensor_recalibration_preserves_all_six_complete_direct_entry_fields() {
+    use crate::dev_tensor_history as history;
     use sha2::{Digest, Sha256};
+    let archive = history::archive::fields();
     let cell = DEV_TENSOR_CELLS
         .iter()
         .find(|c| c.function == "persistent-application-session")
         .unwrap();
-    for (name, value, hash) in [
+    for (name, current, mut previous, hash) in [
         (
             "evidence",
             cell.evidence,
+            archive.evidence,
             "94e53aa1c219085ebfdecb7c0f7b29f4eb8ae45873558e45716c0dac02a569ce",
         ),
         (
             "next_step",
             cell.next_step,
+            archive.next_step,
             "05562e026b6d32d567a4c1653d6498a10a1ffdeb57e51bced3ed578e3870ac50",
         ),
         (
             "blocker",
             cell.blocker,
+            archive.blocker,
             "01a54897cc79dcc229608eaf438b25045e302a90bbce098e9ff4c83658278820",
         ),
         (
             "next_action",
             cell.next_action,
+            archive.next_action,
             "b0f9f8ff95477b4cb9dcbfd70f25dad2d7d4902df49c98aeebf1ba826b8947fd",
         ),
         (
             "validation_command",
             cell.validation_command,
+            archive.validation_command,
             "7aaa4a65798ce4be6acbc6784d3b4d8479e4beef42c52f1333bb20d39007f57e",
         ),
         (
             "expected_artifact",
             cell.expected_artifact,
+            archive.expected_artifact,
             "9a4990f10ddff8e8a6b26a5d36c384ceba0c71401e552d5fbe30d71189ad4754",
         ),
     ] {
@@ -454,17 +462,21 @@ fn dev_tensor_recalibration_preserves_all_six_complete_direct_entry_fields() {
             other => other,
         };
         let marker = format!("Previous direct-entry {label} checkpoint: SHA-256 {hash}\n");
-        let (_, previous) = value
-            .split_once(&marker)
+        assert!(!current.contains("Previous direct-entry"), "{name}");
+        assert!(!current.contains('\n'), "{name}");
+        if name == "validation_command" {
+            previous = previous.strip_prefix("# ").unwrap();
+        }
+        let previous = previous
+            .strip_prefix(&marker)
             .expect("complete predecessor marker");
         let previous = if name == "validation_command" {
             let delimiter = "NUIS_TENSOR_RECALIBRATION_20261113_DIRECT_HISTORY";
             previous
                 .strip_prefix(&format!(": <<'{delimiter}'\n"))
                 .unwrap()
-                .split_once(&format!("\n{delimiter}"))
+                .strip_suffix(&format!("\n{delimiter}"))
                 .unwrap()
-                .0
         } else {
             previous
         };

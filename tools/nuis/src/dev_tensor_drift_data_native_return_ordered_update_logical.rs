@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-ordered-update-contract-complete-nested-checkpoint-and-retention-only-discovery-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Ordered private return bool-update follow-up:", "Previous nested-private-update checkpoint:", "Previous nested-private-update task checkpoint:", "Previous nested-private-update blocker checkpoint:", "Previous nested-private-update action checkpoint:", "Previous nested-private-update validation checkpoint:", "Previous nested-private-update artifact checkpoint:", "Prove nonterminal-only current-target bool updates with terminal retention-only selections", "nuis-native-private-ordered-return-updates-v1.md", "native_return_ordered_update_logical_effectful_scalar_selections"],
     },
     DevTensorDriftCheckSpec {

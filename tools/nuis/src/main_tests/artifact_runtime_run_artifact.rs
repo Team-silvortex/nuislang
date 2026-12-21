@@ -451,7 +451,7 @@ mod cpu Main {
 
 #[test]
 fn build_report_json_exposes_shader_result_enum_bundle_summary() {
-    let project_root = checked_in_path("../../examples/projects/domains/shader_result_enum_demo");
+    let project_root = stage_example("domains/shader_result_enum_demo");
     let output_dir = temp_dir("build_report_shader_result_enum_outputs");
 
     handle_build(
@@ -502,7 +502,7 @@ fn build_report_json_exposes_shader_result_enum_bundle_summary() {
 
 #[test]
 fn run_artifact_json_exposes_bridge_bearing_exchange_summary() {
-    let project_root = checked_in_path("../../examples/projects/domains/shader_packet_bridge_demo");
+    let project_root = stage_example("domains/shader_packet_bridge_demo");
     let output_dir = temp_dir("run_artifact_shader_packet_bridge_outputs");
 
     handle_build(
@@ -759,7 +759,7 @@ fn run_artifact_json_exposes_bridge_bearing_exchange_summary() {
 
 #[test]
 fn unpack_artifact_support_materializes_embedded_sidecars_for_bridge_project() {
-    let project_root = checked_in_path("../../examples/projects/domains/shader_packet_bridge_demo");
+    let project_root = stage_example("domains/shader_packet_bridge_demo");
     let output_dir = temp_dir("unpack_artifact_support_bridge_build_outputs");
     let unpack_dir = temp_dir("unpack_artifact_support_bridge_unpack_outputs");
 
@@ -801,7 +801,7 @@ fn unpack_artifact_support_materializes_embedded_sidecars_for_bridge_project() {
 
 #[test]
 fn materialize_artifact_rebuilds_frontdoor_bundle_and_support_sidecars() {
-    let project_root = checked_in_path("../../examples/projects/domains/shader_packet_bridge_demo");
+    let project_root = stage_example("domains/shader_packet_bridge_demo");
     let build_output_dir = temp_dir("materialize_artifact_bridge_build_outputs");
     let materialize_dir = temp_dir("materialize_artifact_bridge_bundle_outputs");
 

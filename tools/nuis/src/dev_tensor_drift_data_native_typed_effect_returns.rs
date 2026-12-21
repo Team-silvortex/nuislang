@@ -53,7 +53,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-typed-effect-returns-complete-six-field-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Typed selected-return follow-up:", "Previous floating-sign checkpoint:", "Previous floating-sign task checkpoint:", "Previous floating-sign blocker checkpoint:", "Previous floating-sign action checkpoint:", "Previous floating-sign artifact checkpoint:", "conditional_return_typed_handoff", "native callback effect transport"],
     },
     DevTensorDriftCheckSpec {

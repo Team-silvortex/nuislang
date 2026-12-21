@@ -46,8 +46,7 @@ fn state_field(state: &Value, name: &str) -> i64 {
 #[test]
 fn executes_ns_nova_persistent_image_session_through_live_provider() {
     let output = Artifacts(temp_output_dir());
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let showcase = workspace.join("examples/projects/domains/ns_nova_image_showcase");
+    let showcase = crate::tests::stage_example("domains/ns_nova_image_showcase");
     crate::handle_build(showcase.clone(), output.0.clone(), false, None, None, None)
         .expect("compile the Nuis image project");
     let prepared =

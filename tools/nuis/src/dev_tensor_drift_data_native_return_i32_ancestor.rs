@@ -137,7 +137,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-i32-ancestor-full-predecessor-receipt-and-wide-owner-next-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "I32-ancestor private bool follow-up:", "Previous event-budget checkpoint:",
             "Previous event-budget task checkpoint:", "Previous event-budget blocker checkpoint:",

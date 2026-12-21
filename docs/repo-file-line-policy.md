@@ -70,6 +70,12 @@ The NIR verifier split retired its 1,787-line test exception, leaving 11.
 The 61 cases now live in ownership, control-flow and capability suites under
 the same `nir_verify::tests::` filter; individual exact paths include the suite name.
 
+The [December compiler suite split](repo-architecture-audit.md#2026-12-21-maintenance)
+retired the five remaining Rust exceptions. The six remaining entries are
+five standard library recipes and one network example, all Nuis source.
+The scanner visits regular files, not symlinks, and skips generated `target/`,
+`.nuis/` and Git directories at any depth.
+
 ## Practical Working Rule
 
 When a file approaches the limit:

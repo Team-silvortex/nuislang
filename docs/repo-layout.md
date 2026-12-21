@@ -18,6 +18,13 @@ Detailed native execution receipts are catalogued once in the
 minor identities and historical acceptance belong in the
 [versioning index](versioning/README.md), not repeated entrypoint changelogs.
 
+For the [development tensor](reference/nuis-development-tensor.md), keep
+[live instructions](../tools/nuis/src/dev_tensor_data.rs), the
+[coordinate manifest](reference/nuis-development-tensor.milestones.toml) and
+[archived evidence](reference/nuis-development-tensor.md#session-history)
+separate. Use the [reader map](repo-architecture-audit.md#tensor-storage-and-readers)
+before changing the status protocol or adding a new checkpoint.
+
 ## Current Mainline Directories
 
 * [tools](../tools)

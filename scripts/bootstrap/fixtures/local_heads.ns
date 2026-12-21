@@ -1,0 +1,19 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  struct Point<T> { x: T, y: T }
+  type Sample<T> = Point<T>;
+
+  fn main() -> i64 {
+    const scale: i64 = 7;
+    const offset = 3;
+    let n = host_argv_count();
+    let sample: Sample<i64> = Point<i64> { x: n, y: n + offset };
+    let Sample<i64> { x, y: _ } = sample;
+    let { y: shifted } = sample;
+    let mut total: i64 = x * scale;
+    let mut extra = shifted;
+    extra += offset;
+    total = total + extra;
+    return total;
+  }
+}

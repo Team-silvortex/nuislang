@@ -12,20 +12,33 @@ below and the [repository cleanup policy](../repo-cleanup-candidates.md) instead
 
 ### Current Line
 
-For `beta-0.20.*`, consult the [dated snapshot](nuis-beta-0.20.0-snapshot.md)
-for committed identity and the [validation checklist](nuis-beta-0.20.0-release-checklist.md)
-for operating gates. The [mainline map](../current-mainline-map.md) tracks work
-after the snapshot; navigation updates do not create a release.
+Development is on `gamma-0.0.*`. Use the [dated snapshot](nuis-gamma-0.0.0-snapshot.md)
+for the development entry and its Git base, the [validation checklist](nuis-gamma-0.0.0-release-checklist.md)
+to reproduce the checks, and the [mainline map](../current-mainline-map.md) for
+current priorities. The `.0` filename identifies a series, not a release.
 
 Detailed source/native/source-free boundaries live in the
 [native session proof index](../reference/nuis-native-session-proof-index.md).
 Each receipt retains its own counts and scope; use the live tensor for the next
 task. Cargo/protocol versions remain independent from project releases.
 
+### Beta to Gamma
+
+The [final Beta checkpoint](nuis-beta-0.20.0-snapshot.md#beta-0209) closes
+`beta-0.20.*`. The first Gamma development entry is `gamma-0.0.1`.
+Its [snapshot](nuis-gamma-0.0.0-snapshot.md) separates changes in the checkout
+from the previous source checkpoint. See the [snapshot rule](nuis-minor-snapshot-rule.md)
+before assigning a commit or updating public release notes.
+
+Gamma continues [application-led development](nuis-beta-0.11-application-led-mainline.md)
+with ns-nova and incremental compiler ownership transfer. The version change
+does not replace stage0 or move the [self-hosting target](../reference/nuis-self-hosting-readiness.md).
+
 ### Previous Minor Checkpoints
 
 | Minor entry | Commit | Date | Validation |
 | --- | --- | --- | --- |
+| [beta-0.20.0](nuis-beta-0.20.0-snapshot.md) | `0364202d` | 2026-12-12 | [Checklist](nuis-beta-0.20.0-release-checklist.md) |
 | [beta-0.19.0](nuis-beta-0.19.0-snapshot.md) | `2b392a16` | 2026-11-13 | [Checklist](nuis-beta-0.19.0-release-checklist.md) |
 | [beta-0.18.0](nuis-beta-0.18.0-snapshot.md) | `7f61e841` | 2026-10-26 | [Checklist](nuis-beta-0.18.0-release-checklist.md) |
 | [beta-0.17.0](nuis-beta-0.17.0-snapshot.md) | `ccc16af9` | 2026-10-15 | [Checklist](nuis-beta-0.17.0-release-checklist.md) |
@@ -249,7 +262,8 @@ Read:
 
 Practical rule:
 
-* start at the current `beta-0.16.*` effect-region/session checkpoint and validation checklist
+* start at the [current line](#current-line) for the snapshot and validation checklist
+* use `beta-0.16.*` for the historical effect-region/session checkpoint
 * use `beta-0.15.*` for the preceding native-value/session checkpoint
 * use `beta-0.14.*` for the previous native-session checkpoint
 * use `beta-0.12.*` for the previous application-session snapshot

@@ -58,7 +58,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-state-routing-six-field-lineage-and-next-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["State-derived branch selection follow-up:", "Previous stateful-fields checkpoint:", "Previous stateful-fields task checkpoint:", "Previous stateful-fields blocker checkpoint:", "Previous stateful-fields action checkpoint:", "Previous stateful-fields validation checkpoint:", "Previous stateful-fields artifact checkpoint:", "nuis-native-state-derived-branch-selection-v1.md"],
     },
     DevTensorDriftCheckSpec {

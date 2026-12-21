@@ -94,7 +94,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-print-aliases-tensor-preserves-prior-computed-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Interleaved return-print alias follow-up:",
             "Previous computed print-argument checkpoint:",

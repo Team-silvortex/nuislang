@@ -64,8 +64,8 @@ mod cpu Main {
     );
     let output_dir = temp_dir("inspect_project_metadata_output_dir_outputs");
     run(CommandKind::Compile {
-        input: project_root.clone(),
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -89,12 +89,12 @@ mod cpu Main {
 
 #[test]
 fn inspect_project_metadata_reports_host_ffi_footprint_for_proxy_output() {
-    let project_root = PathBuf::from("../../examples/projects/tooling/hetero_proxy_benchmark_demo");
+    let project_root = stage_example("tooling/hetero_proxy_benchmark_demo");
     let output_dir = temp_dir("inspect_project_metadata_hetero_proxy_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -121,7 +121,8 @@ fn inspect_project_metadata_reports_host_ffi_footprint_for_proxy_output() {
 
 #[test]
 fn project_metadata_render_helpers_expose_summary_and_paths() {
-    let demo_root = temp_dir("project_metadata_render_helpers_paths_demo").join("demo");
+    let scratch = temp_dir("project_metadata_render_helpers_paths_demo");
+    let demo_root = scratch.join("demo");
     let summary = ProjectMetadataSummary {
         source_kind: "build-manifest".to_owned(),
         project_name: Some("demo".to_owned()),
@@ -254,8 +255,8 @@ mod cpu Main {
     );
     let output_dir = temp_dir("repair_project_metadata_missing_input_outputs");
     run(CommandKind::Compile {
-        input: project_root.clone(),
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -291,8 +292,8 @@ mod cpu Main {
     );
     let output_dir = temp_dir("repair_project_metadata_target_resolves_outputs");
     run(CommandKind::Compile {
-        input: project_root.clone(),
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -302,8 +303,8 @@ mod cpu Main {
     let manifest_path = output_dir.join("nuis.build.manifest.toml");
     let (resolved_input, resolved_output_dir) =
         repair_project_metadata_target(&manifest_path).unwrap();
-    assert_eq!(resolved_input, project_root);
-    assert_eq!(resolved_output_dir, output_dir);
+    assert_eq!(resolved_input, project_root.as_ref());
+    assert_eq!(resolved_output_dir, output_dir.as_ref());
 }
 
 #[test]
@@ -327,8 +328,8 @@ mod cpu Main {
     );
     let output_dir = temp_dir("repair_project_metadata_target_output_dir_outputs");
     run(CommandKind::Compile {
-        input: project_root.clone(),
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -337,8 +338,8 @@ mod cpu Main {
     .unwrap();
     let (resolved_input, resolved_output_dir) =
         repair_project_metadata_target(&output_dir).unwrap();
-    assert_eq!(resolved_input, project_root);
-    assert_eq!(resolved_output_dir, output_dir);
+    assert_eq!(resolved_input, project_root.as_ref());
+    assert_eq!(resolved_output_dir, output_dir.as_ref());
 }
 
 #[test]

@@ -53,7 +53,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-sequential-mixed-full-predecessor-fields-and-next-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Sequential-mixed return bool-update follow-up:", "Previous nested-prefix-mixed checkpoint:", "Previous nested-prefix-mixed task checkpoint:", "Previous nested-prefix-mixed blocker checkpoint:", "Previous nested-prefix-mixed action checkpoint:", "Previous nested-prefix-mixed validation checkpoint:", "Previous nested-prefix-mixed artifact checkpoint:", "Prove nested mixed branches with branch-local sequential continuations", "nuis-native-private-sequential-mixed-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

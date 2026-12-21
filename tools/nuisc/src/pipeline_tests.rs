@@ -1,18 +1,6 @@
 use super::{compile_pipeline_report, resolve_compile_input};
-use std::{
-    fs,
-    time::{SystemTime, UNIX_EPOCH},
-};
-
-fn temp_dir(label: &str) -> std::path::PathBuf {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("nuis_pipeline_{label}_{unique}"));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use crate::test_dirs::temp_dir;
+use std::fs;
 
 #[test]
 fn compile_pipeline_report_marks_single_source_ready_for_aot() {
@@ -85,7 +73,6 @@ fn verified_project_handoff_keeps_the_resolved_entry_and_helpers() {
         assert_ne!(changed.ast, decoded);
         assert_ne!(changed.nir, initial.nir);
     }
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

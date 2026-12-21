@@ -53,7 +53,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-plain-prefix-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Ordinary bool-prefix return follow-up:", "Previous typed returning-prefix checkpoint:", "Previous typed returning-prefix task checkpoint:", "Previous typed returning-prefix blocker checkpoint:", "Previous typed returning-prefix action checkpoint:", "Previous typed returning-prefix validation checkpoint:", "Previous typed returning-prefix artifact checkpoint:", "nuis-native-plain-bool-prefix-returns-v1.md"],
     },
     DevTensorDriftCheckSpec {

@@ -59,13 +59,13 @@ Design principles:
 
 The current mainline uses ns-nova to drive one growing interactive image
 application, then foundation hardening, measured performance and incremental
-compiler-module migration. The first open prerequisite is hardening the bounded
-Nuis-owned session across host events, not whole-module timer replay.
+compiler-module migration. Use the [selected prerequisite](../../docs/current-mainline-map.md#selected-prerequisite)
+for the current Shader, CPU dispatch and resource-session gates.
 See the [roadmap](../../docs/versioning/nuis-beta-0.11-application-led-mainline.md)
 and [separate acceptance coordinates](../../docs/reference/nuis-development-tensor-mainline.md).
 Bounded Metal output is established; engine maturity and compiler self-hosting
 are not inferred from that evidence.
-The [current snapshot](../../docs/versioning/nuis-beta-0.18.0-snapshot.md) and
+The [current development line](../../docs/versioning/README.md#current-line) and
 [native proof index](../../docs/reference/nuis-native-session-proof-index.md)
 separate current CPU prerequisites from the embedded-YIR image/window route.
 The [beta-0.12 snapshot](../../docs/versioning/nuis-beta-0.12.0-snapshot.md)

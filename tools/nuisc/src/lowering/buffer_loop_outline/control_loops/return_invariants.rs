@@ -230,8 +230,15 @@ impl Pass<'_> {
                         || (!contains_loop(&rewritten)
                             && exits::return_owned(iteration.effects, self.signal))
                     {
+                        // A leading step changes this trip's index, a trailing one
+                        // the next. Only a terminal exit skips the trailing step;
+                        // a continue's explicit advance is already in its effects.
+                        let proof_body = match (iteration.leading, iteration.effects.last()) {
+                            (false, Some(NirStmt::Break | NirStmt::Continue)) => iteration.effects,
+                            _ => &rewritten,
+                        };
                         let stable = facts::analyze_at(
-                            iteration.effects,
+                            proof_body,
                             &scope,
                             &self.layouts,
                             self.catalog,

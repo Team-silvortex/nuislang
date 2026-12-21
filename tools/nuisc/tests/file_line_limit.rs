@@ -1,3 +1,6 @@
+#[path = "support/fixture.rs"]
+mod fixture;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,11 +20,6 @@ fn exception_budgets() -> BTreeMap<&'static str, usize> {
         ("stdlib/std/cli_project_build_report_recipe.ns", 1032),
         ("stdlib/std/cli_workflow_automation_recipe.ns", 930),
         ("stdlib/std/net_session_recipe.ns", 1267),
-        ("tools/nuisc/src/frontend/tests_try.rs", 1291),
-        ("tools/nuisc/src/lowering/tests_loop_post_flow.rs", 1143),
-        ("tools/nuisc/tests/glm_verify.rs", 1400),
-        ("tools/nuisc/tests/memory_compile.rs", 1747),
-        ("tools/nuisc/tests/network_compile.rs", 1446),
     ])
 }
 
@@ -32,28 +30,47 @@ fn should_check(path: &Path) -> bool {
     )
 }
 
-fn visit_files(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) {
+fn visit_files(dir: &Path, files: &mut Vec<PathBuf>) {
     let entries = fs::read_dir(dir).unwrap_or_else(|err| {
         panic!("failed to read directory {}: {err}", dir.display());
     });
     for entry in entries {
         let entry = entry.unwrap_or_else(|err| panic!("failed to read directory entry: {err}"));
         let path = entry.path();
-        let rel = path.strip_prefix(root).unwrap_or(&path);
-        if rel.starts_with(".git")
-            || rel.starts_with("target")
-            || rel
-                .components()
-                .any(|component| component.as_os_str() == ".nuis")
-        {
-            continue;
-        }
-        if path.is_dir() {
-            visit_files(root, &path, files);
-        } else if should_check(&path) {
+        // Do not follow symlinks out of the checkout or into directory cycles.
+        let kind = entry
+            .file_type()
+            .unwrap_or_else(|err| panic!("failed to identify {}: {err}", path.display()));
+        if kind.is_dir() {
+            if !matches!(
+                entry.file_name().to_str(),
+                Some(".git" | ".nuis" | "target")
+            ) {
+                visit_files(&path, files);
+            }
+        } else if kind.is_file() && should_check(&path) {
             files.push(path);
         }
     }
+}
+
+#[test]
+fn scanner_visits_source_but_not_generated_trees_or_symlinks() {
+    let root = fixture::temp_dir("line_budget");
+    let project = root.join("tools/compiler");
+    for directory in ["src", "target/debug", ".nuis/cache", ".git"] {
+        let dir = project.join(directory);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("module.rs"), "").unwrap();
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(project.join("src"), project.join("alias")).unwrap();
+        std::os::unix::fs::symlink(project.join("src/module.rs"), project.join("link.rs")).unwrap();
+    }
+    let mut files = Vec::new();
+    visit_files(&root, &mut files);
+    assert_eq!(files, [project.join("src/module.rs")]);
 }
 
 #[test]
@@ -110,7 +127,7 @@ fn repository_text_files_respect_line_budget() {
         .expect("failed to canonicalize repo root");
     let exception_budgets = exception_budgets();
     let mut files = Vec::new();
-    visit_files(&repo_root, &repo_root, &mut files);
+    visit_files(&repo_root, &mut files);
     files.sort();
 
     let mut violations = Vec::new();

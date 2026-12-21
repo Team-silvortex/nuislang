@@ -115,7 +115,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-state-break-argument-print-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "State-bounded early-break witnesses:", "Previous state-bound checkpoint:",
             "Previous state-bound task checkpoint:", "Previous state-bound blocker checkpoint:",

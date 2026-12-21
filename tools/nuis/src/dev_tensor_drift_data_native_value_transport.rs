@@ -61,7 +61,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-record-codec-tensor-evidence",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "A shared bounded pure-value record codec now serves native helper and callback returns",
             "retain the checked non-scoped record parameter contract",

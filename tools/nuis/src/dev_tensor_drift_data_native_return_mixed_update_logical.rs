@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-mixed-update-complete-terminal-child-history-and-prefix-continuation-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Terminal-mixed-private-update return bool-update follow-up:", "Previous terminal-private-child-update checkpoint:", "Previous terminal-private-child-update task checkpoint:", "Previous terminal-private-child-update blocker checkpoint:", "Previous terminal-private-child-update action checkpoint:", "Previous terminal-private-child-update validation checkpoint:", "Previous terminal-private-child-update artifact checkpoint:", "mixed ancestor/private-child prefix selections with observed child continuations", "nuis-native-private-mixed-return-updates-v1.md", "native_return_mixed_update_logical_effectful_scalar_selections"],
     },
     DevTensorDriftCheckSpec {

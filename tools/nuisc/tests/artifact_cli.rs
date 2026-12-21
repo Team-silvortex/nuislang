@@ -1,19 +1,7 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+mod support;
 
-fn temp_dir(label: &str) -> PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("nuisc_{label}_{nonce}"));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use std::{path::Path, process::Command};
+use support::{stage_example, temp_dir};
 
 fn run_nuisc(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_nuisc"))
@@ -49,32 +37,37 @@ fn cli_compile_emits_runnable_native_control_flow_binaries() {
     for (label, project, binary_name) in [
         (
             "native_flow_branching_while",
-            "../../examples/projects/state/flow_branching_while_demo",
+            "state/flow_branching_while_demo",
             "flow_branching_while_demo",
         ),
         (
             "native_post_flow_branching_while",
-            "../../examples/projects/state/post_flow_branching_while_demo",
+            "state/post_flow_branching_while_demo",
             "post_flow_branching_while_demo",
         ),
         (
             "native_task_async_flow_while",
-            "../../examples/projects/task/task_async_while_flow_cond_demo",
+            "task/task_async_while_flow_cond_demo",
             "task_async_while_flow_cond_demo",
         ),
         (
             "native_task_async_post_flow_while",
-            "../../examples/projects/task/task_async_while_post_flow_cond_demo",
+            "task/task_async_while_post_flow_cond_demo",
             "task_async_while_post_flow_cond_demo",
         ),
         (
             "native_task_async_post_flow_shared_suffix",
-            "../../examples/projects/task/task_async_post_flow_shared_suffix_loop_control_demo",
+            "task/task_async_post_flow_shared_suffix_loop_control_demo",
             "task_async_post_flow_shared_suffix_loop_control_demo",
         ),
     ] {
+        let project = stage_example(project);
         let output_dir = temp_dir(label);
-        let compile = run_nuisc(&["compile", project, &output_dir.display().to_string()]);
+        let compile = run_nuisc(&[
+            "compile",
+            &project.display().to_string(),
+            &output_dir.display().to_string(),
+        ]);
         assert_success(&compile, "nuisc compile native control-flow smoke");
 
         let llvm_ir = output_dir.join(format!("{binary_name}.ll"));
@@ -87,7 +80,7 @@ fn cli_compile_emits_runnable_native_control_flow_binaries() {
 
 #[test]
 fn cli_artifact_commands_report_benchmark_tooling_outputs() {
-    let project = Path::new("../../examples/projects/tooling/benchmark_report_file_demo");
+    let project = stage_example("tooling/benchmark_report_file_demo");
     let output_dir = temp_dir("artifact_cli_benchmark_report_file_outputs");
     let output_dir_text = output_dir.display().to_string();
 
@@ -159,7 +152,7 @@ fn cli_artifact_commands_report_benchmark_tooling_outputs() {
 
 #[test]
 fn cli_artifact_commands_report_hetero_proxy_host_ffi_footprint() {
-    let project = Path::new("../../examples/projects/tooling/hetero_proxy_benchmark_demo");
+    let project = stage_example("tooling/hetero_proxy_benchmark_demo");
     let output_dir = temp_dir("artifact_cli_hetero_proxy_outputs");
     let output_dir_text = output_dir.display().to_string();
 

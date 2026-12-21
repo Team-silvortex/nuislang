@@ -114,7 +114,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-print-prefixes-selected-tensor-preserves-previous-proof-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Leading return-print prefix follow-up:",
             "Leading return-print prefix acceptance:",

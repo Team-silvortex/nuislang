@@ -1,0 +1,18 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  fn score(n: i64) -> i64 {
+    let mut base = n * 10;
+    base = base + 2;
+    if n == 1 { return base + 1; }
+    let bonus: i64 = if n == 2 {
+      let part = n + 1;
+      part * 2
+    } else {
+      match n { 3 => { 9 } _ => { 12 } }
+    };
+    base + bonus
+  }
+
+  fn main() -> i64 { score(host_argv_count()) }
+}

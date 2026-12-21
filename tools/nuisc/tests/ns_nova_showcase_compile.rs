@@ -1,32 +1,21 @@
-use std::{fs, path::PathBuf};
 #[cfg(target_os = "macos")]
-use std::{
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+mod support;
 
 #[cfg(target_os = "macos")]
-fn temp_output_dir() -> PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock should follow the Unix epoch")
-        .as_nanos();
-    std::env::temp_dir().join(format!("nuis_ns_nova_showcase_{nonce}"))
-}
+use std::process::Command;
+use std::{fs, path::PathBuf};
 
 #[cfg(target_os = "macos")]
 #[test]
 fn builds_ns_nova_showcase_window_aot_bundle() {
-    let output_dir = temp_output_dir();
+    let project = support::stage_example("domains/ns_nova_showcase");
+    let scratch = support::temp_dir("ns_nova_showcase");
+    let output_dir = scratch.join("bundle");
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let compile = Command::new(env!("CARGO_BIN_EXE_nuisc"))
-        .args([
-            "compile",
-            "examples/projects/domains/ns_nova_showcase",
-            output_dir
-                .to_str()
-                .expect("temporary output path should be UTF-8"),
-        ])
+        .arg("compile")
+        .arg(project.as_os_str())
+        .arg(&output_dir)
         .current_dir(workspace_root)
         .output()
         .expect("nuisc should launch");
@@ -85,8 +74,6 @@ fn builds_ns_nova_showcase_window_aot_bundle() {
     let header = b"P6\n160 120\n255\n";
     assert!(ppm.starts_with(header));
     assert_eq!(ppm.len(), header.len() + 160 * 120 * 3);
-
-    fs::remove_dir_all(output_dir).expect("temporary NS Nova output should be removable");
 }
 
 #[cfg(not(target_os = "macos"))]

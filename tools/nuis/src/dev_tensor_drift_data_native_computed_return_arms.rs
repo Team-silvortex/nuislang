@@ -111,7 +111,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-computed-return-arms-current-tensor-evidence-and-residual-boundaries",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Computed return-arm follow-up:",
             "Computed return-arm acceptance:",

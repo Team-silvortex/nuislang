@@ -120,7 +120,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-binary-float-field-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Binary typed float argument print witnesses:", "Previous nested-unary checkpoint:",
             "Previous nested-unary task checkpoint:", "Previous nested-unary blocker checkpoint:",

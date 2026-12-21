@@ -1,0 +1,23 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  struct Pair { first: i64, last: i64 }
+  const base: i64 = 10;
+
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let p = Pair { first: n, last: n + base };
+    let Pair { first, last: end } = p;
+    let { first: start } = p;
+    const shift = 2;
+    let mut answer: i64 = if first == 1 {
+      const weight: i64 = 3;
+      let part = end * weight;
+      part + start
+    } else {
+      let part: i64 = start * shift;
+      part + end
+    };
+    answer += shift;
+    return answer;
+  }
+}

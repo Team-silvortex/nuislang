@@ -2,11 +2,13 @@ use super::*;
 
 #[test]
 fn headless_checkpoint_evidence_does_not_close_native_frame_dispatch() {
-    let session = crate::dev_tensor_data::DEV_TENSOR_CELLS
+    let active = crate::dev_tensor_data::DEV_TENSOR_CELLS
         .iter()
         .find(|cell| cell.module == "ns-nova" && cell.function == "persistent-application-session")
         .unwrap();
-    assert_eq!(session.status, "active");
+    assert_eq!(active.status, "active");
+    assert!(!active.evidence.contains("Previous direct-entry"));
+    let session = crate::dev_tensor_history::archive::fields();
     assert!(session.evidence.contains("yir-pack-aot --headless"));
     assert!(session
         .evidence
@@ -78,9 +80,9 @@ fn headless_checkpoint_evidence_does_not_close_native_frame_dispatch() {
     assert!(selected
         .dependency_path
         .contains(&dev_tensor_coordinate_key(
-            session.architecture,
-            session.module,
-            session.function
+            active.architecture,
+            active.module,
+            active.function
         )));
     assert!(session.evidence.contains("108 differential combinations"));
     assert!(session.evidence.contains("5/6/12 and 6/6/12"));

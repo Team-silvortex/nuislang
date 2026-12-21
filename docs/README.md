@@ -8,13 +8,12 @@ tensor and focused reference contracts when they disagree.
 
 ## Read This First
 
-The current series is `beta-0.20.*`. The dated snapshot is the single entrypoint
-for committed patch identity; Git history is authoritative after that audit.
-Worktree follow-ups and historical acceptance stay separate.
+The current development series is `gamma-0.0.*`. The dated snapshot distinguishes
+the development entry from its committed base. Git history is authoritative.
 
 1. [Current mainline map](current-mainline-map.md)
-2. [Current snapshot](versioning/nuis-beta-0.20.0-snapshot.md)
-3. [Focused validation checklist](versioning/nuis-beta-0.20.0-release-checklist.md)
+2. [Current snapshot](versioning/nuis-gamma-0.0.0-snapshot.md)
+3. [Focused validation checklist](versioning/nuis-gamma-0.0.0-release-checklist.md)
 4. [Mainline dependency selection](reference/nuis-development-tensor-mainline.md)
 5. [Native session proof index](reference/nuis-native-session-proof-index.md)
 6. [Runnable image application](../examples/projects/domains/ns_nova_image_showcase/README.md)
@@ -48,6 +47,7 @@ current verifier contract.
 For the compiler and project frontdoor:
 
 * [Self-hosting readiness](reference/nuis-self-hosting-readiness.md)
+* [Nuis frontend components](reference/nuis-bootstrap-frontend-components.md) and [two-generation comparison](reference/nuis-bootstrap-token-hex.md#seed-the-next-generation)
 * [Bootstrap language subset](reference/nuis-bootstrap-language-subset.md)
 * [Compiler data model](reference/nuis-compiler-data-model.md)
 * [Compiler stage handoff](reference/nuis-compiler-stage-handoff.md)

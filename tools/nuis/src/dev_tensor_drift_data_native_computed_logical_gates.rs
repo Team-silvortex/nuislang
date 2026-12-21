@@ -102,7 +102,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-computed-logical-gates-tensor-evidence-receipt-and-residual-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Computed logical-gate follow-up:",
             "Computed logical-gate acceptance:",

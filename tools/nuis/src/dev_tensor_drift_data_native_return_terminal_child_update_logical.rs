@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-terminal-child-update-full-trailing-checkpoint-and-independent-mixed-target-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Terminal-private-child return bool-update follow-up:", "Previous trailing-private-update checkpoint:", "Previous trailing-private-update task checkpoint:", "Previous trailing-private-update blocker checkpoint:", "Previous trailing-private-update action checkpoint:", "Previous trailing-private-update validation checkpoint:", "Previous trailing-private-update artifact checkpoint:", "terminal mixed ancestor/private-child updates with one outward target", "nuis-native-private-terminal-child-return-updates-v1.md", "native_return_terminal_child_update_logical_effectful_scalar_selections"],
     },
     DevTensorDriftCheckSpec {

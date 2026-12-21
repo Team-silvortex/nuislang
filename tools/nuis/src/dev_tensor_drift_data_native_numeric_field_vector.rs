@@ -98,7 +98,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-numeric-field-vector-complete-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Numeric field-vector follow-up:", "Previous retained-owner checkpoint:", "Previous retained-owner task checkpoint:", "Previous retained-owner blocker checkpoint:", "Previous retained-owner action checkpoint:", "Previous retained-owner validation checkpoint:", "Previous retained-owner artifact checkpoint:", "nuis-native-numeric-field-vector-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

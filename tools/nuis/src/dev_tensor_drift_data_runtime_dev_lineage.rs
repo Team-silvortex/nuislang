@@ -150,17 +150,18 @@ pub(crate) const DEV_TENSOR_RUNTIME_DEV_LINEAGE_DRIFT_CHECKS: &[DevTensorDriftCh
             "different reachable leaf",
         ],
     },
+    // Keep the original check IDs stable as the active minor changes.
     DevTensorDriftCheckSpec {
         id: "current-beta-mainline-router",
         path: "docs/current-mainline-map.md",
         required_patterns: &[
-            "current `beta-0.20.*` priority",
-            "nuis-beta-0.20.0-snapshot.md",
-            "nuis-beta-0.20.0-release-checklist.md",
+            "current `gamma-0.0.*` priority",
+            "nuis-gamma-0.0.0-snapshot.md",
+            "nuis-gamma-0.0.0-release-checklist.md",
             "Git history is authoritative",
             "## Selected Prerequisite",
             "mainline_actionable_frontier",
-            "nuis-bootstrap-token-hex.md#live-window-comparison",
+            "nuis-bootstrap-showcase-window.md#live-window-comparison",
             "native-session-aot-bundle:reload",
             "--crop-filter-pair",
             "native-cpu-frame-dispatch",
@@ -179,12 +180,12 @@ pub(crate) const DEV_TENSOR_RUNTIME_DEV_LINEAGE_DRIFT_CHECKS: &[DevTensorDriftCh
         required_patterns: &[
             "nuis-logo/README.md",
             "site/README.md",
-            "repository is on `beta-0.20.*`",
+            "repository is on `gamma-0.0.*`",
             "mainline_actionable_frontier",
-            "nuis-bootstrap-token-hex.md#live-window-comparison",
+            "nuis-bootstrap-showcase-window.md#live-window-comparison",
             "native-session-aot-bundle:reload",
-            "nuis-beta-0.20.0-snapshot.md",
-            "nuis-beta-0.20.0-release-checklist.md",
+            "nuis-gamma-0.0.0-snapshot.md",
+            "nuis-gamma-0.0.0-release-checklist.md",
             "Git history is authoritative",
             "ns-nova application-led development",
             "formal staged self-hosting migration line",
@@ -355,7 +356,7 @@ pub(crate) const DEV_TENSOR_RUNTIME_DEV_LINEAGE_DRIFT_CHECKS: &[DevTensorDriftCh
     },
     DevTensorDriftCheckSpec {
         id: "repository-organization-complete-tensor-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "AOT packer modularization maintenance follow-up:",
             "Previous repository-organization checkpoint:",

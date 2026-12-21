@@ -97,7 +97,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-logical-arm-tensor-evidence-and-residual-boundaries",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Guarded logical-arm-root follow-up:",
             "Guarded logical-arm-root acceptance:",

@@ -78,7 +78,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-floating-owner-field-vector-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Floating-owner field-vector follow-up:", "Previous two-bool field-vector checkpoint:", "Previous two-bool field-vector task checkpoint:", "Previous two-bool field-vector blocker checkpoint:", "Previous two-bool field-vector action checkpoint:", "Previous two-bool field-vector validation checkpoint:", "Previous two-bool field-vector artifact checkpoint:", "nuis-native-floating-owner-field-vector-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

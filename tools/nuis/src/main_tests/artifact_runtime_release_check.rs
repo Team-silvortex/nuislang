@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn release_check_summary_json_mirrors_generated_payload_decoder_manifest() {
-    let project_root = checked_in_path("../../examples/projects/domains/shader_packet_bridge_demo");
+    let project_root = stage_example("domains/shader_packet_bridge_demo");
     let output_dir = temp_dir("release_check_summary_shader_packet_bridge_outputs");
 
     handle_build(

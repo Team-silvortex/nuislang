@@ -88,7 +88,7 @@ DevTensorDriftCheckSpec {
     },
     DevTensorDriftCheckSpec {
         id: "native-return-i64-float-tensor-current-and-full-predecessor",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["I64-float private continuation follow-up:", "Previous dual-i64 checkpoint:", "Previous dual-i64 task checkpoint:", "Previous dual-i64 blocker checkpoint:", "Previous dual-i64 action checkpoint:", "Previous dual-i64 validation checkpoint:", "Previous dual-i64 artifact checkpoint:", "nuis-native-private-i64-float-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

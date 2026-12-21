@@ -53,7 +53,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-i32-pair-full-predecessor-history-and-wide-transport-next",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["I32-pair mixed return bool-update follow-up:", "Previous nested-sequential-mixed checkpoint:", "Previous nested-sequential-mixed task checkpoint:", "Previous nested-sequential-mixed blocker checkpoint:", "Previous nested-sequential-mixed action checkpoint:", "Previous nested-sequential-mixed validation checkpoint:", "Previous nested-sequential-mixed artifact checkpoint:", "Prove full-width bool/i64 private continuation transport", "nuis-native-private-i32-pair-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

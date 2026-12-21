@@ -55,7 +55,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-effect-storage-epoch-bounds-complete-six-field-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Certified distinct-epoch bound record witnesses:",
             "Previous parent-preheader bound record checkpoint:",

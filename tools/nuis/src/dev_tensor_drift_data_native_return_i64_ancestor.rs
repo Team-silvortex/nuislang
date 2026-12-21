@@ -83,7 +83,7 @@ DevTensorDriftCheckSpec {
     },
     DevTensorDriftCheckSpec {
         id: "native-return-i64-ancestor-predecessor-and-next-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["I64-ancestor private bool follow-up:", "Previous i32-ancestor checkpoint:", "Previous i32-ancestor task checkpoint:", "Previous i32-ancestor blocker checkpoint:", "Previous i32-ancestor action checkpoint:", "Previous i32-ancestor validation checkpoint:", "Previous i32-ancestor artifact checkpoint:", "nuis-native-private-i64-ancestor-continuations-v1.md", "Extend terminal mixed private continuations to one exact f32 or f64 outward ancestor beside a private bool child"],
     },
     DevTensorDriftCheckSpec {

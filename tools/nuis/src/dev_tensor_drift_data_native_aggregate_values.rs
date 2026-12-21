@@ -213,7 +213,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-flat-value-tensor-evidence",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Native callback roots now use allocation-free LLVM value returns",
             "zero aggregate allocations/drops",

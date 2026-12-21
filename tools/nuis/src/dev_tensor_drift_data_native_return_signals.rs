@@ -107,7 +107,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-signal-tensor-receipt-and-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Stored partial-tree exit-signal follow-up:",
             "Stored partial-tree exit-signal acceptance:",

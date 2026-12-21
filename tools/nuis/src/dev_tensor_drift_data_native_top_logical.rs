@@ -54,7 +54,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-top-logical-scoped-contract-complete-predecessor-and-next-return-root-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Top-level logical arms follow-up:", "Previous child-leaf checkpoint:", "Previous child-leaf task checkpoint:",
             "Previous child-leaf blocker checkpoint:", "Previous child-leaf action checkpoint:", "Previous child-leaf artifact checkpoint:",
             "Prove guarded logical bool return roots in top-level two-sided scalar selections", "native_top_logical_effectful_scalar_selections"],

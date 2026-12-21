@@ -84,7 +84,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-state-loop-return-parent-steps-six-field-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Stateful trailing-parent typed loop returns follow-up:",
             "Previous selected typed loop-return checkpoint:",

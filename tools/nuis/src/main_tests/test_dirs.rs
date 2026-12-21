@@ -5,7 +5,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub(super) struct TestDir {
+#[must_use]
+pub(crate) struct TestDir {
     root: PathBuf,
     outputs: [PathBuf; 2],
 }
@@ -61,6 +62,37 @@ impl Drop for TestDir {
             }
         }
     }
+}
+
+#[test]
+fn staging_keeps_only_regular_sources_and_manifests_and_drops_the_private_cache() {
+    let source = write_temp_project_fixture("example_inputs", "name = 'test'", "mod cpu Main {}");
+    fs::write(source.join("helper.ns"), "helper").unwrap();
+    fs::write(source.join("galaxy.toml"), "version = '0.1.0'").unwrap();
+    fs::write(source.join("old.nsb"), "stale").unwrap();
+    fs::create_dir_all(source.join(".nuis/cache")).unwrap();
+    let original = source.join(".nuis/cache/entry");
+    fs::write(&original, "user cache").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(source.join("helper.ns"), source.join("alias.ns")).unwrap();
+
+    let root = temp_dir("isolated_example");
+    let path = root.clone();
+    example_inputs::copy_inputs(&source, &root);
+    for name in ["nuis.toml", "galaxy.toml", "main.ns", "helper.ns"] {
+        assert_eq!(
+            fs::read(root.join(name)).unwrap(),
+            fs::read(source.join(name)).unwrap()
+        );
+    }
+    for skipped in ["old.nsb", "alias.ns", ".nuis"] {
+        assert!(!root.join(skipped).exists());
+    }
+    fs::create_dir_all(root.join(".nuis/cache")).unwrap();
+    fs::write(root.join(".nuis/cache/entry"), "local cache").unwrap();
+    drop(root);
+    assert!(!path.exists());
+    assert_eq!(fs::read_to_string(original).unwrap(), "user cache");
 }
 
 #[test]

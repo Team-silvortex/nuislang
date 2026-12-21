@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-trailing-update-full-retention-checkpoint-and-independent-next-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Trailing-private-work return bool-update follow-up:", "Previous retention-tail-private-update checkpoint:", "Previous retention-tail-private-update task checkpoint:", "Previous retention-tail-private-update blocker checkpoint:", "Previous retention-tail-private-update action checkpoint:", "Previous retention-tail-private-update validation checkpoint:", "Previous retention-tail-private-update artifact checkpoint:", "terminal private-child selections after existing-target updates", "nuis-native-private-trailing-return-updates-v1.md", "native_return_trailing_update_logical_effectful_scalar_selections"],
     },
     DevTensorDriftCheckSpec {

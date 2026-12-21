@@ -84,7 +84,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-inline-record-arguments-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Directly written record call-argument follow-up:",
             "argument typing is not constructor elision or computed-call spilling",

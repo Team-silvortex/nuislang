@@ -509,6 +509,24 @@ check_match_arms "$1" "$2"
 # shellcheck source=bootstrap/match-patterns.sh
 source "$root/scripts/bootstrap/match-patterns.sh"
 check_match_patterns "$1" "$2"
+# shellcheck source=bootstrap/destructure-fields.sh
+source "$root/scripts/bootstrap/destructure-fields.sh"
+check_destructure_fields "$1" "$2"
+# shellcheck source=bootstrap/local-heads.sh
+source "$root/scripts/bootstrap/local-heads.sh"
+check_local_heads "$1" "$2"
+# shellcheck source=bootstrap/blocks.sh
+source "$root/scripts/bootstrap/blocks.sh"
+check_blocks "$1" "$2"
+
+# Matching handoffs alone missed a shared lowering bug: the entry snapshot
+# supplied 0 instead of the advanced index 2. Run the ordinary-entry fixture.
+cp "$root/tools/nuisc/tests/control_flow_syntax_native/counted_return_entry.ns" "$work/counted_return_entry.ns"
+build_standalone "$1" counted-stage0 counted_return_entry 14
+build_standalone "$2" counted-candidate counted_return_entry 14 "$block_step_marker statement"
+compare_handoffs "$work/counted-stage0/out" "$work/counted-candidate/out" counted_return_entry
+cmp "$work/counted-stage0/out/counted_return_entry.ll" "$work/counted-candidate/out/counted_return_entry.ll"
+echo "counted return: matching handoffs and LLVM; both binaries returned 14"
 
 build_standalone "$2" names-candidate names 13 "${name_markers[@]}"
 build_standalone "$1" names-stage0 names 13

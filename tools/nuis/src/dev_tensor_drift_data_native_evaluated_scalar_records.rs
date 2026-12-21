@@ -80,7 +80,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-evaluated-scalar-record-tensor-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Evaluated-scalar record-view follow-up:",
             "retains all three original calls with no full-record reconstruction",

@@ -72,7 +72,9 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
         required_patterns: &[
             "counted_returns_run_through_ordinary_entry_and_typed_helpers",
             "counted_returns_skip_suffixes_but_preserve_selected_return_failure",
+            "include_str!(\"counted_return_entry.ns\")",
             "Some(14)",
+            "Some(8)",
             "Some(11)",
         ],
     },

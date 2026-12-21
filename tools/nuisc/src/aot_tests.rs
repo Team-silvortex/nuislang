@@ -16,30 +16,16 @@ use super::{
     BuildManifestCacheInfo, BuildManifestContext, BuildManifestDomainBuildUnit,
     BuildManifestProjectInfo, CompileArtifacts, CpuBuildTarget, NuisExecutableEnvelope,
 };
+use crate::test_dirs::{temp_dir, TestDir};
 use nuis_artifact::{
     decode_nuis_compiled_artifact_section_table_binary,
     encode_nuis_compiled_artifact_section_table,
     protocol::COMPILED_ARTIFACT_SECTION_LOWERING_INDEX_TOML,
 };
 use nuis_semantics::model::{AstExternFunction, AstModule, AstParam, AstTypeRef, AstVisibility};
-use std::{
-    fs,
-    path::PathBuf,
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, path::PathBuf, process::Command};
 
-fn temp_dir(label: &str) -> PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("nuis_{label}_{nonce}"));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-fn registry_root() -> PathBuf {
+fn registry_root() -> TestDir {
     let root = temp_dir("nustar_registry");
     fs::write(
             root.join("index.toml"),
@@ -54,7 +40,7 @@ fn registry_root() -> PathBuf {
     root
 }
 
-fn write_minimal_cpu_artifact(label: &str) -> (PathBuf, PathBuf) {
+fn write_minimal_cpu_artifact(label: &str) -> (TestDir, PathBuf) {
     let dir = temp_dir(label);
     let ast = dir.join("demo.ast.txt");
     let nir = dir.join("demo.nir.txt");

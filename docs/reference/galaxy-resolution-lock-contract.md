@@ -30,7 +30,7 @@ When a committed root lock exists, build admission verifies it before cache
 restore, lowering, linking, or output creation. The generated build lock is
 byte-identical to that verified canonical resolution.
 
-Project `release-check` is stricter than the ordinary early-beta development
+Project `release-check` is stricter than the ordinary development
 path: it requires both the committed root lock and its synchronized cache
 before compilation or output creation. Single-file release checks are not
 project package-resolution operations and do not require a project lock.
@@ -242,7 +242,7 @@ sync, and build admission. `project-status` reports the same resolution digest
 and direct/transitive package identities. Project release admission requires
 the lock and addressed cache; it does not silently create or refresh either.
 
-The early-beta development workflow still permits a missing root lock so old
+The development workflow still permits a missing root lock so old
 workspace examples can be checked and built before they are individually
 locked. This fallback is never used when a root lock exists. Signed static
 candidate sets and bounded semantic-version solving feed the existing provider

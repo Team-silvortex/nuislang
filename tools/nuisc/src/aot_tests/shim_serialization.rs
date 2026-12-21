@@ -141,6 +141,33 @@ fn c_shim_source_includes_native_serialization_hooks() {
     assert!(shim.contains("return nuis_host_fill_bytes("));
     assert!(shim.contains("return nuis_host_copy_bytes("));
     assert!(shim.contains("return nuis_host_compare_bytes("));
+
+    let compare = yir_core::Node {
+        name: "compare".into(),
+        resource: "cpu0".into(),
+        op: yir_core::Operation::parse(
+            "cpu.extern_call_i64",
+            ["c", "host_compare_bytes", "lhs", "i", "n", "rhs", "j", "n"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        )
+        .unwrap(),
+    };
+    let mut second = compare.clone();
+    second.name = "second".into();
+    let nodes = [compare, second];
+    // Existing source signatures and parameter names take precedence.
+    let render = crate::aot_c_shim_source::render_c_shim_for_nodes;
+    assert_eq!(render(&ast, &nodes), shim);
+    let mut implicit = ast;
+    implicit.externs.retain(|f| f.name != "host_compare_bytes");
+    let generated = render(&implicit, &nodes);
+    assert_eq!(generated.matches("int64_t host_compare_bytes(").count(), 1);
+    assert!(
+        generated.contains("return nuis_host_compare_bytes(arg0, arg1, arg2, arg3, arg4, arg5);")
+    );
+    assert!(!render(&implicit, &[]).contains("int64_t host_compare_bytes("));
 }
 
 #[test]

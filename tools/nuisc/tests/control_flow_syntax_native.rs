@@ -68,6 +68,23 @@ fn compile_and_run(project_name: &str, source: &str) -> std::process::ExitStatus
 }
 
 #[test]
+fn nested_guard_returns_survive_a_shared_fallthrough() {
+    let status = compile_and_run(
+        "nested_guard_returns",
+        "mod cpu Main {
+            @noinline fn choose(n: i64) -> i64 {
+                if n < 5 {
+                    if n > 0 { if n == 2 { return 42; } if n == 3 { return 43; } }
+                    return 40;
+                } return 44;
+            }
+            fn main() -> i64 { return choose(1) + choose(2) + choose(3) + choose(4) + choose(5); }
+        }",
+    );
+    assert_eq!(status.code(), Some(209));
+}
+
+#[test]
 fn invariant_add_and_multiply_carries_run_as_a_native_binary() {
     let status = compile_and_run(
         "invariant_carries",

@@ -3,6 +3,9 @@ use super::if_lowering_effects::{
 };
 use super::*;
 
+#[path = "if_lowering_fallthrough.rs"]
+mod fallthrough;
+
 // A pattern binding is already available inside the matching arm. Substituting
 // it into a logical guard would turn a ready field into a fresh, fallible
 // variant extraction on the RHS. Keep the binding local to this predicate.
@@ -266,6 +269,9 @@ pub(super) fn lower_return_if_chain(
     if stmts_contain_conditional_effect_primitive(stmts) {
         return Ok(None);
     }
+    if fallthrough::needs_join(stmts) {
+        return fallthrough::lower(stmts, state, bindings);
+    }
     match stmts {
         [NirStmt::Return(Some(value))] | [NirStmt::Expr(value)] => {
             if !is_terminal_branch_pure_expr(value, &state.pure_helpers)
@@ -392,6 +398,9 @@ fn lower_guard_return_chain_with_prefix_effects(
 ) -> Result<Option<String>, String> {
     if !allow_prefix_effects && stmts_contain_conditional_effect_primitive(stmts) {
         return Ok(None);
+    }
+    if fallthrough::needs_join(stmts) {
+        return fallthrough::lower(stmts, state, bindings);
     }
     match stmts {
         [NirStmt::Print(_), ..] if allow_prefix_effects && state.call_stack.len() > 1 => {

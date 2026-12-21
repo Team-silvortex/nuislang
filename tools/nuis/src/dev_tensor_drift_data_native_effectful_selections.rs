@@ -66,7 +66,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-logical-child-trees-complete-computed-history-and-next-staging-value-root-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Bounded logical child trees follow-up:", "Previous computed-child checkpoint:",
             "Previous computed-child task checkpoint:", "Previous computed-child blocker checkpoint:",
             "Previous computed-child action checkpoint:", "Previous computed-child artifact checkpoint:",
@@ -125,7 +125,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-computed-logical-child-complete-six-field-logical-history-and-next-tree-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Computed logical child gates follow-up:", "Previous logical-child checkpoint:",
             "Previous logical-child task checkpoint:", "Previous logical-child blocker checkpoint:",
             "Previous logical-child action checkpoint:", "Previous logical-child artifact checkpoint:",
@@ -185,7 +185,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-logical-effectful-selection-full-ordered-history-and-next-computed-gate-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Guarded logical child predicates follow-up:", "Previous ordered-region checkpoint:",
             "Previous ordered-region task checkpoint:", "Previous ordered-region blocker checkpoint:",
             "Previous ordered-region action checkpoint:", "Previous ordered-region artifact checkpoint:",
@@ -246,7 +246,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-ordered-effectful-selection-complete-six-field-history-and-next-logical-child-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Unified ordered scalar regions follow-up:", "Previous repeated child-selection checkpoint:",
             "Previous repeated child-selection task checkpoint:", "Previous repeated child-selection blocker checkpoint:",
             "Previous repeated child-selection action checkpoint:", "Previous repeated child-selection artifact checkpoint:",
@@ -309,7 +309,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-repeated-effectful-selection-six-field-history-and-next-ordered-region-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Repeated guarded child selections follow-up:",
             "Previous continued child-selection checkpoint:", "Previous continued child-selection task checkpoint:",
             "Previous continued child-selection blocker checkpoint:", "Previous continued child-selection action checkpoint:",
@@ -372,7 +372,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-continued-effectful-selection-six-field-history-and-next-repeated-child-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Scalar suffixes after guarded child selections follow-up:",
             "Previous staged child-selection checkpoint:", "Previous staged child-selection task checkpoint:",
             "Previous staged child-selection blocker checkpoint:", "Previous staged child-selection action checkpoint:",
@@ -435,7 +435,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-staged-effectful-selection-complete-six-field-history-and-next-suffix-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Staging before guarded child selections follow-up:",
             "Previous sequential scalar-region checkpoint:", "Previous sequential scalar-region task checkpoint:",
             "Previous sequential scalar-region blocker checkpoint:", "Previous sequential scalar-region action checkpoint:",
@@ -496,7 +496,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-sequential-effectful-region-complete-six-field-history-and-next-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Sequential guarded scalar regions follow-up:",
             "Previous nested scalar-update checkpoint:", "Previous nested scalar-update task checkpoint:",
             "Previous nested scalar-update blocker checkpoint:", "Previous nested scalar-update action checkpoint:",
@@ -586,7 +586,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-effectful-selection-six-field-history-and-next-weakest",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Guarded effectful scalar selections follow-up:",
             "Previous literal-print build checkpoint:", "Previous literal-print build task checkpoint:",
             "Previous literal-print build blocker checkpoint:", "Previous literal-print build action checkpoint:",
@@ -632,7 +632,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-effectful-scalar-rebinding-six-field-history-and-next-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Guarded one-sided scalar rebindings follow-up:",
             "Previous guarded scalar-selection checkpoint:", "Previous guarded scalar-selection task checkpoint:",
             "Previous guarded scalar-selection blocker checkpoint:", "Previous guarded scalar-selection action checkpoint:",
@@ -698,7 +698,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-nested-effectful-selection-complete-six-field-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Nested guarded scalar updates follow-up:",
             "Previous one-sided scalar-rebinding checkpoint:", "Previous one-sided scalar-rebinding task checkpoint:",
             "Previous one-sided scalar-rebinding blocker checkpoint:", "Previous one-sided scalar-rebinding action checkpoint:",

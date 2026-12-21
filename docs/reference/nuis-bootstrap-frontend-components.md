@@ -495,8 +495,8 @@ nested list starts with fresh state. The caller owns the closing brace.
 The [adapter](../../tools/nuisc/src/frontend/parser_match_arms.rs) rejects
 out-of-order replies, a changed block mode and attempts to resume a closed
 list. Each completed body takes its own [pattern](#match-patterns) and
-optional guard. Rust still coordinates conditions and
-[block contents](../../tools/nuisc/src/frontend/parser_blocks.rs).
+optional guard. Rust reads the conditions. The [block component](#block-bodies)
+decides whether a body can end with a value.
 Only stage0 and tests build the reference list loop. An empty list can be
 parsed; the semantic check still rejects a match with no arms.
 
@@ -573,6 +573,166 @@ The CPU [constructor proof](../../tools/nuisc/src/lowering/core_exprs_variants.r
 is local to a previously constructed value. It does not authorize eager
 projection from an unknown tag or general speculative reads, calls or
 checked arithmetic.
+
+## Destructuring let fields
+
+The twentieth [component](../../tools/nuisc/components/destructure_fields.ns)
+drives each field list in a destructuring `let`. For example:
+
+```nuis
+let Packet {
+  row: { sample: Reading<i64> { value: reading, unused: _ }, scale },
+  bias, unused: _,
+} = p;
+```
+
+`destructure_field_step_v1` selects shorthand (`bias`), renaming
+(`value: reading`), ignoring (`unused: _`), inferred or typed nesting,
+separators and the end of a list. Unlike [match fields](#match-patterns),
+commas between fields are required, a final comma is optional and `|`
+is not an alternative. Empty patterns are invalid. Only `: _` ignores a
+field; it must still exist. No access to it is emitted.
+
+Field keys must be unique within one list. The two `unused` keys above
+belong to different lists. Bound names must be unique across the entire
+pattern. A repeated key fails before reading its binding. A child list
+must parse successfully before its names are checked against the parent,
+in source order. The [Rust adapter](../../tools/nuisc/src/frontend/parser_destructure_native.rs)
+keeps the sets, cursor, recursive calls and AST. Only the previous action,
+two token classes and a collision flag cross into Nuis. Invalid replies
+fail without retrying the [seed reader](../../tools/nuisc/src/frontend/parser_destructure.rs).
+The [local declaration component](#local-declaration-heads) selects the
+outer head. Rust reads the initializer.
+
+[Tests](../../tools/nuisc/src/frontend/parser_destructure_tests.rs) compare
+the AST or exact error, cursor and parser mode on 20,480 inputs per
+candidate and check a 4,097-field list. Generation one must trace nine
+successful actions while compiling this component for generation two.
+The [CLI check](../../scripts/bootstrap/destructure-fields.sh) requires
+the same actions on both applications, checks three rejection actions,
+compares 27 diagnostics, and compares cold handoffs, dumps, docs and LLVM.
+
+| Fixture | Zero, one, two extra arguments | What it checks |
+| --- | --- | --- |
+| [Fields](../../scripts/bootstrap/fixtures/destructure_fields.ns) | 18, 25, 32 | Generic alias, nested projections and ignored fields |
+| [Siblings](../../scripts/bootstrap/fixtures/destructure_siblings.ns) | 21, 37, 53 | Reused keys, renamed bindings and a second statement |
+
+The component's rename and type decisions also exercise [scalar return
+lowering](../../tools/nuisc/src/lowering/if_lowering_fallthrough.rs).
+Nested guards can return early even when both arms can fall through.
+The pure local scalar path shares one continuation, without speculating
+calls, resource loads or division/remainder.
+
+## Local declaration heads
+
+The twenty-first [component](../../tools/nuisc/components/local_heads.ns)
+selects a declaration at statement entry. For example:
+
+```nuis
+const scale: i64 = 7;
+let n = host_argv_count();
+let sample: Sample<i64> = Point<i64> { x: n, y: n + 3 };
+let Sample<i64> { x, y: _ } = sample;
+let { y: shifted } = sample;
+let mut total: i64 = x * scale;
+total += shifted;
+```
+
+`local_head_step_v1` distinguishes plain and mutable `let`, local
+`const`, and inferred or typed destructuring. At a `let`, a leading
+`{` starts an inferred pattern. A word followed by `{` or `<` selects
+the type reader **before** the mutability check. Thus `let mut { x }`
+still names the type `mut`; it does not make `x` mutable. Only simple
+bindings can have a `:` annotation. A local `const` takes a name, not
+a pattern. Module constants, `if let` and `while let` use other readers.
+
+The [candidate adapter](../../tools/nuisc/src/frontend/parser_local_heads_native.rs)
+passes the previous action and up to three token classes, checks each
+reply and delegates [types](#type-references) and [pattern fields](#destructuring-let-fields)
+to their own components. A non-declaration consumes nothing. A valid
+head consumes exactly one `=`. The [statement reader](../../tools/nuisc/src/frontend/parser_statements.rs)
+then parses the initializer and requires `;`. A missing `=` uses the
+same token and diagnostic as the [stage0 reader](../../tools/nuisc/src/frontend/parser_local_heads.rs).
+An invalid action is an error, not a request to retry in Rust.
+Rust owns the cursor, AST storage and type checking.
+
+The [differential tests](../../tools/nuisc/src/frontend/parser_local_heads_tests.rs)
+compare the head or error, cursor and parser mode on 12,800 inputs per
+candidate. Generation one must trace all eight successful actions while
+building this component for generation two. The [CLI check](../../scripts/bootstrap/local-heads.sh)
+compares 40 diagnostics, checks the missing-`=` action and isolates
+conditional bindings and module constants. It compares cold handoffs,
+AST, NIR, YIR, docs, LLVM and native results for both applications:
+
+| Fixture | Zero, one, two extra arguments | What it checks |
+| --- | --- | --- |
+| [Local heads](../../scripts/bootstrap/fixtures/local_heads.ns) | 14, 22, 30 | Generic alias, both patterns, inferred and annotated locals, reassignment |
+| [Local blocks](../../scripts/bootstrap/fixtures/local_blocks.ns) | 36, 18, 21 | Module and local constants, branch-local declarations, expression tails |
+
+## Block bodies
+
+The twenty-second [component](../../tools/nuisc/components/blocks.ns)
+selects the next item between braces. In a candidate,
+`block_step_v1` gets a block kind, the outcome of an optional expression
+probe and one token class. It does not receive pointers into parser state.
+
+| Block kind | For example | Bare `x` just before `}` |
+| --- | --- | --- |
+| Statements | Loop body, statement `if` or statement `match` arm | Read a statement; a bare value needs `;` |
+| Function | Function, method or lambda body | Implicit `Return(Some(x))` |
+| Control | Branch of an `if` expression or arm of a `match` expression | `Expr(x)`, not a function exit |
+
+At item entry, `}` finishes the body. A statements-only block never
+probes for a tail. In either other kind, `let`, `const`, `link`, `while`,
+`loop`, `break`, `continue`, `return` and `mod` go directly to the
+statement reader, including when the statement is invalid. Other tokens
+start a tentative expression. Only success immediately before `}` commits
+its AST. An explicit `return` always remains a function exit.
+
+```nuis
+let mut x = n;
+x = x + 2;
+if n == 3 { return x; }
+let bonus: i64 = if n == 1 { 5 } else { 0 };
+x + bonus
+```
+
+In the assignment, `x` parses but `=` follows: `rewind-prefix`. In the
+next line the expression form of `if` requires `else`: `rewind-error`.
+Even a failed probe that lands on `}` must rewind. Both actions discard
+the tentative result and restore the start of **that item**, not the
+opening brace. The statement reader runs once from there and owns the
+diagnostic. Neither action creates a second executable copy of the item.
+
+The [adapter](../../tools/nuisc/src/frontend/parser_blocks_native.rs)
+checks replies before it publishes a tail or restores a checkpoint.
+Rust retains brace consumption, recursion, individual statement readers,
+cursor storage and AST allocation. Only stage0 and tests build the
+[reference loop](../../tools/nuisc/src/frontend/parser_blocks.rs).
+[Tests](../../tools/nuisc/src/frontend/parser_blocks_tests.rs) apply that
+loop recursively on the reference side and compare 18,432 inputs per
+candidate, including AST or error, cursor, literal mode and expression
+depth. A wide block checks 4,096 assignments followed by a tail.
+
+Generation one must use all eight actions while building this component
+for generation two. The [CLI check](../../scripts/bootstrap/blocks.sh)
+compares 52 diagnostics, requires both rewind traces and checks cold
+handoffs, LLVM, docs and native output against stage0.
+
+| Fixture | Zero, one, two extra arguments | What it checks |
+| --- | --- | --- |
+| [Tails](../../scripts/bootstrap/fixtures/block_tails.ns) | 13, 28, 41 | Assignment, early exit, nested `match` and implicit return |
+| [Rewind](../../scripts/bootstrap/fixtures/block_rewind.ns) | 16, 34, 50 | Empty arm, non-final `match`, control value and fallthrough |
+| [Effects](../../scripts/bootstrap/fixtures/block_effects.ns) | 9, 17, 9 | Exact stdout `PT`, `PF`, `PT`; no replayed prefix |
+
+**Shared lowering regression.** The block migration originally matched
+through LLVM but all three compilers returned 12 instead of 14. The
+[loop proof](nuis-native-scalar-loop-snapshots-v1.md#typed-literal-origins)
+now accounts for the induction write. The [generation check](../../scripts/check-token-hex-bootstrap.sh)
+and [ordinary-entry test](../../tools/nuisc/tests/control_flow_syntax_native/counted_returns.rs)
+share the [same source](../../tools/nuisc/tests/control_flow_syntax_native/counted_return_entry.ns).
+Each cold build must return 14 (`value = 12`, `index = 2`); the ordinary
+test also checks the zero-trip fallback of 8. No parser rule changed.
 
 ## Token handoff
 

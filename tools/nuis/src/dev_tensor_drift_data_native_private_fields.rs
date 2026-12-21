@@ -108,7 +108,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-private-fields-tensor-complete-predecessor",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Private three-field continuation follow-up:", "Previous float-i32 checkpoint:", "Previous float-i32 task checkpoint:", "Previous float-i32 blocker checkpoint:", "Previous float-i32 action checkpoint:", "Previous float-i32 validation checkpoint:", "Previous float-i32 artifact checkpoint:", "nuis-native-private-three-field-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

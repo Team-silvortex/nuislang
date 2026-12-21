@@ -35,8 +35,8 @@ galaxy = ["std=workspace"]
     let output_stem = "hetero_proxy_benchmark_demo".to_owned();
 
     run(CommandKind::Compile {
-        input: project_root.clone(),
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -138,8 +138,8 @@ galaxy = ["std=workspace"]
     let rejected_output = temp_dir("compile_command_rejected_root_lock_outputs");
     fs::remove_dir_all(&rejected_output).unwrap();
     let error = run(CommandKind::Compile {
-        input: project_root,
-        output_dir: rejected_output.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: rejected_output.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,

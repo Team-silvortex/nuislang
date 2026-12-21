@@ -38,7 +38,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-equal-effect-joins-tensor-preserves-capture-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Equal-atom effect-result join follow-up:", "Previous effect-join capture checkpoint:", "167 distinct selected tests", "Previous one-sided result join checkpoint:", "conditional_return_equal_effect_joins"],
     },
 ];

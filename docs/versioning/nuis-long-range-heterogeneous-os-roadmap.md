@@ -1,6 +1,6 @@
 # Nuis Long-Range Heterogeneous OS Roadmap
 
-This file records the long-range direction behind the current early-beta work.
+This file records the long-range direction behind Nuis development.
 
 It is intentionally not a current feature checklist.
 
@@ -190,20 +190,23 @@ The current long-range version posture is:
 * early `beta`
   stabilize enough of that base that compiler/tooling self-use can stop being
   a sketch and become a repeated engineering pressure
-* around `beta-0.10.0`
-  start formal staged self-hosting after the foundation-readiness period
+* `beta-0.10.0`
+  marked the start of formal staged self-hosting after foundation readiness
 * `beta-0.10.*` through `gamma-0.4.*`
   migrate from the Rust-hosted stage0 toward stage1 and stage2-equivalent
   compiler ownership while Nsld/Nsdb/Nsbdr coordination continues to mature
 * `gamma-0.5.*` through `gamma-0.10.*`
-  close completed compiler self-hosting; Vulpoya, Yalivia, and native
+  target stage2-equivalent self-hosting; Vulpoya, Yalivia, and native
   framework work may evolve alongside it but do not replace that gate
 * `gamma`
   absorb whole-stack coordination, analyzer/runtime cooperation, and
   native-framework maturity so `1.0.0` is delayed until the ecosystem shape is
   honest, not merely until the compiler can emit binaries
 
-Current early-beta work should keep prioritizing:
+The [Gamma entry](nuis-gamma-0.0.0-snapshot.md) continues that migration.
+Two seeded frontend generations exercise Nuis components inside a Rust host;
+they do not independently rebuild the whole compiler. Use ns-nova applications
+to exercise these priorities:
 
 * source-to-YIR-to-AOT repeatability
 * standard library contract surfaces

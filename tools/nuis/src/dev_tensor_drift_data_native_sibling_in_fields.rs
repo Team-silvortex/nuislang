@@ -83,7 +83,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-sibling-in-fields-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Nested sibling field selection follow-up:", "Previous nested pre-exit selection checkpoint:", "Previous nested pre-exit selection task checkpoint:", "Previous nested pre-exit selection blocker checkpoint:", "Previous nested pre-exit selection action checkpoint:", "Previous nested pre-exit selection validation checkpoint:", "Previous nested pre-exit selection artifact checkpoint:", "nuis-native-nested-sibling-field-selections-v1.md"],
     },
     DevTensorDriftCheckSpec {

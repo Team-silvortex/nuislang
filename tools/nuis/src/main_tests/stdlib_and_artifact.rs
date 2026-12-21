@@ -155,7 +155,7 @@ fn single_source_workflow_helpers_emit_artifact_follow_up_commands() {
 
 #[test]
 fn resolve_run_artifact_binary_path_accepts_output_dir() {
-    let project_root = checked_in_path("../../examples/projects/tooling/cli_runtime_demo");
+    let project_root = stage_example("tooling/cli_runtime_demo");
     let output_dir = temp_dir("resolve_run_artifact_binary_path_output_dir");
     handle_build(
         project_root.clone(),
@@ -377,7 +377,7 @@ mod cpu Main {
 #[test]
 fn run_artifact_executes_checked_in_cli_runtime_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_runtime_demo",
+        "tooling/cli_runtime_demo",
         "run_artifact_cli_runtime_outputs",
     );
 }
@@ -385,7 +385,7 @@ fn run_artifact_executes_checked_in_cli_runtime_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_session_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_session_demo",
+        "tooling/cli_session_demo",
         "run_artifact_cli_session_outputs",
     );
 }
@@ -393,7 +393,7 @@ fn run_artifact_executes_checked_in_cli_session_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_report_session_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_report_session_demo",
+        "tooling/cli_report_session_demo",
         "run_artifact_cli_report_session_outputs",
     );
 }
@@ -401,7 +401,7 @@ fn run_artifact_executes_checked_in_cli_report_session_project() {
 #[test]
 fn run_artifact_executes_checked_in_workflow_runtime_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/workflow_runtime_demo",
+        "tooling/workflow_runtime_demo",
         "run_artifact_workflow_runtime_outputs",
     );
 }
@@ -409,7 +409,7 @@ fn run_artifact_executes_checked_in_workflow_runtime_project() {
 #[test]
 fn run_artifact_executes_checked_in_command_runtime_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/command_runtime_demo",
+        "tooling/command_runtime_demo",
         "run_artifact_command_runtime_outputs",
     );
 }
@@ -417,7 +417,7 @@ fn run_artifact_executes_checked_in_command_runtime_project() {
 #[test]
 fn run_artifact_executes_checked_in_subprocess_runtime_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/subprocess_runtime_demo",
+        "tooling/subprocess_runtime_demo",
         "run_artifact_subprocess_runtime_outputs",
     );
 }
@@ -425,7 +425,7 @@ fn run_artifact_executes_checked_in_subprocess_runtime_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_compile_workflow_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_compile_workflow_demo",
+        "tooling/cli_compile_workflow_demo",
         "run_artifact_cli_compile_workflow_outputs",
     );
 }
@@ -433,7 +433,7 @@ fn run_artifact_executes_checked_in_cli_compile_workflow_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_build_pipeline_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_build_pipeline_demo",
+        "tooling/cli_build_pipeline_demo",
         "run_artifact_cli_build_pipeline_outputs",
     );
 }
@@ -441,7 +441,7 @@ fn run_artifact_executes_checked_in_cli_build_pipeline_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_workflow_automation_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_workflow_automation_demo",
+        "tooling/cli_workflow_automation_demo",
         "run_artifact_cli_workflow_automation_outputs",
     );
 }
@@ -449,7 +449,7 @@ fn run_artifact_executes_checked_in_cli_workflow_automation_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_project_build_report_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_project_build_report_demo",
+        "tooling/cli_project_build_report_demo",
         "run_artifact_cli_project_build_report_outputs",
     );
 }
@@ -457,7 +457,7 @@ fn run_artifact_executes_checked_in_cli_project_build_report_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_pgm_info_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_pgm_info_demo",
+        "tooling/cli_pgm_info_demo",
         "run_artifact_cli_pgm_info_outputs",
     );
 }
@@ -465,7 +465,7 @@ fn run_artifact_executes_checked_in_cli_pgm_info_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_pgm_invert_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_pgm_invert_demo",
+        "tooling/cli_pgm_invert_demo",
         "run_artifact_cli_pgm_invert_outputs",
     );
 }
@@ -473,14 +473,14 @@ fn run_artifact_executes_checked_in_cli_pgm_invert_project() {
 #[test]
 fn run_artifact_executes_checked_in_cli_pgm_threshold_project() {
     assert_checked_in_tooling_project_runs(
-        "../../examples/projects/tooling/cli_pgm_threshold_demo",
+        "tooling/cli_pgm_threshold_demo",
         "run_artifact_cli_pgm_threshold_outputs",
     );
 }
 
 #[test]
 fn cli_pgm_info_binary_accepts_real_pgm_input_file() {
-    let project_root = checked_in_path("../../examples/projects/tooling/cli_pgm_info_demo");
+    let project_root = stage_example("tooling/cli_pgm_info_demo");
     let output_dir = temp_dir("cli_pgm_info_runtime_probe_outputs");
     let input_path = output_dir.join("probe.pgm");
     fs::write(&input_path, b"P2\n2 2\n15\n0 1 2 3\n").expect("write pgm fixture");
@@ -505,7 +505,7 @@ fn cli_pgm_info_binary_accepts_real_pgm_input_file() {
 
 #[test]
 fn cli_pgm_invert_binary_writes_inverted_pgm_output_file() {
-    let project_root = checked_in_path("../../examples/projects/tooling/cli_pgm_invert_demo");
+    let project_root = stage_example("tooling/cli_pgm_invert_demo");
     let output_dir = temp_dir("cli_pgm_invert_runtime_probe_outputs");
     let input_path = output_dir.join("probe_in.pgm");
     let output_path = output_dir.join("probe_out.pgm");
@@ -535,7 +535,7 @@ fn cli_pgm_invert_binary_writes_inverted_pgm_output_file() {
 
 #[test]
 fn cli_pgm_threshold_binary_writes_mask_pgm_output_file() {
-    let project_root = checked_in_path("../../examples/projects/tooling/cli_pgm_threshold_demo");
+    let project_root = stage_example("tooling/cli_pgm_threshold_demo");
     let output_dir = temp_dir("cli_pgm_threshold_runtime_probe_outputs");
     let input_path = output_dir.join("probe_in.pgm");
     let output_path = output_dir.join("probe_out.pgm");

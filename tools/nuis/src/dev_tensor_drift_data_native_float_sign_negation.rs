@@ -53,7 +53,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-float-sign-negation-complete-history-and-open-tail",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Floating sign negation follow-up:", "Previous literal-negation checkpoint:", "Previous literal-negation task checkpoint:", "Previous literal-negation blocker checkpoint:", "Previous literal-negation action checkpoint:", "Previous literal-negation artifact checkpoint:", "unary_float_negation", "typed enclosing return-tail"],
     },
 ];

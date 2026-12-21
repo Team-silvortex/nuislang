@@ -38,7 +38,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-exit-only-regions-tensor-preserves-earlier-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Exit-only region follow-up:", "Previous effect-region exit checkpoint:", "Effect-region exit follow-up:", "284 distinct selected tests", "conditional_return_exit_only"],
     },
 ];

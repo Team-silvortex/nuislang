@@ -98,7 +98,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-caller-spills-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Binding-root caller operand materialization follow-up:",
             "complete operands remain evaluated once in source order",
@@ -159,7 +159,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-caller-spills-return-root-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Return-root caller operand materialization follow-up:",
             "root returns outside loops",
@@ -256,7 +256,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-caller-spills-if-root-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "If-condition-root caller operand materialization follow-up:",
             "exact owned non-optional non-generic bool result",
@@ -390,7 +390,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-caller-spills-gated-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Selected short-circuit RHS caller materialization follow-up:",
             "384 independent before/after oracle cases",
@@ -502,7 +502,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-source-logical-roots-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Source logical value-root follow-up:",
             "complete RHS stays in its selected guard",

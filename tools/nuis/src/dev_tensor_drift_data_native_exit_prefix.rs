@@ -53,7 +53,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-exit-prefix-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Returning exit-branch prefix follow-up:", "Previous paired source-arm exit checkpoint:", "Previous paired source-arm exit task checkpoint:", "Previous paired source-arm exit blocker checkpoint:", "Previous paired source-arm exit action checkpoint:", "Previous paired source-arm exit validation checkpoint:", "Previous paired source-arm exit artifact checkpoint:", "nuis-native-returning-exit-prefixes-v1.md"],
     },
     DevTensorDriftCheckSpec {

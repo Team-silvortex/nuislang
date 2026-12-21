@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-plain-tree-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Ordinary complete bool-return-tree follow-up:", "Previous ordinary bool-prefix checkpoint:", "Previous ordinary bool-prefix task checkpoint:", "Previous ordinary bool-prefix blocker checkpoint:", "Previous ordinary bool-prefix action checkpoint:", "Previous ordinary bool-prefix validation checkpoint:", "Previous ordinary bool-prefix artifact checkpoint:", "nuis-native-plain-bool-return-trees-v1.md"],
     },
     DevTensorDriftCheckSpec {

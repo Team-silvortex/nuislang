@@ -326,9 +326,9 @@ That keeps the line honest:
 * lowering regressions prove exactly-once selected-prefix behavior
 * verifier tests show what the ownership story actually means
 
-## Why This Matters For Beta Hardening
+## Thread and Lock Readiness
 
-For the current beta foundation line, this lane is now strong enough to say:
+The current implementation supports the following claims:
 
 * thread/lock syntax is not just aspirational
 * compile-closure anchors exist
@@ -350,7 +350,7 @@ But it is **not** yet strong enough to say:
   OS-thread-parallel executor
 * the visibility/synchronization story is complete
 
-That is the right beta-hardening posture:
+Keep the validation boundary explicit:
 
 * explicit enough to build on
 * still honest about what remains staged

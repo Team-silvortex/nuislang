@@ -26,6 +26,12 @@ mod parser_attribute_arguments_tests;
 mod parser_attributes;
 #[path = "parser_blocks.rs"]
 mod parser_blocks;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_blocks_native.rs"]
+mod parser_blocks_native;
+#[cfg(test)]
+#[path = "parser_blocks_tests.rs"]
+mod parser_blocks_tests;
 #[cfg(test)]
 #[path = "parser_condition_arguments_tests.rs"]
 mod parser_condition_arguments_tests;
@@ -37,6 +43,12 @@ mod parser_declaration_fields;
 mod parser_declaration_fields_tests;
 #[path = "parser_destructure.rs"]
 mod parser_destructure;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_destructure_native.rs"]
+mod parser_destructure_native;
+#[cfg(test)]
+#[path = "parser_destructure_tests.rs"]
+mod parser_destructure_tests;
 #[cfg(nuis_token_hex_native)]
 #[path = "parser_enum_variants.rs"]
 mod parser_enum_variants;
@@ -64,6 +76,14 @@ mod parser_literal_fields;
 #[cfg(test)]
 #[path = "parser_literal_fields_tests.rs"]
 mod parser_literal_fields_tests;
+#[path = "parser_local_heads.rs"]
+mod parser_local_heads;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_local_heads_native.rs"]
+mod parser_local_heads_native;
+#[cfg(test)]
+#[path = "parser_local_heads_tests.rs"]
+mod parser_local_heads_tests;
 #[path = "parser_logical_op.rs"]
 mod parser_logical_op;
 #[cfg(nuis_token_hex_native)]
@@ -120,6 +140,8 @@ pub struct Parser {
     cursor: usize,
     allow_struct_literals: bool,
     expression_depth: usize,
+    #[cfg(all(nuis_token_hex_native, test))]
+    reference_blocks: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +161,8 @@ impl Parser {
             cursor: 0,
             allow_struct_literals: true,
             expression_depth: 0,
+            #[cfg(all(nuis_token_hex_native, test))]
+            reference_blocks: false,
         }
     }
 

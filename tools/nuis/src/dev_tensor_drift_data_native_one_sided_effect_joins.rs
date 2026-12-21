@@ -9,7 +9,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     DevTensorDriftCheckSpec {
         id: "native-one-sided-effect-joins-parser-separates-expression-tails-and-function-exits",
         path: "tools/nuisc/src/frontend/parser_blocks.rs",
-        required_patterns: &["fn parse_control_expr_block", "self.parse_block_body(true, false)?", "self.parse_block_body(true, true)?", "tail_returns: bool", "AstStmt::Return(Some(expr))", "AstStmt::Expr(expr)"],
+        required_patterns: &["fn parse_control_expr_block", "self.parse_block(BlockKind::Control)", "self.parse_block(BlockKind::Function)", "if kind == BlockKind::Function", "AstStmt::Return(Some(expr))", "AstStmt::Expr(expr)"],
     },
     DevTensorDriftCheckSpec {
         id: "native-one-sided-effect-joins-if-and-if-let-expression-tail-provenance",
@@ -78,7 +78,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-one-sided-effect-joins-tensor-preserves-partial-paired-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["One-sided effect-result join follow-up:", "Previous partial-result join checkpoint:", "Partial effect-result join follow-up:", "154 distinct selected tests", "conditional_return_one_sided_effect_joins"],
     },
 ];

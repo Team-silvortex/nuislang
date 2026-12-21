@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-retention-update-complete-ordered-checkpoint-and-trailing-private-work-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Retention-tail private return bool-update follow-up:", "Previous ordered-private-update checkpoint:", "Previous ordered-private-update task checkpoint:", "Previous ordered-private-update blocker checkpoint:", "Previous ordered-private-update action checkpoint:", "Previous ordered-private-update validation checkpoint:", "Previous ordered-private-update artifact checkpoint:", "Prove private trailing scalar work after current-target bool updates", "nuis-native-private-retention-return-updates-v1.md", "native_return_retention_update_logical_effectful_scalar_selections"],
     },
     DevTensorDriftCheckSpec {

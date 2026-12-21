@@ -1,5 +1,168 @@
 # Repository Architecture And Storage Audit
 
+## 2026-12-21 Gamma Entry
+
+The [Gamma development snapshot](versioning/nuis-gamma-0.0.0-snapshot.md)
+starts from the final Beta commit, not a fabricated Gamma commit. This
+pass separates active state from history; it does not transfer compiler
+ownership. The [workspace check](../scripts/check-workspace-architecture.py)
+reports 30 packages, six registered domain crates and 83 normal/build edges.
+The existing `sha2` dependency now also checks repository evidence in
+`nuis`; no new package or domain edge is required.
+
+### Tensor storage and readers
+
+| Responsibility | Source of truth |
+| --- | --- |
+| Current progress, selected task and runnable command | [Live cells](../tools/nuis/src/dev_tensor_data.rs) and [application dependencies](reference/nuis-development-tensor.mainline.toml) |
+| Required coordinates | [Milestone manifest](reference/nuis-development-tensor.milestones.toml) and [fallback mirror](../tools/nuis/src/dev_tensor_data_inventory.rs) |
+| Earlier session fields | [Inert v1 file](reference/nuis-development-tensor.session-history-v1.txt) and [integrity check](../tools/nuis/src/dev_tensor_history.rs) |
+| Per-inspection evidence | [Ordered drift checks](../tools/nuis/src/dev_tensor_drift.rs), one read per path |
+| Status output | [Shared report](../tools/nuis/src/dev_tensor_render.rs), [JSON](../tools/nuis/src/dev_tensor_render/json.rs) and [text](../tools/nuis/src/dev_tensor_render/text.rs) |
+
+Six session fields had grown to include their own predecessor records.
+All six archived values reproduce their original digests. Twenty earlier
+checkpoints retain their six-field checks. All 234 checks referencing
+only the old session text now point to the archive. The digest fails on
+a one-byte change even if every literal anchor remains intact. The
+[protocol](reference/nuis-development-tensor.md#session-history) describes
+the new reference. Old command strings are not current instructions.
+
+In the same checkout, `nuis dev-tensor --json` fell from 2,845,840 to
+1,096,257 bytes (61.5% smaller). This is an output-size comparison, not
+a speed benchmark. The 37 cells retain their scores, order and active
+instructions except for the phase note. The previous 4,900 drift IDs
+retain their order; one integrity and three contract checks bring the
+total to 4,904. Selection, task readiness, hierarchy and `bootstrap-status`
+were unchanged. After separating the two renderers, both output formats
+were byte-identical to their pre-split versions.
+
+### Navigation and verification
+
+The [mainline map](current-mainline-map.md) routes by failure boundary.
+The [compiler guide](reference/nuis-bootstrap-token-hex.md) retains the
+old section bookmarks, with full [window](reference/nuis-bootstrap-showcase-window.md)
+and [binding](reference/nuis-bootstrap-showcase-bindings.md) receipts in
+their own files. The [drift catalog](reference/nuis-development-tensor-evidence.md)
+is separate from the [live model](reference/nuis-development-tensor.md).
+
+The [checklist](versioning/nuis-gamma-0.0.0-release-checklist.md) separates
+workspace checks, compiler generations and live application checks. On
+macOS arm64, both candidates matched stage0 across 22 components. The
+memory suite passed 71/71. The entry run of native control flow passed
+75/76: the counted return produced 12 instead of 14. The subsequent
+[lowering fix](versioning/nuis-gamma-0.0.0-snapshot.md#evidence-and-remaining-work)
+preserves the original expected value and checks it in each compiler.
+
+### Test input ownership
+
+The first full CLI run created compile caches under 19 example projects
+(168,372 KiB). A temporary output directory did not isolate them because
+the [cache key](../tools/nuisc/src/cache_key.rs) selects the input project
+as the cache owner. The CLI and compiler tests now share an
+[input staging helper](../tests/support/example_inputs.rs) for flat
+projects. It copies regular top-level `.ns` and `.toml` files, not symlinks,
+prior output, nested projects or `.nuis`. Each test retains its own directory
+until its last build. The [headless check](../tools/nuis/src/artifact_device_sample_shader_headless_tests.rs)
+requires a cold miss followed by a hit for the same private input.
+After the serial CLI rerun, `examples` stayed at 6,820 KiB with zero
+`.nuis/cache` directories under `examples/projects`. The separate
+provider worker cache belongs to the tool, not the example project.
+The production cache key and application build path do not change.
+
+The macOS arm64 rerun passed 382/385 CLI tests. The [three failures](versioning/nuis-gamma-0.0.0-snapshot.md#evidence-and-remaining-work)
+also failed in isolation at `04169ec6` with the same diagnostics after
+normalizing temporary paths.
+
+### Storage
+
+In this checkout `target/debug/deps` accounted for 2,507,200 KiB of
+libraries, 1,335,124 KiB of objects and 299,416 KiB of metadata before
+cleanup. The [read-only audit](../scripts/disk-audit.sh) reports these
+categories separately from removable outputs. The
+[scoped cleanup](repo-cleanup-candidates.md#cleanup-commands) removed
+25 regenerated entries, taking the tree from 5,811,364 to 5,527,592 KiB.
+That includes caches from the validation run, not just preexisting files.
+All pending edits, 34 top-level debug tools and libraries, and the named
+window probe retained their hashes. Filesystem free space is a separate
+measurement and can change for reasons outside this checkout.
+
+## 2026-12-21 Maintenance
+
+Baseline: `beta-0.20.8` at `9a87a9b5`. The
+[workspace graph](../scripts/check-workspace-architecture.py) has 30 packages,
+six domain crates, 83 normal/build edges and seven dev edges. No declared
+boundary violations were found. This is not full isolation: both `nsdb` and
+`nsld` still depend on `nuisc`, and `nsld` also depends on `nsdb`. Keep
+compiler internals out of new consumer interfaces. Maintenance does not
+raise [development tensor](reference/nuis-development-tensor-mainline.md) scores.
+
+### Compiler Test Ownership
+
+Five over-budget suites now route to 24 private test modules split by responsibility.
+Cargo targets and module filters remain; exact test paths may include a subgroup.
+No Rust file needs a [line exception](repo-file-line-policy.md).
+
+| Suite | Cases | Boundary |
+| --- | ---: | --- |
+| [Memory](../tools/nuisc/tests/memory_compile.rs) | 71 | Addressing, byte slices and guards, host I/O, scalars, tasks, text, threads |
+| [Network](../tools/nuisc/tests/network_compile.rs) | 46 | HTTP, lanes, loop control, sessions, transport |
+| [GLM](../tools/nuisc/tests/glm_verify.rs) | 50 | Ownership, profiles, tasks, threads |
+| [Try expressions](../tools/nuisc/src/frontend/tests_try.rs) | 28 | Operands, async, branches, consumers |
+| [Post-flow lowering](../tools/nuisc/src/lowering/tests_loop_post_flow.rs) | 26 | Control, nesting and branched carries |
+
+The mechanical split preserved all 218 results, including seven failures.
+Three [network checks](../tools/nuisc/tests/network_compile/loops.rs) now
+verify NIR control transfers, the scoped effect loop and bounded execution
+of both folds in each recipe instead of obsolete opcode names. Four existing
+[byte-slice cases](../tools/nuisc/tests/memory_compile/bytes.rs) still failed
+after the split. They pass unchanged after the compiler fix below.
+
+### Guarded Byte Comparisons
+
+The [prefix and suffix builtins](../tools/nuisc/src/frontend/call_routing_bytes.rs)
+test the window length before comparing bytes. The
+[predicate outliner](../tools/nuisc/src/lowering/buffer_loop_outline/logical_conditions.rs)
+passes scalar projections and borrowed Buffer handles to a guarded helper.
+The suffix subtraction, offset addition and `host_compare_bytes` all depend
+on the guard. Other effectful calls still face the normal
+[short-circuit rejection](../tools/nuisc/src/lowering/core_exprs.rs).
+
+The [LLVM word signatures](../crates/yir-lower-llvm/src/extern_abi.rs) also tell
+the [AOT adapter](../tools/nuisc/src/aot_c_shim_source.rs) which byte wrappers
+are needed when no source extern exists. The three new
+[regressions](../tools/nuisc/tests/memory_compile/byte_guards.rs) check actual
+YIR reads, effect edges and native binaries. Changing one of two independent
+buffers changed the next comparison.
+
+On macOS arm64, stage0 and two successive frontend candidates each cold-built
+and ran the [byte-buffer example](../examples/ns/memory/hello_byte_buffer.ns)
+(stdout `186`, exit 0) and the unchanged `compiles_standardized_byte_slice_helper_api`
+source (exit 9). For each input, source, tokens, AST, NIR, YIR, LLVM, host shim
+and stage handoff were byte-identical across all three builds. This checks
+frontend parity with shared lowering, not independent backend implementations.
+
+### Build And Fixture Storage
+
+* The [test directory guard](../tools/nuisc/tests/support/fixture.rs) owns a unique
+  fixture until the test exits, including unwinding. The same 91 compiler
+  tests left 57 fixture directories before the change and none after it;
+  two additional tests cover isolation and unwind. Library and
+  [CLI tests](../tools/nuisc/tests/artifact_cli.rs) use the same
+  [fixture setup](../tools/nuisc/tests/support/mod.rs) to stage top-level
+  Nuis sources and manifests separately from outputs. This also covers
+  the [showcase bundle](../tools/nuisc/tests/ns_nova_showcase_compile.rs)
+  and [owned FFI object](../tools/nuisc/tests/ffi_owned_object_compile.rs).
+* The [candidate driver](../tools/nuis/tests/compiler_structural_projection_candidate/driver.rs)
+  stages the manifest and source inputs in its private directory, not the
+  example's cache. All four candidate tests passed after cache removal,
+  including the two independent clean builds.
+* The first [scoped cleanup](repo-cleanup-candidates.md#cleanup-commands)
+  reduced one checkout from 12,080,404 to 5,522,540 KiB (6.25 GiB reclaimed).
+  Checksums of edited files, top-level debug tools and libraries, and the
+  named window probe were unchanged. These are local measurements, not
+  guaranteed savings. Build outputs can grow again on the next test run.
+
 ## 2026-12-12 Maintenance
 
 Baseline: `beta-0.19.9` at `6263f57f` plus local changes. The offline
@@ -168,13 +331,10 @@ require separate dependency review; this is a workspace boundary check.
    `nsdb`. Compiler, debugger and CLI packages directly use shader helpers.
    Extract reusable artifact/debug/lowering contracts by responsibility when
    their owners are clear, rather than moving code or deleting APIs blindly.
-2. **Concentrated tensor ancestry.** At this audit,
-   `tools/nuis/src/dev_tensor_data.rs` is 1,744,588 bytes across 778 lines.
-   Its long complete checkpoint strings evade a line-count-only view. A future
-   versioned migration should separate compact current data from immutable
-   historical payloads while retaining complete values, hashes and inert
-   command history. Update readers and drift ownership before moving data;
-   truncation or line-budget tricks are not an acceptable migration.
+2. **Concentrated tensor ancestry.** The [Gamma split](#tensor-storage-and-readers)
+   addressed the six oversized session fields. Keep new historical records
+   out of live cells, review byte size as well as line count and verify
+   reader compatibility before changing the history format.
 3. **Legacy line exceptions.** At the initial audit, seven Rust test files and
    six Nuis recipes remained in the exact ratchet table. The subsequent
    [shader/ns-nova split](repo-cleanup-candidates.md#2026-10-28-shadernova-contract-suite-split)

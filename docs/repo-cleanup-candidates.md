@@ -4,6 +4,11 @@ This is the current cleanup policy and audit record, not an alpha-era deletion
 wishlist. Current compiler, Nustar and application behavior remains governed by
 the [mainline map](current-mainline-map.md) and the development tensor.
 
+See the [Gamma entry audit](repo-architecture-audit.md#2026-12-21-gamma-entry)
+for live status, archive ownership and storage. The [previous maintenance](repo-architecture-audit.md#2026-12-21-maintenance)
+records the compiler suite split and test fixture ownership.
+Jump to [cleanup commands](#cleanup-commands) for the dry run.
+
 ## 2026-11-13 Resource Session Consolidation
 
 Git remains beta-0.18.9 at `c917aa3d`. The pending Buffer/Bytes and owned
@@ -437,11 +442,30 @@ bash scripts/disk-clean-safe.sh --build-binaries --verbose
 bash scripts/disk-clean-safe.sh --build-binaries --apply
 ```
 
+The audit groups allocated space under each Cargo profile's `deps/` by
+libraries, object files, metadata and other entries. These are diagnostic
+totals, **not** a deletion list. Within each profile, hard links count once.
+Compare the checkout before and after cleanup instead of summing across
+profiles. Multiple library versions can be necessary for different builds.
+
 `--build-binaries` also removes hashed executables under the root debug/release
 `deps/` and `examples/` directories. Named tools such as `window_wire_probe`,
 root CLI binaries, object files, metadata and libraries remain. Cargo regenerates
 removed executables when needed. Hardlinks may share storage: measure the whole
 tree with `du -sk .` before and after rather than adding individual file sizes.
+
+For leftover test codegen objects, use the narrower alternative to a cold build:
+
+```bash
+bash scripts/disk-clean-safe.sh --build-binaries --test-objects --verbose
+bash scripts/disk-clean-safe.sh --build-binaries --test-objects --apply
+```
+
+`--test-objects` requires `--build-binaries`. It additionally selects regular
+`.rcgu.o` files in the root profile's `deps/` only when a unique Cargo test
+fingerprint and its nonempty marker match the target and hash. Missing,
+ambiguous, linked or non-test metadata does not authorize deletion. Cargo
+may need to rebuild the affected tests; libraries and named programs stay.
 
 For a deliberately cold rebuild, inspect `--workspace --verbose`, then apply
 `--workspace --apply`. That also removes the complete root `target/`.

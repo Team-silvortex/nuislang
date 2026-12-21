@@ -157,7 +157,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-effect-storage-ready-value-six-field-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Certified full conditional-return closure:",
             "Previous conditional-field payload checkpoint:",
@@ -170,7 +170,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-effect-storage-conditional-payload-six-field-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Certified conditional-callee-field witnesses:",
             "Previous unprojected-field payload checkpoint:", "Previous unprojected-field payload task checkpoint:",

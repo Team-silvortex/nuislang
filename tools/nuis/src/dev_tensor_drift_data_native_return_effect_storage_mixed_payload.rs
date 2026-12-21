@@ -79,7 +79,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-effect-storage-mixed-payload-six-field-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Certified mixed-origin return-payload witnesses:",
             "Previous field-payload checkpoint:", "Previous field-payload task checkpoint:",

@@ -58,7 +58,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-stateful-fields-six-field-lineage-and-next-gates",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Typed state reconstruction follow-up:", "Previous stateful-bool checkpoint:", "Previous stateful-bool task checkpoint:", "Previous stateful-bool blocker checkpoint:", "Previous stateful-bool action checkpoint:", "Previous stateful-bool validation checkpoint:", "Previous stateful-bool artifact checkpoint:", "nuis-native-stateful-field-reconstruction-v1.md", "state-derived branch selection"],
     },
     DevTensorDriftCheckSpec {

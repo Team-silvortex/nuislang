@@ -14,8 +14,8 @@ but they are not the source of truth for current executable behavior.
 ## Start Here
 
 Use the [current mainline map](../docs/current-mainline-map.md),
-[current snapshot](../docs/versioning/nuis-beta-0.20.0-snapshot.md) and
-[validation checklist](../docs/versioning/nuis-beta-0.20.0-release-checklist.md)
+[current snapshot](../docs/versioning/nuis-gamma-0.0.0-snapshot.md) and
+[validation checklist](../docs/versioning/nuis-gamma-0.0.0-release-checklist.md)
 for current direction and evidence boundaries. Earlier minor entries belong in
 the [versioning history](../docs/versioning/README.md), not the shortest start path.
 

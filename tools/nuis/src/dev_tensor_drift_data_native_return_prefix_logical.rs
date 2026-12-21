@@ -66,7 +66,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-prefix-complete-paired-return-checkpoint-and-next-nested-return-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Private logical return prefixes follow-up:", "Previous paired-return checkpoint:",
             "Previous paired-return task checkpoint:", "Previous paired-return blocker checkpoint:", "Previous paired-return action checkpoint:",
             "Previous paired-return artifact checkpoint:", "Prove nested paired logical bool return selections", "native_return_prefix_logical_effectful_scalar_selections"],

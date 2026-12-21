@@ -74,7 +74,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-effect-storage-candidates-complete-six-field-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Certified bounded alternative-candidate storage sharing follow-up:",
             "Previous ordered initialization-prefix checkpoint:",

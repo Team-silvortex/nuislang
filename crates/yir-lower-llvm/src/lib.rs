@@ -83,6 +83,7 @@ use cast_lowering::lower_cpu_cast_node;
 use data_ingress_lowering::lower_data_provider_request_ingress;
 use effect_flow_loop_lowering::lower_cpu_effect_flow_loop_node;
 use emit_utils::{fresh_block, fresh_global, fresh_reg, llvm_c_string_bytes, lower_buffer_fill};
+pub use extern_abi::byte_intrinsic_binding;
 use extern_abi::render_dynamic_extern_decls;
 use extern_call_lowering::lower_cpu_extern_call_node;
 use facts::KnownFacts;

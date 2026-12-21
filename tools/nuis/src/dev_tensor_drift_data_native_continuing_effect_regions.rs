@@ -48,7 +48,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-continuing-effect-regions-tensor-retains-prior-checkpoints",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Continuing control-region follow-up:", "Previous logical staged-initializer checkpoint:", "Logical staged-initializer follow-up:", "2101 distinct tests", "conditional_return_control_regions"],
     },
 ];

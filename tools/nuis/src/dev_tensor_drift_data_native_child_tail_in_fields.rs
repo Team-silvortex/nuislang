@@ -73,7 +73,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-child-tail-in-fields-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Certified common-tail child follow-up:", "Previous owner-only common-tail checkpoint:", "Previous owner-only common-tail task checkpoint:", "Previous owner-only common-tail blocker checkpoint:", "Previous owner-only common-tail action checkpoint:", "Previous owner-only common-tail validation checkpoint:", "Previous owner-only common-tail artifact checkpoint:", "nuis-native-certified-child-tail-selections-v1.md"],
     },
     DevTensorDriftCheckSpec {

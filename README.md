@@ -30,17 +30,16 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 
 ## Current Line
 
-The repository is on `beta-0.20.*`. Git history is authoritative; Cargo and protocol versions are independent.
-See the [release notes](site/beta-0.20.9.html), [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
-[validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md) and [versioning index](docs/versioning/README.md).
-Run `bash scripts/check-mock-device.sh` for the [three-device NSB pipeline](examples/device_window_pipeline.ns),
-[ordered delivery](docs/reference/nustar-capability-split-boundary.md#continuous-frames) and [explicit Buffer return](docs/reference/nustar-capability-split-boundary.md#explicit-buffer-return).
-The [Metal window check](docs/reference/nuis-development-tensor-mainline.md#desktop-reproduction) covers double buffering on Apple Silicon.
+The repository is on `gamma-0.0.*` for development. Git history is authoritative;
+Cargo packages and protocol versions are independent. See the
+[Gamma snapshot](docs/versioning/nuis-gamma-0.0.0-snapshot.md),
+[validation checklist](docs/versioning/nuis-gamma-0.0.0-release-checklist.md) and
+[final Beta release notes](site/beta-0.20.9.html).
 
 The mainline is **ns-nova application-led development**. The formal staged self-hosting migration line
 moves compiler modules to Nuis as they become independently testable.
-The [frontend check](scripts/check-frontend-generations.sh) compares two generations of nineteen Nuis components with Rust stage0.
-Nuis drives [infix grouping](docs/reference/nuis-bootstrap-frontend-components.md#infix-grouping), [postfix chains](docs/reference/nuis-bootstrap-frontend-components.md#postfix-chains), [fields](docs/reference/nuis-bootstrap-frontend-components.md#declaration-fields), [signatures](docs/reference/nuis-bootstrap-frontend-components.md#signature-lists), [type references](docs/reference/nuis-bootstrap-frontend-components.md#type-references), [enum variants](docs/reference/nuis-bootstrap-frontend-components.md#enum-variants), [attribute arguments](docs/reference/nuis-bootstrap-frontend-components.md#attribute-arguments), [`match` arms](docs/reference/nuis-bootstrap-frontend-components.md#match-arms) and [patterns](docs/reference/nuis-bootstrap-frontend-components.md#match-patterns). Rust stores the AST, validates attributes and types and lowers the project.
+The [frontend check](scripts/check-frontend-generations.sh) compares two generations of [twenty-two Nuis components](docs/reference/nuis-bootstrap-frontend-components.md) with Rust stage0.
+Nuis now routes [block tails and statement retries](docs/reference/nuis-bootstrap-frontend-components.md#block-bodies) as well as [local declarations](docs/reference/nuis-bootstrap-frontend-components.md#local-declaration-heads). Rust still stores the AST, checks types and lowers the project.
 This is not yet a self-hosted compiler, stable public API or production-ready engine.
 
 Start with the [mainline map](docs/current-mainline-map.md), [development tensor](docs/reference/nuis-development-tensor.md),
@@ -108,21 +107,17 @@ The application goal is `standard-library/ns-nova/interactive-image-workflow`.
 The selected prerequisite is `heterogeneous-runtime/shader/shader-resource-bindings`.
 Use the [mainline map](docs/current-mainline-map.md#selected-prerequisite) to read
 `mainline_actionable_frontier` and the next acceptance step from `nuis dev-tensor --json`.
-The [paired window checks](docs/reference/nuis-bootstrap-token-hex.md#live-window-comparison)
-build strict `native-session-aot-bundle:reload` with stage0 and a candidate using Nuis
-frontend components. On Apple Silicon they compare uploads, installed pixels, saves
-and raw selections across edits, undo and document replacement.
-The [window-to-batch check](docs/reference/nuis-bootstrap-token-hex.md#window-to-batch-handoff)
-opens the raw selection in a new strict session. Both builds verify the
-unmirrored samples and a fresh Metal frame, including after a refused Open.
-Both builds check [reflected bindings](docs/reference/nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings),
-[render with relocated slots](docs/reference/nuis-bootstrap-token-hex.md#relocated-fragment-slots)
-and reject either stale slot before worker dispatch.
-During [close with a draw outstanding](docs/reference/nuis-bootstrap-token-hex.md#held-draw-binding-identity),
-the checks distinguish a drained frame, preflight refusal, failure before GPU submission,
-[failed writes and changed pixels](docs/reference/nuis-bootstrap-token-hex.md#completed-draw-without-publication) and damaged delivery.
-The [Unix upload check](docs/reference/nuis-bootstrap-token-hex.md#unix-upload-carriers)
-independently observes release of the original file references, not device memory.
+
+The [paired window checks](docs/reference/nuis-bootstrap-showcase-window.md#live-window-comparison)
+build separate `native-session-aot-bundle:reload` outputs. They compare Metal pixels,
+edit state, delivery and shutdown. The next check is replay: validate both
+recovered frames without a live provider and reject a changed second frame
+without another draw.
+
+The [frontend checks](docs/versioning/nuis-gamma-0.0.0-release-checklist.md#frontend-handoff)
+compare ASTs, diagnostics, error cursors and native execution. They also check
+known answers: the [counted loop](tools/nuisc/tests/control_flow_syntax_native/counted_return_entry.ns)
+must return 14, not merely the same value from all three compilers.
 
 The native CPU profile runs checked, fixed-extent Buffer/Bytes callbacks with
 scalar state. The [guarded canvas guide](examples/projects/domains/native_guarded_canvas_session_demo/README.md)
@@ -139,11 +134,11 @@ fallback. Neither route proves complete compiler self-hosting or backend parity.
 
 ### Native CPU Progress
 
-| Area | Current Bounded Evidence | Remaining Boundary |
-| --- | --- | --- |
-| Returns and storage | [Independent effect order](docs/reference/nuis-native-return-effect-prefix-v1.md), [certified storage reuse](docs/reference/nuis-native-return-effect-storage-v1.md), and [owned-record origins](docs/reference/nuis-native-origin-record-join-v1.md). | Unproved reductions retain independent payload storage and a separate pending signal. |
-| Print values | [Pure computed i64 values](docs/reference/nuis-native-computed-iteration-print-v1.md), [root entry reads](docs/reference/nuis-native-carry-epoch-print-v1.md), [typed field/call arguments](docs/reference/nuis-native-i64-xor-argument-print-v1.md) and [ready scalar locals](docs/reference/nuis-native-local-scalar-argument-print-v1.md). | Exact fields, comparison-scoped integer composition and ready-local execution; print-only epochs do not grant ordinary initializer readiness, whole-record captures, effects or I/O/resource capture. |
-| Nested iteration | The [child-epoch follow-up](docs/reference/nuis-native-child-epoch-print-v1.md) checks fresh ready child entries, skipped work and later-parent failures. | Worktree evidence at the dated audit, not automatically part of the committed release. |
+The native proofs cover [return effects](docs/reference/nuis-native-return-effect-prefix-v1.md),
+[storage reuse](docs/reference/nuis-native-return-effect-storage-v1.md) and
+[record origins](docs/reference/nuis-native-origin-record-join-v1.md).
+A [nested print](docs/reference/nuis-native-child-epoch-print-v1.md) does not
+grant general loop, resource capture or initializer support.
 
 The [mainline map](docs/current-mainline-map.md) owns the next selected proof and
 its remaining acceptance boundary; the
@@ -255,17 +250,16 @@ cargo fmt --all -- --check
 git diff --check
 ```
 
-The [current validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md)
+The [current validation checklist](docs/versioning/nuis-gamma-0.0.0-release-checklist.md)
 separates existing CI coverage from focused native, migration and provider checks.
 The [beta-0.12 checklist](docs/versioning/nuis-beta-0.12.0-release-checklist.md)
 remains historical evidence, not a current acceptance result.
-For disk cleanup, inspect `scripts/disk-clean-safe.sh` output before choosing
-`--apply`. Add `--build-binaries` to retire hashed test/build executables while
-keeping root CLI binaries and libraries; `--workspace` explicitly drops the
-whole root build tree. Cleanup is workspace-only and refuses tracked or symlinked
-paths. See the [cleanup policy](docs/repo-cleanup-candidates.md); do not remove
-source, live regressions or unrelated project data. Generated example bundles
-are rebuilt from source, not shipped in the checkout.
+Preview `bash scripts/disk-clean-safe.sh --build-binaries --test-objects`
+before adding `--apply`. This removes regeneratable caches, hashed executables
+and identified test objects while keeping named tools and libraries. Only
+`--workspace` drops the whole root build tree. Cleanup is workspace-only and
+refuses tracked or symlinked paths. See the [cleanup policy](docs/repo-cleanup-candidates.md#cleanup-commands).
+Generated example bundles are rebuilt from source, not shipped in the checkout.
 For fixture-heavy suites, prefix the test command with
 `bash scripts/with-test-tmp.sh` to retire that run's temporary files on exit.
 

@@ -1,0 +1,28 @@
+mod cpu Main {
+    struct Pair { value: i64, index: i64 }
+
+    @noinline fn choose(flag: bool, limit: i64) -> bool {
+        let index = 0;
+        while index < limit { if index == 1 { return flag; } let index = index + 1; }
+        return false;
+    }
+
+    @noinline fn pair(seed: i64, limit: i64) -> Pair {
+        let index = 0;
+        while index < limit {
+            let index = index + 2;
+            if choose(true, index) { return Pair { value: seed + index, index: index }; }
+        }
+        return Pair { value: seed, index: -1 };
+    }
+
+    fn main() -> i64 {
+        let index = 0;
+        while index < 5 {
+            let p = pair(10, 4);
+            if index == 1 { return p.value + p.index; }
+            let index = index + 1;
+        }
+        return 999 / (index - index);
+    }
+}

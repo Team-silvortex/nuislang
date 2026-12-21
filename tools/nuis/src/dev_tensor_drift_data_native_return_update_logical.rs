@@ -53,7 +53,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-update-full-ancestor-checkpoint-and-nested-private-update-follow-up",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Private return bool-update follow-up:", "Previous private-ancestor-staging checkpoint:", "Previous private-ancestor-staging task checkpoint:", "Previous private-ancestor-staging blocker checkpoint:", "Previous private-ancestor-staging action checkpoint:", "Previous private-ancestor-staging artifact checkpoint:", "Prove nested private bool-update arms before complete logical return trees", "native_return_update_logical_effectful_scalar_selections"],
     },
 ];

@@ -91,7 +91,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-fallible-bound-argument-print-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Fallible child bound witnesses:", "Previous parent-bound checkpoint:",
             "Previous parent-bound task checkpoint:", "Previous parent-bound blocker checkpoint:",

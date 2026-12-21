@@ -63,6 +63,12 @@ source "$root/scripts/bootstrap/attribute-arguments.sh"
 source "$root/scripts/bootstrap/match-arms.sh"
 # shellcheck source=bootstrap/match-patterns.sh
 source "$root/scripts/bootstrap/match-patterns.sh"
+# shellcheck source=bootstrap/destructure-fields.sh
+source "$root/scripts/bootstrap/destructure-fields.sh"
+# shellcheck source=bootstrap/local-heads.sh
+source "$root/scripts/bootstrap/local-heads.sh"
+# shellcheck source=bootstrap/blocks.sh
+source "$root/scripts/bootstrap/blocks.sh"
 count=0
 for source in tools/nuisc/components/*.ns; do
     name=$(basename "$source" .ns)
@@ -188,6 +194,27 @@ for source in tools/nuisc/components/*.ns; do
         for marker in "${match_pattern_markers[@]}"; do
             grep -Fxq "$marker" "$native/log" || {
                 echo "missing match pattern action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == destructure_fields ]]; then
+        for marker in "${destructure_field_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing destructuring let action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == local_heads ]]; then
+        for marker in "${local_head_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing local declaration action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == blocks ]]; then
+        for marker in "${block_step_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing block action while manufacturing $name: $marker" >&2; exit 1;
             }
         done
     fi

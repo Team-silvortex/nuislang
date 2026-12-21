@@ -278,8 +278,8 @@ Short rule:
 
 ## Current Refactor Meaning
 
-For the current `beta-0.7.*` line, this router retains the `0.20.*` refactor
-baseline and means:
+The [original refactor](../../../docs/versioning/nuis-0.20.0-std-refactor-frontdoor.md)
+sets out the tooling boundaries:
 
 * the tooling lane is now treated as one owned `std` cluster
 * the next source-level cleanup should happen here before the richer net lane

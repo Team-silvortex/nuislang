@@ -89,7 +89,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-effect-storage-unprojected-payload-six-field-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Certified unprojected-callee-field witnesses:",
             "Previous projected-call payload checkpoint:", "Previous projected-call payload task checkpoint:",

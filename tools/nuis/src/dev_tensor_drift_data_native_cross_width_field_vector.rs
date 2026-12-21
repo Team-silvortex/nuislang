@@ -93,7 +93,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-cross-width-field-vector-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Cross-width field-vector follow-up:", "Previous floating-owner field-vector checkpoint:", "Previous floating-owner field-vector task checkpoint:", "Previous floating-owner field-vector blocker checkpoint:", "Previous floating-owner field-vector action checkpoint:", "Previous floating-owner field-vector validation checkpoint:", "Previous floating-owner field-vector artifact checkpoint:", "nuis-native-cross-width-field-vector-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

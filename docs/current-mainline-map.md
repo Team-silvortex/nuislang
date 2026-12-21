@@ -5,10 +5,10 @@ Use code/tests and the live development tensor to resolve implementation claims.
 
 ## Current Direction
 
-The current `beta-0.20.*` priority is ns-nova application-led development.
-Git history is authoritative; the [dated snapshot](versioning/nuis-beta-0.20.0-snapshot.md)
-separates this minor's committed identity from its worktree follow-ups.
-The [validation checklist](versioning/nuis-beta-0.20.0-release-checklist.md) gives
+The current `gamma-0.0.*` priority is ns-nova application-led development.
+Git history is authoritative; the [dated snapshot](versioning/nuis-gamma-0.0.0-snapshot.md)
+separates Gamma work from the final committed Beta checkpoint.
+The [validation checklist](versioning/nuis-gamma-0.0.0-release-checklist.md) gives
 operating gates; the [proof index](reference/nuis-native-session-proof-index.md)
 catalogues detailed native-session receipts without duplicating them here.
 
@@ -44,123 +44,56 @@ fixed-extent example does not close either contract.
 
 ### Application And Compiler Checkpoint
 
-- **Established on M2:** the [paired window check](reference/nuis-bootstrap-token-hex.md#live-window-comparison)
-  uses stage0 and the component-seeded compiler to build separate
-  `native-session-aot-bundle:reload` outputs. In `--crop-filter-pair`, a short P6
-  leaves the installed frame and undo state intact. A subsequent 197x93 P6
-  replaces the document in one draw. Its centered 98x46 selection at (49,23)
-  exports from the new source. After panning away, Apply uses the captured
-  center, not the live rectangle. One new mirrored draw installs the crop;
-  the nested 49x23 export matches the original at (73,34). A second Apply
-  after leaving selection mode installs those rows without opening an export.
-  Both the control and recovery windows export the unmirrored 24x11 center
-  at original (85,40) and end at `Finish(9)`.
-- **Independent consumer:** the [paired batch check](reference/nuis-bootstrap-token-hex.md#window-to-batch-handoff)
-  reopened all four actual 24x11 exports. Each strict client sampled the
-  original RGB rows without the window's flip, submitted one 32x24 upload,
-  delivered one new 160x120 Metal preview and ended at `Finish(1)`.
-- **Shader admission:** [reflected fragment bindings](reference/nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings)
-  are checked before worker dispatch. The paired witness compares the incoming
-  YIR target and immutable arguments with the result for each sequence,
-  then checks the physical completion, payload and actual delivery.
-- **Close during draw:** the [held dispatch check](reference/nuis-bootstrap-token-hex.md#held-draw-binding-identity)
-  distinguishes a late frame drained without installation, a refusal without
-  a second fence and a completed frame whose delivery failed.
-- **Upload lifetime:** the [Unix carrier check](reference/nuis-bootstrap-token-hex.md#unix-upload-carriers)
-  verifies that no reference to the original upload remains at the frame
-  boundary. A budget rejection never opens the second carrier. A launched
-  [Metal adapter failure](reference/nuis-bootstrap-token-hex.md#adapter-failure-after-upload)
-  releases it without committing the failed request. Both compiler lanes
-  retained frame 0, exited 83 and reopened the same bundle at `Finish(1)`.
-- **Completed draw without publication:** the [output checks](reference/nuis-bootstrap-token-hex.md#completed-draw-without-publication)
-  distinguish a failed seal from a successful adapter whose sealed pixels
-  changed. Both workers discarded the result before transfer. Neither
-  window installed or drained it, and both reopened with a newer frame.
-- **After transfer:** the [receiving host](reference/nuis-bootstrap-token-hex.md#changed-pixels-after-transfer)
-  rejected a changed packet independently, released the received output
-  and retired the worker. Both compiler lanes kept frame 0 and reopened
-  the unchanged bundle. An internal worker close is not a window close.
-- **Lost worker close reply:** the [retirement check](reference/nuis-bootstrap-token-hex.md#lost-worker-close-reply)
-  observes process exit independently of the receipt. Both lanes preserved
-  the original dispatch error without repeating the close or the draw.
-- **Relocated bindings:** [both strict builds](reference/nuis-bootstrap-token-hex.md#relocated-fragment-slots)
-  used uniform 11 and storage 7. Returning just one binding to its old slot
-  produced zero worker sends. The same bundles then delivered color and gray
-  frames from identical 32x24 uploads and closed at `Finish(2)`.
-- **Storage extent:** [both builds](reference/nuis-bootstrap-token-hex.md#resized-preview-grid)
-  rejected a valid 768-element upload against an 800-element asset before any
-  worker send. Reopening used a 40x20 sample grid for the same 160x120 output.
-- **Shared grid:** [40x20 and 20x40](reference/nuis-bootstrap-token-hex.md#equal-length-grid-comparison)
-  now differ only in two Nuis shader constants. Both compiler lanes produced
-  the expected uploads and frames with identical 3200-byte storage lengths.
-- **Shared binding slots:** [both compilers](reference/nuis-bootstrap-token-hex.md#shared-slot-declarations)
-  moved the draw from 2/3 to 11/7 by changing just two shader constants.
-  Each rejected either stale slot before sending work and reopened successfully.
-- **Imported shader edits:** [both project caches](reference/nuis-bootstrap-token-hex.md#shader-only-cache-invalidation)
-  missed after a slot-only edit and hit on the next build. Restored YIR,
-  LLVM and Metal bindings matched independent clean builds.
-- **In-place builds:** [rollback and reapply](reference/nuis-bootstrap-token-hex.md#in-place-slot-switching)
-  hit the original 2/3 and 11/7 keys in both lanes. Each bundle kept just
-  the selected generated shader. A handwritten Metal file and an edited
-  note stayed out of the cache and survived both switches.
-- **Detached restoration:** [the CLI control](reference/nuis-bootstrap-token-hex.md#detached-cache-restoration)
-  hit after moving the original directory, rebuilt after a one-bit LLVM
-  edit even with an intact original, and hit after moving the repair.
-  Stage0 verified both lanes' manifests; all eight CLI launches exited 0.
-  The 11/7 window bundles also hit after relocation, repaired a one-bit
-  Metal edit and hit again with the rebuild directory absent.
-- **Standalone delivery:** [both 11/7 artifacts](reference/nuis-bootstrap-token-hex.md#standalone-slot-delivery)
-  restored from `nuis.compiled.artifact` alone after removing the projects,
-  builds and caches. The Metal asset, uploads, installed color and gray
-  frames and saved P6 matched the original sessions at `Finish(2)`.
-- **Post-restore drift:** [one-byte changes](reference/nuis-bootstrap-token-hex.md#post-restore-shader-drift)
-  to either the Metal or the render table failed before provider connection.
-  In-place recovery from the unchanged artifact restored both lanes' frames.
-- **Standalone upgrade:** [both compiler lanes](reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement)
-  switched 11/7 to 2/3 and back in one directory. Only superseded shaders
-  were retired; user files survived and the window matched the clean build.
-- **Rejected upgrade:** [both install commands](reference/nuis-artifact-file-publication-v1.md#rejected-render-upgrade)
-  rejected the inconsistent 2/3 image. Both 11/7 applications relaunched
-  without repair and matched their original Metal uploads and window pixels.
-- **[Occupied destination](reference/nuis-artifact-file-publication-v1.md#occupied-upgrade-destination):**
-  both commands rejected valid 2/3 images before touching the installation.
-  Both 11/7 windows matched their controls with the directory still in place.
-- **[Failed upgrade rollback](reference/nuis-artifact-file-publication-v1.md#failed-upgrade-rollback):**
-  after four interrupted manifest writes both installers restored the previous
-  files. Both 11/7 applications relaunched and repeated their Metal results.
-- **[Rollback after shader retirement](reference/nuis-artifact-file-publication-v1.md#rollback-after-shader-retirement):**
-  both materializers restored the old shader. All 50 files per lane matched,
-  including the two user files. Both 11/7 windows drew again without repair.
-- **[In-place retry](reference/nuis-artifact-file-publication-v1.md#retry-after-retirement-rollback):**
-  both 2/3 retries preserved user files and matched clean windows. Neither
-  stale 11/7 binding reached a worker.
-- **[Upgrade after launch](reference/nuis-artifact-file-publication-v1.md#upgrade-after-a-live-session):**
-  both 2/3 applications returned to 11/7 without changing the four nsdb
-  records or either user file at install time. Direct relaunch refreshed
-  the sample and Metal output and matched each clean 11/7 delivery.
-- **Prior registration:** [missing](reference/nuis-artifact-file-publication-v1.md#missing-prior-provider-output)
-  or [mismatched](reference/nuis-artifact-file-publication-v1.md#mismatched-prior-provider-output)
-  receipts blocked both CLI windows before provider contact. Restoring
-  just the original receipt recovered the applications.
-- **Dispatch loss:** interruption [before submission](reference/nuis-artifact-file-publication-v1.md#interruption-after-registration-refresh)
-  or [after the first Metal draw](reference/nuis-artifact-file-publication-v1.md#lost-first-metal-completion)
-  delivered nothing. Losing the [grayscale reply](reference/nuis-artifact-file-publication-v1.md#lost-grayscale-completion)
-  delivered only color. Both lanes restarted with fresh completions.
-- **Lost [Finish receipt](reference/nuis-artifact-file-publication-v1.md#lost-finish-receipt):**
-  exit 87 did not undo the published pair. Interrupting the restart
-  [before color delivery](reference/nuis-artifact-file-publication-v1.md#interrupted-restart-after-lost-finish)
-  or [after it](reference/nuis-artifact-file-publication-v1.md#lost-gray-after-restart)
-  preserved all 53 files without replaying the previous frames.
-- **Publication errors:** [partial receipt writes](reference/nuis-artifact-file-publication-v1.md#partial-provider-receipt-write)
-  left the old files untouched. A [failed stream rename](reference/nuis-artifact-file-publication-v1.md#provider-stream-install-rollback)
-  restored them after both new frames and the receipt moved. Both cases
-  exited 85 and committed fresh results on an ordinary restart.
-- **[Shorter result stream](reference/nuis-artifact-file-publication-v1.md#short-provider-stream-rollback):**
-  both lanes restored the retired gray frame on error. Each restart
-  committed a new color frame at `Finish(1)` and removed only frame 1.
-- **[Growing the result stream](reference/nuis-artifact-file-publication-v1.md#growing-provider-stream-rollback):**
-  both lanes removed the uncommitted second payload on error, restored all
-  52 files, then published two fresh frames at `Finish(2)`.
+**Compiler path.** The [frontend inventory](reference/nuis-bootstrap-frontend-components.md)
+now includes [destructuring](reference/nuis-bootstrap-frontend-components.md#destructuring-let-fields),
+[local heads](reference/nuis-bootstrap-frontend-components.md#local-declaration-heads)
+and [block bodies](reference/nuis-bootstrap-frontend-components.md#block-bodies).
+Compare the default stage0 and two seeded generations. Do not confuse parser
+agreement with correct lowering: the [carried index regression](versioning/nuis-gamma-0.0.0-snapshot.md#evidence-and-remaining-work)
+is visible in all three.
+
+**Application path.** On M2, the [paired window check](reference/nuis-bootstrap-showcase-window.md#live-window-comparison)
+builds separate `native-session-aot-bundle:reload` outputs. In `--crop-filter-pair`,
+a failed replacement keeps the old document. Edits on the new 197x93 source
+use the captured selection, not the panned one. Both windows reach `Finish(9)`.
+The [batch consumer](reference/nuis-bootstrap-showcase-window.md#window-to-batch-handoff)
+samples each actual 24x11 export, delivers one fresh Metal preview and reaches `Finish(1)`.
+
+Use these receipts to isolate failures by boundary:
+
+- **Before publication:** [reflected bindings](reference/nuis-native-ns-nova-image-showcase.md#reflected-fragment-bindings),
+  [close during draw](reference/nuis-bootstrap-showcase-bindings.md#held-draw-binding-identity),
+  [Unix upload lifetime](reference/nuis-bootstrap-showcase-bindings.md#unix-upload-carriers),
+  [adapter failures](reference/nuis-bootstrap-showcase-bindings.md#adapter-failure-after-upload),
+  [failed seals or changed output](reference/nuis-bootstrap-showcase-bindings.md#completed-draw-without-publication),
+  [changed pixels after transfer](reference/nuis-bootstrap-showcase-bindings.md#changed-pixels-after-transfer)
+  and [lost worker close replies](reference/nuis-bootstrap-showcase-bindings.md#lost-worker-close-reply).
+  A completed draw alone does not imply delivery.
+- **Shader and cache:** [relocated slots](reference/nuis-bootstrap-showcase-bindings.md#relocated-fragment-slots),
+  [grid size](reference/nuis-bootstrap-showcase-bindings.md#resized-preview-grid), [grid shape](reference/nuis-bootstrap-showcase-bindings.md#equal-length-grid-comparison),
+  [shared declarations](reference/nuis-bootstrap-showcase-bindings.md#shared-slot-declarations), [shader-only edits](reference/nuis-bootstrap-showcase-bindings.md#shader-only-cache-invalidation),
+  [in-place slot changes](reference/nuis-bootstrap-showcase-bindings.md#in-place-slot-switching), [detached cache](reference/nuis-bootstrap-showcase-bindings.md#detached-cache-restoration),
+  [standalone delivery](reference/nuis-bootstrap-showcase-bindings.md#standalone-slot-delivery) and
+  [post-restore mutation](reference/nuis-bootstrap-showcase-bindings.md#post-restore-shader-drift). The 11/7 binding pair is checked before dispatch.
+- **Installation:** [standalone replacement](reference/nuis-artifact-file-publication-v1.md#standalone-image-replacement),
+  [rejection](reference/nuis-artifact-file-publication-v1.md#rejected-render-upgrade),
+  [occupied destinations](reference/nuis-artifact-file-publication-v1.md#occupied-upgrade-destination),
+  [write rollback](reference/nuis-artifact-file-publication-v1.md#failed-upgrade-rollback),
+  [shader retirement rollback](reference/nuis-artifact-file-publication-v1.md#rollback-after-shader-retirement),
+  [retry](reference/nuis-artifact-file-publication-v1.md#retry-after-retirement-rollback) and
+  [upgrade after launch](reference/nuis-artifact-file-publication-v1.md#upgrade-after-a-live-session). Installation must not overwrite user data.
+- **Restart:** a [missing](reference/nuis-artifact-file-publication-v1.md#missing-prior-provider-output)
+  or [mismatched](reference/nuis-artifact-file-publication-v1.md#mismatched-prior-provider-output) prior receipt
+  blocks dispatch. Interruptions [before submission](reference/nuis-artifact-file-publication-v1.md#interruption-after-registration-refresh),
+  [after color draw](reference/nuis-artifact-file-publication-v1.md#lost-first-metal-completion) or
+  [after gray draw](reference/nuis-artifact-file-publication-v1.md#lost-grayscale-completion) must not retry a completed draw.
+- **Persistence:** a lost [Finish reply](reference/nuis-artifact-file-publication-v1.md#lost-finish-receipt) does
+  not undo the committed pair. Interrupting a restart [before](reference/nuis-artifact-file-publication-v1.md#interrupted-restart-after-lost-finish)
+  or [after](reference/nuis-artifact-file-publication-v1.md#lost-gray-after-restart) color delivery must not mix sessions.
+  Check [partial writes](reference/nuis-artifact-file-publication-v1.md#partial-provider-receipt-write), [failed stream commit](reference/nuis-artifact-file-publication-v1.md#provider-stream-install-rollback),
+  [shrinking](reference/nuis-artifact-file-publication-v1.md#short-provider-stream-rollback) and
+  [growing](reference/nuis-artifact-file-publication-v1.md#growing-provider-stream-rollback) the result set.
+
 - **Next proof:** replay the recovered pair without a live provider. Match
   both frames and reject a mismatched second payload without another draw.
 - **Where to change things:** edit state and selection semantics in the

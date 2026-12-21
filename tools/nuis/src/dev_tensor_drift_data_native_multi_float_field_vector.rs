@@ -73,7 +73,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-multi-float-field-vector-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Simultaneous float field-vector follow-up:", "Previous cross-width field-vector checkpoint:", "Previous cross-width field-vector task checkpoint:", "Previous cross-width field-vector blocker checkpoint:", "Previous cross-width field-vector action checkpoint:", "Previous cross-width field-vector validation checkpoint:", "Previous cross-width field-vector artifact checkpoint:", "nuis-native-simultaneous-float-field-vector-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

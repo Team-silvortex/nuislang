@@ -2,6 +2,80 @@ use super::*;
 use crate::frontend::parse_nuis_module;
 
 #[test]
+fn return_invariants_distinguish_an_induction_value_from_its_equal_entry_literal() {
+    for (leading, limit, stop, expected) in [
+        (true, 6, 2, 1227),
+        (true, 6, 4, 1447),
+        (false, 6, 0, 1007),
+        (false, 6, 4, 1447),
+        (false, 0, 0, 807),
+    ] {
+        let step = "let i = i + 2;";
+        let source = format!(
+            "mod cpu Main {{
+                struct State {{ value: i64, index: i64, tag: i64 }}
+                fn step(limit: i64, stop: i64) -> State {{
+                    let state = State {{ value: 8, index: 0, tag: 7 }};
+                    let i = 0;
+                    while i < limit {{
+                        {}
+                        let state = state;
+                        if i == stop {{ return State {{ value: 10 + i, index: i, tag: 7 }}; }}
+                        {}
+                    }}
+                    return state;
+                }}
+                fn main() -> i64 {{
+                    let p = step({limit}, {stop});
+                    return p.value * 100 + p.index * 10 + p.tag;
+                }}
+            }}",
+            if leading { step } else { "" },
+            if leading { "" } else { step },
+        );
+        // The tag is genuinely invariant. Removing the optimization is not a fix.
+        tests::promoted(&source);
+        let module = parse_nuis_module(&source).unwrap();
+        assert_eq!(nested_tests::execute(&module), Ok(expected), "{source}");
+    }
+}
+
+#[test]
+fn return_invariants_omit_only_the_unreachable_step_after_a_terminal_exit() {
+    let payload = "return State { value: 10 + i, index: i, tag: 7 };";
+    let repeat = format!("if i == 5 {{ {payload} }} let i = i + 2; continue;");
+    // A direct return keeps the initial index. An explicit advance before
+    // continue changes the next trip's index, but never the constant tag.
+    for (effects, fields, expected) in [(payload, 1, 19), (repeat.as_str(), 2, 27)] {
+        let source = format!(
+            "mod cpu Main {{
+                struct State {{ value: i64, index: i64, tag: i64 }}
+                fn step(initial: i64, limit: i64) -> State {{
+                    let state = State {{ value: 8, index: initial, tag: 7 }};
+                    let i = initial;
+                    while i < limit {{
+                        let state = state;
+                        {effects}
+                        let i = i + 2;
+                    }}
+                    return state;
+                }}
+                fn main() -> i64 {{ let p = step(1, 6); return p.value + p.index + p.tag; }}
+            }}"
+        );
+        let module = parse_nuis_module(&source).unwrap();
+        let layouts = control_values::layouts(&module);
+        let catalog = scalar_helpers::collect_with_layouts(&module, &layouts);
+        let plan = prepare(&module.functions[0], &layouts, &catalog, &BTreeSet::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(plan.structs.len(), 1, "{effects}");
+        assert_eq!(plan.structs[0].fields.len(), fields, "{effects}");
+        assert_eq!(nested_tests::execute(&module), Ok(expected), "{effects}");
+    }
+}
+
+#[test]
 fn return_invariant_literals_match_independent_returns_exits_and_selected_failures() {
     for limit in [0, 1, 3] {
         for exit in ["let noop = j;", "break;", "continue;"] {

@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-logical-staged-initializers-tensor-preserves-ordinary-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Logical staged-initializer follow-up:", "Previous ordinary staged-initializer checkpoint:", "Staged initializer acceptance:", "2094 distinct tests", "conditional_return_logical_initializers"],
     },
     DevTensorDriftCheckSpec {

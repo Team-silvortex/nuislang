@@ -1,0 +1,42 @@
+/// Route the next item between braces. Kind: 0 statements, 1 function,
+/// 2 control expression. Probe: 0 none, 1 parsed, 2 failed. Symbols use
+/// their scalar value, statement keywords -2 through -10, other tokens -1.
+mod cpu Main {
+  @export(name = "nuis_block_step_v1")
+  fn block_step_v1(kind: i64, probe: i64, token: i64) -> i64 {
+    const finish: i64 = 1;
+    const statement: i64 = 2;
+    const keyword: i64 = 3;
+    const try_tail: i64 = 4;
+    const rewind_prefix: i64 = 5;
+    const rewind_error: i64 = 6;
+    const implicit_return: i64 = 7;
+    const control_value: i64 = 8;
+
+    if kind < 0 || kind > 2 { return -1; }
+    if probe == 0 {
+      if token == 125 { return finish; }
+      if kind == 0 { return statement; }
+      if token >= -10 && token <= -2 { return keyword; }
+      return try_tail;
+    }
+
+    // A failed probe may already have reached '}'. It never ends a block.
+    if kind == 0 { return -1; }
+    if probe == 2 { return rewind_error; }
+    if probe != 1 { return -1; }
+    if token != 125 { return rewind_prefix; }
+    if kind == 1 { return implicit_return; }
+    return control_value;
+  }
+
+  fn main() -> i64 {
+    let mut n = block_step_v1(1, 1, 61);
+    n = n + block_step_v1(2, 2, 125);
+    if n != 11 { return 1; }
+    let result: i64 = if block_step_v1(0, 0, 125) == 1 {
+      block_step_v1(2, 1, 125)
+    } else { 0 };
+    result - 8
+  }
+}

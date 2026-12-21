@@ -15,10 +15,8 @@ The important reading rule now is:
   [docs/current-mainline-map.md](../../docs/current-mainline-map.md)
 * if you want the current cleanup/status board for project routes, use
   [docs/examples-freshness-audit.md](../../docs/examples-freshness-audit.md)
-* if you want the current repo-level line status that explains why some
-  examples are frontdoor while others are only companions, use the
-  [beta-0.12 snapshot](../../docs/versioning/nuis-beta-0.12.0-snapshot.md),
-  not an alpha-era inventory
+* for current evidence and validation commands, use the
+  [versioning index](../../docs/versioning/README.md#current-line)
 
 Current source-style rule:
 

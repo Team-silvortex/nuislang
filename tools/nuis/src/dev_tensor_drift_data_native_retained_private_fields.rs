@@ -93,7 +93,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-retained-private-fields-complete-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Retained-owner three-field follow-up:", "Previous three-field checkpoint:", "Previous three-field task checkpoint:", "Previous three-field blocker checkpoint:", "Previous three-field action checkpoint:", "Previous three-field validation checkpoint:", "Previous three-field artifact checkpoint:", "nuis-native-retained-owner-three-field-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

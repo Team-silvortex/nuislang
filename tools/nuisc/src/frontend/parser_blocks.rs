@@ -1,41 +1,49 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i64)]
+pub(super) enum BlockKind {
+    Statements = 0,
+    Function,
+    Control,
+}
+
 impl Parser {
     pub(super) fn parse_block_with_tail_expr(&mut self) -> Result<Vec<AstStmt>, String> {
-        self.expect_symbol('{')?;
-        let body = self.parse_block_body(true, true)?;
-        self.expect_symbol('}')?;
-        Ok(body)
+        self.parse_block(BlockKind::Function)
     }
 
     pub(super) fn parse_control_expr_block(&mut self) -> Result<Vec<AstStmt>, String> {
-        self.expect_symbol('{')?;
-        let body = self.parse_block_body(true, false)?;
-        self.expect_symbol('}')?;
-        Ok(body)
+        self.parse_block(BlockKind::Control)
     }
 
     pub(super) fn parse_stmt_block(&mut self) -> Result<Vec<AstStmt>, String> {
+        self.parse_block(BlockKind::Statements)
+    }
+
+    fn parse_block(&mut self, kind: BlockKind) -> Result<Vec<AstStmt>, String> {
         self.expect_symbol('{')?;
-        let body = self.parse_block_body(false, false)?;
+        #[cfg(not(nuis_token_hex_native))]
+        let body = self.parse_reference_block_body(kind)?;
+        #[cfg(nuis_token_hex_native)]
+        let body = self.parse_native_block_body(kind)?;
         self.expect_symbol('}')?;
         Ok(body)
     }
 
-    pub(super) fn parse_block_body(
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_block_body(
         &mut self,
-        allow_tail_expr_stmt: bool,
-        tail_returns: bool,
+        kind: BlockKind,
     ) -> Result<Vec<AstStmt>, String> {
         let mut body = Vec::new();
         while !self.peek_symbol('}') {
-            if allow_tail_expr_stmt && self.can_start_tail_expr_stmt() {
+            if kind != BlockKind::Statements && self.can_start_tail_expr_stmt() {
                 let checkpoint = self.cursor;
-                let parsed_expr = self.parse_expr();
-                match parsed_expr {
+                match self.parse_expr() {
                     Ok(expr) if self.peek_symbol('}') => {
                         // A control-expression result is not a function exit.
-                        body.push(if tail_returns {
+                        body.push(if kind == BlockKind::Function {
                             AstStmt::Return(Some(expr))
                         } else {
                             AstStmt::Expr(expr)
@@ -52,7 +60,8 @@ impl Parser {
         Ok(body)
     }
 
-    pub(super) fn can_start_tail_expr_stmt(&self) -> bool {
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    fn can_start_tail_expr_stmt(&self) -> bool {
         !self.peek_symbol('}')
             && !self.peek_word("let")
             && !self.peek_word("const")

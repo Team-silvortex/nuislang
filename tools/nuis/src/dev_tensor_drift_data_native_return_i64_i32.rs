@@ -83,7 +83,7 @@ DevTensorDriftCheckSpec {
     },
     DevTensorDriftCheckSpec {
         id: "native-return-i64-i32-tensor-complete-predecessor",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["I64-i32 private continuation follow-up:", "Previous i32-i64 checkpoint:", "Previous i32-i64 task checkpoint:", "Previous i32-i64 blocker checkpoint:", "Previous i32-i64 action checkpoint:", "Previous i32-i64 validation checkpoint:", "Previous i32-i64 artifact checkpoint:", "nuis-native-private-i64-i32-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

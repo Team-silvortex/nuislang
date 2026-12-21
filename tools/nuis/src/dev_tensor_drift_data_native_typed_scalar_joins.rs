@@ -48,7 +48,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-typed-scalar-join-current-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Certified typed-scalar-declaration witnesses:", "Previous ready-value closure checkpoint:", "Previous ready-value closure task checkpoint:", "Previous ready-value closure blocker checkpoint:", "Previous ready-value closure action checkpoint:", "Previous ready-value closure validation checkpoint:", "Previous ready-value closure artifact checkpoint:"],
     },
     DevTensorDriftCheckSpec {

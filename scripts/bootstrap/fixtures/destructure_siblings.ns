@@ -1,0 +1,16 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  struct Point { x: i64, y: i64 }
+  struct Edge { start: Point, end: Point }
+
+  fn main() -> i64 {
+    let n = host_argv_count();
+    let edge = Edge {
+      start: Point { x: n, y: 77 },
+      end: Point { x: 5, y: n + 1 },
+    };
+    let { end: { y, x: weight }, start: Point { x, y: _ } } = edge;
+    let { start: { x: again } } = edge;
+    return x * 10 + y * weight + again;
+  }
+}

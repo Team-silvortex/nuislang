@@ -3,6 +3,84 @@ use super::*;
 #[path = "logical_field_captures.rs"]
 mod field_captures;
 
+#[derive(Clone, Copy)]
+enum Projection<'a> {
+    Plain,
+    Fields(&'a control_values::CarryLayouts),
+    ByteReads,
+}
+
+// These predicates occur in effectful functions outside the scalar catalog.
+// Validate all captures before introducing any helper or moving a projection.
+pub(super) fn outline_byte_guards(
+    stmt: &mut NirStmt,
+    scope: &Scope,
+    names: &mut BTreeSet<String>,
+    helpers: &mut Vec<NirFunction>,
+    guarded: &mut BTreeSet<String>,
+) {
+    let value = match stmt {
+        NirStmt::Let { value, .. }
+        | NirStmt::Const { value, .. }
+        | NirStmt::If {
+            condition: value, ..
+        }
+        | NirStmt::Print(value)
+        | NirStmt::Return(Some(value))
+        | NirStmt::Expr(value) => value,
+        _ => return,
+    };
+    let mut pending = Vec::new();
+    let mut current = Some(value);
+    while let Some(expr) = current.take().or_else(|| pending.pop()) {
+        if matches!(&*expr, NirExpr::Binary {
+            op: NirBinaryOp::And | NirBinaryOp::Or, rhs, ..
+        } if contains_byte_compare(rhs))
+        {
+            if field_captures::byte_reads(expr, scope).is_some() {
+                *expr = predicate_inner(
+                    std::mem::replace(expr, NirExpr::Bool(false)),
+                    scope,
+                    names,
+                    helpers,
+                    guarded,
+                    Projection::ByteReads,
+                );
+            }
+            continue;
+        }
+        match expr {
+            NirExpr::Binary { op, lhs, rhs } => {
+                // A byte read in the LHS does not authorize a different RHS.
+                if !matches!(op, NirBinaryOp::And | NirBinaryOp::Or) {
+                    pending.push(rhs.as_mut());
+                }
+                current = Some(lhs.as_mut());
+            }
+            NirExpr::Call { args, .. } => pending.extend(args.iter_mut().rev()),
+            NirExpr::StructLiteral { fields, .. } => {
+                pending.extend(fields.iter_mut().rev().map(|(_, field)| field))
+            }
+            NirExpr::CastBoolToI64(inner) | NirExpr::CastI64ToBool(inner) => pending.push(inner),
+            _ => {}
+        }
+    }
+}
+
+// Only the byte comparison can open this path. The projection below still
+// checks the ABI, argument shapes, types and complete expression work bound.
+fn contains_byte_compare(root: &NirExpr) -> bool {
+    let mut pending = vec![root];
+    while let Some(value) = pending.pop() {
+        match value {
+            NirExpr::Binary { lhs, rhs, .. } => pending.extend([lhs.as_ref(), rhs.as_ref()]),
+            NirExpr::CpuExternCall { callee, .. } if callee == "host_compare_bytes" => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 // Outside the pure scalar catalog, a leading bool parameter can still guard a
 // bool-returning call. Only forward scalar atoms: no resources or computed
 // call arguments may be moved across this boundary.
@@ -100,7 +178,7 @@ pub(super) fn outline(
                 names,
                 helpers,
                 guarded,
-                Some(layouts),
+                Projection::Fields(layouts),
             );
             continue;
         }
@@ -118,7 +196,7 @@ pub(super) fn outline(
                     names,
                     helpers,
                     guarded,
-                    Some(layouts),
+                    Projection::Fields(layouts),
                 );
                 *ty = Some(inferred.clone());
                 scope.insert(name.clone(), inferred);
@@ -134,7 +212,7 @@ pub(super) fn predicate(
     helpers: &mut Vec<NirFunction>,
     guarded: &mut BTreeSet<String>,
 ) -> NirExpr {
-    predicate_inner(expr, scope, names, helpers, guarded, None)
+    predicate_inner(expr, scope, names, helpers, guarded, Projection::Plain)
 }
 
 fn predicate_inner(
@@ -143,7 +221,7 @@ fn predicate_inner(
     names: &mut BTreeSet<String>,
     helpers: &mut Vec<NirFunction>,
     guarded: &mut BTreeSet<String>,
-    layouts: Option<&control_values::CarryLayouts>,
+    layouts: Projection<'_>,
 ) -> NirExpr {
     let NirExpr::Binary {
         op: op @ (NirBinaryOp::And | NirBinaryOp::Or),
@@ -222,7 +300,17 @@ fn predicate_inner(
         };
     }
     let disjunction = op == NirBinaryOp::Or;
-    let projected = layouts.and_then(|layouts| field_captures::collect(&rhs, scope, layouts));
+    let projected = match layouts {
+        Projection::Plain => None,
+        Projection::Fields(layouts) => field_captures::collect(&rhs, scope, layouts),
+        Projection::ByteReads => {
+            let Some(captures) = field_captures::byte_reads(&rhs, scope) else {
+                // Never fall through to scalar-only capture for a resource expression.
+                return NirExpr::Binary { op, lhs, rhs };
+            };
+            Some(captures)
+        }
+    };
     let (rhs, mut params, captures) = if let Some(projected) = projected {
         (projected.value, projected.params, projected.args)
     } else {

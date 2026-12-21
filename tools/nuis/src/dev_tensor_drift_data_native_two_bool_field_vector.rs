@@ -93,7 +93,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-two-bool-field-vector-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Two-bool field-vector follow-up:", "Previous bool field-vector checkpoint:", "Previous bool field-vector task checkpoint:", "Previous bool field-vector blocker checkpoint:", "Previous bool field-vector action checkpoint:", "Previous bool field-vector validation checkpoint:", "Previous bool field-vector artifact checkpoint:", "nuis-native-two-bool-field-vector-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

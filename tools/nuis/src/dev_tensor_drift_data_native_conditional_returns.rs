@@ -115,7 +115,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-conditional-return-comparison-tensor-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Total comparison-readiness follow-up:",
             "Total comparison-readiness acceptance:",
@@ -205,7 +205,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-conditional-return-alias-tensor-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Local atom-alias readiness follow-up:",
             "Local atom-alias readiness acceptance:",
@@ -390,7 +390,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-conditional-return-prefixes-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Pure conditional-return prefix follow-up:",
             "468 source cases and 936 reference executions",
@@ -400,7 +400,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-conditional-returns-tensor-and-registration",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Effectful-parent conditional-return follow-up:",
             "parent effects and exits remain in place",
@@ -500,7 +500,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-conditional-return-terminal-trees-tensor-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Pure terminal-return tree follow-up:",
             "507 runtime source cases and 1014 reference executions",
@@ -615,7 +615,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-conditional-return-fallthrough-tensor-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Pure fallthrough-return tree follow-up:",
             "600 runtime source cases and 1200 reference executions",
@@ -711,7 +711,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-conditional-return-continuations-tensor-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Pure continuation-leaf work follow-up:",
             "652 runtime source cases and 1304 reference executions",

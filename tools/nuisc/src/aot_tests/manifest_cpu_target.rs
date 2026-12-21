@@ -120,8 +120,7 @@ fn build_manifest_round_trips_cpu_target_metadata() {
     let decoded_envelope = decode_nuis_executable_envelope_binary(&encoded_envelope).unwrap();
     assert_eq!(decoded_envelope, envelope);
     let compiled_artifact =
-        parse_nuis_compiled_artifact(PathBuf::from(&dir).join("nuis.compiled.artifact").as_path())
-            .unwrap();
+        parse_nuis_compiled_artifact(dir.join("nuis.compiled.artifact").as_path()).unwrap();
     assert_eq!(compiled_artifact.schema, "nuis-compiled-artifact-v1");
     assert_eq!(compiled_artifact.packaging_mode, "native-cpu-llvm");
     assert_eq!(compiled_artifact.binary_name, "demo.bin");
@@ -182,8 +181,7 @@ fn build_manifest_round_trips_cpu_target_metadata() {
     let decoded_artifact = decode_nuis_compiled_artifact_binary(&encoded_artifact).unwrap();
     assert_eq!(decoded_artifact, compiled_artifact);
     let artifact_verify_report =
-        verify_nuis_compiled_artifact(PathBuf::from(&dir).join("nuis.compiled.artifact").as_path())
-            .unwrap();
+        verify_nuis_compiled_artifact(dir.join("nuis.compiled.artifact").as_path()).unwrap();
     assert!(artifact_verify_report.lifecycle_contract_consistent);
     assert!(artifact_verify_report.lifecycle_runtime_capability_flags_consistent);
     let report = verify_build_manifest(PathBuf::from(&manifest).as_path()).unwrap();

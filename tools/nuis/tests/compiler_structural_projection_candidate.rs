@@ -41,8 +41,8 @@ use driver::Driver;
 
 #[test]
 fn pure_nuis_candidate_produces_an_attested_equivalent_stage1_component() {
-    let project = "../../examples/projects/tooling/bootstrap_structural_projection_candidate";
     let driver = Driver::new();
+    let project = driver.project();
     let output_dir = &driver.output;
     let output_dir_text = output_dir.display().to_string();
     let build = driver.run(&["bootstrap-candidate-build", project, &output_dir_text]);
@@ -442,8 +442,8 @@ fn pure_nuis_candidate_produces_an_attested_equivalent_stage1_component() {
 
 #[test]
 fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
-    let project = "../../examples/projects/tooling/bootstrap_structural_projection_candidate";
     let driver = Driver::new();
+    let project = driver.project();
     let output_dir = &driver.output;
     let output_dir_text = output_dir.display().to_string();
     let build = driver.run(&["bootstrap-reproducibility", project, &output_dir_text]);
@@ -900,8 +900,8 @@ fn assert_success(output: &std::process::Output, context: &str) {
 
 #[test]
 fn pure_nuis_candidate_consumes_structural_ast_and_nir_records() {
-    let project = "../../examples/projects/tooling/bootstrap_structural_projection_candidate";
     let driver = Driver::new();
+    let project = driver.project();
     let output_dir = &driver.output;
     let output_dir_text = output_dir.display().to_string();
     let build = driver.run(&["bootstrap-candidate-probe", project, &output_dir_text]);

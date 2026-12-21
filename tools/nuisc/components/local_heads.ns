@@ -1,0 +1,47 @@
+/// Classify a local declaration and then request its annotation or '='.
+/// Words: -2 let, -3 const, -4 mut, -5 any other word. Non-symbols
+/// including EOF use -1. Only the first step needs the two lookaheads.
+mod cpu Main {
+  @export(name = "nuis_local_head_step_v1")
+  fn local_head_step_v1(previous: i64, token: i64, first: i64, next: i64) -> i64 {
+    const other: i64 = 1;
+    const plain: i64 = 2;
+    const mutable: i64 = 3;
+    const constant: i64 = 4;
+    const inferred_pattern: i64 = 5;
+    const typed_pattern: i64 = 6;
+    const annotation: i64 = 7;
+    const initializer: i64 = 8;
+    const missing_equal: i64 = 9;
+
+    if previous == 0 {
+      if token == -3 { return constant; }
+      if token != -2 { return other; }
+      if first == 123 { return inferred_pattern; }
+      // Any word before '{' or '<' starts a type, even 'mut'.
+      let word = first >= -5 && first <= -2;
+      if word && (next == 123 || next == 60) { return typed_pattern; }
+      if first == -4 { return mutable; }
+      return plain;
+    }
+    if previous < plain || previous > annotation { return -1; }
+    if previous <= constant && token == 58 { return annotation; }
+    if token == 61 { return initializer; }
+    return missing_equal;
+  }
+
+  struct Pair { left: i64, right: i64 }
+
+  fn main() -> i64 {
+    const expected = 6;
+    let p: Pair = Pair { left: -2, right: -4 };
+    let Pair { left, right: name } = p;
+    let { left: keyword, right: _ } = p;
+    let mut tag = local_head_step_v1(0, left, name, 123);
+    if tag != expected { return 1; }
+    tag = local_head_step_v1(0, keyword, name, -5);
+    if tag != 3 { return 2; }
+    if local_head_step_v1(tag, 58, 0, 0) != 7 { return 3; }
+    return 0;
+  }
+}

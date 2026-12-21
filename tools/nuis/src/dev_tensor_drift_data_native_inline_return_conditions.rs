@@ -107,7 +107,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-complete-return-condition-tensor-boundary-and-validation",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Complete-tree computed-predicate follow-up:",
             "Complete-tree computed-predicate acceptance:",
@@ -219,7 +219,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-inline-return-condition-tensor-scope-and-validation",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Inline partial-tree comparison follow-up:",
             "Inline partial-tree comparison acceptance:",

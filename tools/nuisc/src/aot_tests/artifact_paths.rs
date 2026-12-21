@@ -108,8 +108,7 @@ fn verify_compiled_artifact_preserves_heterogeneous_domain_unit_paths() {
     fs::remove_file(dir.join("nuis.domain.network.bridge.stub.txt")).unwrap();
 
     let artifact_report =
-        verify_nuis_compiled_artifact(PathBuf::from(&dir).join("nuis.compiled.artifact").as_path())
-            .unwrap();
+        verify_nuis_compiled_artifact(dir.join("nuis.compiled.artifact").as_path()).unwrap();
     assert!(artifact_report.lifecycle_contract_consistent);
     assert!(artifact_report.lifecycle_runtime_capability_flags_consistent);
     assert!(artifact_report.artifact_roundtrip_verified);

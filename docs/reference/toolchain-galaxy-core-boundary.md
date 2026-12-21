@@ -89,7 +89,7 @@ Use these rules when evolving linker/debugger code:
   should not receive special linker/debugger semantics outside the core
   contract.
 
-## Current Early-Beta Boundary
+## Current Toolchain Boundary
 
 Today this is a design boundary, not a full implementation split.
 

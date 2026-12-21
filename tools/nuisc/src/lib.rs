@@ -156,6 +156,9 @@ pub mod shader_source;
 mod shader_spirv_emitter;
 mod stage_handoff;
 pub mod stdlib_registry;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod test_dirs;
 
 pub use cli::CommandKind;
 

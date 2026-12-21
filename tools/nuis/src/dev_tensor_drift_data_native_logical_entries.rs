@@ -88,7 +88,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-return-logical-entry-tensor-receipt-and-residual-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Single-edge logical-entry follow-up:",
             "Single-edge logical-entry acceptance:",

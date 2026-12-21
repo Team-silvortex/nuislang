@@ -89,9 +89,9 @@ fn application_script(events: usize, drain: bool) -> ApplicationScript {
 #[test]
 fn headless_metal_session_uses_shared_lifecycle_without_appkit() {
     let output = Artifacts(temp_output_dir());
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let input = crate::tests::stage_example("domains/ns_nova_image_showcase");
     crate::handle_build(
-        root.join("examples/projects/domains/ns_nova_image_showcase"),
+        input.clone(),
         output.0.clone(),
         false,
         None,
@@ -102,6 +102,7 @@ fn headless_metal_session_uses_shared_lifecycle_without_appkit() {
     let report =
         nuisc::aot::verify_build_manifest(&output.0.join("nuis.build.manifest.toml")).unwrap();
     assert_eq!(report.packaging_mode, "headless-aot-bundle");
+    assert_eq!(report.compile_cache_status.as_deref(), Some("miss"));
     let manifest = fs::read_to_string(output.0.join("nuis.build.manifest.toml")).unwrap();
     assert!(manifest.contains("headless_compiler_checkpoint = \"verified-yir-v1\""));
     assert!(!manifest.contains("kind = \"llvm_ir\""));
@@ -112,7 +113,6 @@ fn headless_metal_session_uses_shared_lifecycle_without_appkit() {
             "unused LLVM artifact: {name}"
         );
     }
-    let input = root.join("examples/projects/domains/ns_nova_image_showcase");
     let project = nuisc::project::load_project(&input).unwrap();
     let plan = nuisc::project::build_project_compilation_plan(&project).unwrap();
     let default_cache =
@@ -123,7 +123,7 @@ fn headless_metal_session_uses_shared_lifecycle_without_appkit() {
         Some(default_cache.key.as_str())
     );
     crate::handle_build(
-        root.join("examples/projects/domains/ns_nova_image_showcase"),
+        input.clone(),
         output.0.clone(),
         false,
         None,

@@ -1,0 +1,64 @@
+/// One destructuring let list after '{'. Words are -2, '_' is -3,
+/// true/false are -4, and other non-symbols (including EOF) are -1.
+/// Only the existence of a name collision crosses the parser boundary.
+mod cpu Main {
+  @export(name = "nuis_destructure_field_step_v1")
+  fn destructure_field_step_v1(previous: i64, token: i64, next: i64, duplicate: i64) -> i64 {
+    const field: i64 = 1;
+    const shorthand: i64 = 2;
+    const colon: i64 = 3;
+    const rename: i64 = 4;
+    const ignore: i64 = 5;
+    const nested: i64 = 6;
+    const typed: i64 = 7;
+    const comma: i64 = 8;
+    const finish: i64 = 9;
+    const bad_binding: i64 = 10;
+    const duplicate_field: i64 = 11;
+    const duplicate_binding: i64 = 12;
+
+    if duplicate < 0 || duplicate > 1 { return -1; }
+    if previous == field {
+      // A repeated field wins even if its binding would be malformed.
+      if duplicate == 1 { return duplicate_field; }
+      if token == 58 { return colon; }
+      return shorthand;
+    }
+    if previous == shorthand || (previous >= rename && previous <= typed) {
+      // Nested names enter this scope only after their list has closed.
+      if duplicate == 1 {
+        if previous == ignore { return -1; }
+        return duplicate_binding;
+      }
+      if token == 44 { return comma; }
+      return finish;
+    }
+    if duplicate != 0 { return -1; }
+    if previous == 0 || previous == comma {
+      if token == 125 { return finish; }
+      return field;
+    }
+    if previous == colon {
+      if token == -3 { return ignore; }
+      if token == 123 { return nested; }
+      if token == -2 || token == -4 {
+        if next == 123 || next == 60 { return typed; }
+        if token == -2 { return rename; }
+      }
+      return bad_binding;
+    }
+    return -1;
+  }
+
+  struct Point { x: i64, y: i64 }
+  struct Line { start: Point, end: Point }
+
+  fn main() -> i64 {
+    let line = Line {
+      start: Point { x: 2, y: 9 },
+      end: Point { x: 3, y: 4 },
+    };
+    let Line { start: Point { x, y: _ }, end: { x: last, y }, } = line;
+    return destructure_field_step_v1(x, 125, 0, 0) - (x + last + y);
+  }
+}

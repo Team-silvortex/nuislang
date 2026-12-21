@@ -96,7 +96,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-nested-unary-float-field-lineage",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Nested typed unary-float argument print witnesses:",
             "Previous unary-float checkpoint:", "Previous unary-float task checkpoint:",

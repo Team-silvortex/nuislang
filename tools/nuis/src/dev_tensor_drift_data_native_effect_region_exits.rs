@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-effect-region-exits-tensor-preserves-checkpoint-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Effect-region exit follow-up:", "Previous continuing control-region checkpoint:", "Continuing control-region follow-up:", "2108 distinct selected tests", "conditional_return_effect_exits"],
     },
 ];

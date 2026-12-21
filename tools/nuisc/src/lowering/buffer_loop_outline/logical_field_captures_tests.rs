@@ -15,6 +15,105 @@ fn projection(root: &str, field: &str) -> NirExpr {
 }
 
 #[test]
+fn byte_guard_captures_only_registered_reads_and_borrowed_handles() {
+    let scope = Scope::from([
+        (
+            "window".into(),
+            NirTypeRef {
+                generic_args: vec![scalar_type("i64")],
+                ..scalar_type("Slice")
+            },
+        ),
+        ("word".into(), scalar_type("i64")),
+        (
+            "maybe".into(),
+            NirTypeRef {
+                is_optional: true,
+                ..buffer_type()
+            },
+        ),
+    ]);
+    let handle = |value| NirExpr::HostBufferHandle(Box::new(value));
+    let call = |name: &str, abi: &str, interface: Option<String>, args| NirExpr::CpuExternCall {
+        abi: abi.into(),
+        interface,
+        callee: name.into(),
+        args,
+    };
+    let args = ["buffer", "start", "len"]
+        .into_iter()
+        .cycle()
+        .take(6)
+        .map(|field| {
+            let value = projection("window", field);
+            if field == "buffer" {
+                handle(value)
+            } else {
+                value
+            }
+        })
+        .collect::<Vec<_>>();
+    let compare = |args| call("host_compare_bytes", "c", None, args);
+    let captured = byte_reads(&compare(args.clone()), &scope).unwrap();
+    assert_eq!(captured.params.len(), 3);
+    assert_eq!(captured.params[0].ty, buffer_type());
+    assert_eq!(captured.args[0], projection("window", "buffer"));
+    assert!(collect(&compare(args.clone()), &scope, &BTreeMap::new()).is_none());
+    for bad in [
+        call("host_copy_bytes", "c", None, args.clone()),
+        call("host_compare_bytes", "libc", None, args.clone()),
+        call(
+            "host_compare_bytes",
+            "c",
+            Some("Other".into()),
+            args.clone(),
+        ),
+        compare(args[..5].to_vec()),
+    ] {
+        assert!(byte_reads(&bad, &scope).is_none());
+    }
+    for (index, replacement) in [
+        (0, projection("window", "buffer")),
+        (0, handle(NirExpr::Var("word".into()))),
+        (3, handle(NirExpr::Var("maybe".into()))),
+        (
+            3,
+            handle(NirExpr::FieldAccess {
+                base: Box::new(NirExpr::StructLiteral {
+                    type_name: "Slice".into(),
+                    type_args: vec![scalar_type("i64")],
+                    fields: vec![
+                        ("buffer".into(), NirExpr::Var("word".into())),
+                        ("start".into(), NirExpr::Int(0)),
+                        ("len".into(), NirExpr::Int(1)),
+                    ],
+                }),
+                field: "buffer".into(),
+            }),
+        ),
+        (
+            1,
+            NirExpr::StoreAt {
+                buffer: Box::new(projection("window", "buffer")),
+                index: Box::new(NirExpr::Int(0)),
+                value: Box::new(NirExpr::Int(1)),
+            },
+        ),
+        (
+            4,
+            NirExpr::Call {
+                callee: "effect".into(),
+                args: vec![],
+            },
+        ),
+    ] {
+        let mut bad = args.clone();
+        bad[index] = replacement;
+        assert!(byte_reads(&compare(bad), &scope).is_none());
+    }
+}
+
+#[test]
 fn lazy_field_captures_keep_all_scalar_kinds_order_dedup_and_hygiene() {
     let kinds = ["bool", "i32", "i64", "f32", "f64"];
     let layouts = BTreeMap::from([(

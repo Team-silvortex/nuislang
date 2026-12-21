@@ -43,7 +43,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-float-literal-negation-tensor-history-and-next-contract",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Floating literal negation follow-up:", "Previous typed-snapshot checkpoint:", "Previous typed-snapshot task checkpoint:", "Previous typed-snapshot blocker checkpoint:", "Previous typed-snapshot action checkpoint:", "Previous typed-snapshot artifact checkpoint:", "unary_float_literals", "general nonliteral floating negation"],
     },
 ];

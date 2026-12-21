@@ -29,7 +29,7 @@ yir-runtime-host = { path = "../../crates/yir-runtime-host" }
 yir-syntax = { path = "../../crates/yir-syntax" }
 yir-domain-shader = { path = "../../crates/yir-domain-shader" }
 ed25519-dalek.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
-sha2.workspace = true
 yir-verify = { path = "../../crates/yir-verify" }

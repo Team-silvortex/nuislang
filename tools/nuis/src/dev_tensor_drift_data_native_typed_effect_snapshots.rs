@@ -38,7 +38,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-typed-effect-snapshots-tensor-preserves-equal-atom-checkpoint",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Typed effect-snapshot follow-up:", "Previous equal-atom checkpoint:", "173 distinct selected tests", "Equal-atom effect-result join follow-up:", "conditional_return_typed_snapshots"],
     },
 ];

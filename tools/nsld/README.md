@@ -2,7 +2,7 @@
 
 `nsld` is the Nuis linker front-door.
 
-In the current `beta-0.6.*` line it remains a CLI adapter over reusable linker
+The CLI is an adapter over reusable linker
 contracts, including the provider-neutral plan boundary shared with
 `nuisc::linker`. It now owns the first independently validated Mach-O and ELF
 native-finalization routes, while the final reusable linker core and stable
@@ -58,7 +58,7 @@ cosmetic CLI output.
 
 The CLI should remain a human and script entry point for those capabilities.
 
-Current early-beta pressure is not to special-case Metal, CoreML, CUDA, GNU
+Do not special-case Metal, CoreML, CUDA, GNU
 symbol names, or other providers in compiler and CLI code. Nsld consumes
 registered payload and execution-capsule metadata after the worker boundary
 verifies it, then places those records according to lifecycle, clock, and
@@ -303,7 +303,7 @@ remain incomplete. The
 ordinary default compatibility executable remains byte-for-byte unchanged;
 private installation requires both the explicit policy and `--apply`.
 
-## Current Early-Beta Rule
+## Structured Linker Results
 
 Do not add new linker semantics only as formatted command output. If a command
 needs to expose new information, add or preserve a structured representation so

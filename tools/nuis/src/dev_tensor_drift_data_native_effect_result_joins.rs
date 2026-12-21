@@ -53,7 +53,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-effect-result-joins-tensor-retains-all-prior-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Paired effect-result join follow-up:", "Previous exit-only region checkpoint:", "Exit-only region follow-up:", "180 distinct selected tests", "conditional_return_effect_joins"],
     },
 ];

@@ -73,7 +73,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-triple-tail-in-fields-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Certified three-child common-tail follow-up:", "Previous two-child common-tail checkpoint:", "Previous two-child common-tail task checkpoint:", "Previous two-child common-tail blocker checkpoint:", "Previous two-child common-tail action checkpoint:", "Previous two-child common-tail validation checkpoint:", "Previous two-child common-tail artifact checkpoint:", "nuis-native-certified-triple-tail-selections-v1.md"],
     },
     DevTensorDriftCheckSpec {

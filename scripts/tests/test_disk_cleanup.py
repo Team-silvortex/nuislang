@@ -140,6 +140,94 @@ class DiskCleanup(unittest.TestCase):
         self.assertTrue(all(not path.exists() for path in remove))
         self.assertTrue(all(path.exists() for path in keep))
 
+    def fingerprint(self, suffix, target, profile="debug", package="compiler"):
+        base = f"target/{profile}/.fingerprint/{package}-{suffix}/{target}"
+        self.write(base, "1234567890abcdef")
+        return self.write(base + ".json", "{}")
+
+    def codegen_object(self, suffix, name="nuisc", profile="debug"):
+        return self.write(f"target/{profile}/deps/{name}-{suffix}.{name}.f10-cgu.02.rcgu.o")
+
+    def test_codegen_cleanup_is_opt_in_and_requires_a_test_owner(self):
+        objects = []
+        records = []
+        for profile, kind, target in [
+            ("debug", "lib", "nuisc"),
+            ("debug", "bin", "nuis-host-runner"),
+            ("release", "integration-test", "memory_compile"),
+        ]:
+            suffix = f"{len(objects):016x}"
+            records.append(self.fingerprint(suffix, f"test-{kind}-{target}", profile))
+            objects.append(self.codegen_object(suffix, target.replace("-", "_"), profile))
+
+        self.assert_ok(self.run_script("--build-binaries", "--apply"))
+        options = ["--build-binaries", "--test-objects"]
+        dry = self.run_script(*options, "--verbose")
+        self.assert_ok(dry)
+        for obj in objects:
+            self.assertTrue(obj.exists())
+            self.assertIn(obj.name, dry.stdout)
+        self.assert_ok(self.run_script(*options, "--apply"))
+        self.assertTrue(all(not obj.exists() for obj in objects))
+        self.assertTrue(all(record.exists() for record in records))
+        self.assertIn("Selected 0 workspace outputs", self.run_script(*options).stdout)
+
+    def test_codegen_cleanup_preserves_ambiguous_and_non_test_objects(self):
+        suffix = "0123456789abcdef"
+        self.fingerprint(suffix, "test-lib-nuisc")
+        self.fingerprint(suffix, "lib-nuisc", package="other")
+        self.fingerprint("a" * 16, "bin-nuisc")
+        self.fingerprint("b" * 16, "test-lib-unrelated")
+        self.fingerprint("c" * 16, "test-lib-nuisc", profile="release")
+        self.fingerprint("d" * 16, "test-lib-nuisc").with_suffix("").unlink()
+        self.fingerprint("e" * 16, "test-lib-nuisc").write_text("", encoding="utf-8")
+        self.fingerprint("f" * 16, "test-lib-nuisc")
+        keep = [self.codegen_object(value) for value in [suffix] + [c * 16 for c in "abcde0"]]
+        keep.extend(self.write("target/debug/" + name) for name in [
+            "deps/nuisc-ffffffffffffffff.d",
+            "deps/nuisc-ffffffffffffffff.other.123-cgu.1.rcgu.o",
+            "deps/nuisc-ffffffffffffffff.nuisc.notes-cgu.1.rcgu.o",
+            "deps/nuisc-ffffffffffffffff.nuisc.123-cgu.1.o",
+            "examples/nuisc-ffffffffffffffff.nuisc.123-cgu.1.rcgu.o",
+        ])
+        self.assert_ok(self.run_script("--build-binaries", "--test-objects", "--apply"))
+        self.assertTrue(all(path.exists() for path in keep))
+
+    def test_codegen_cleanup_never_trusts_symlinked_fingerprints(self):
+        record = self.fingerprint("1" * 16, "test-lib-nuisc")
+        external = self.base / "external"
+        record.parent.rename(external)
+        record.parent.symlink_to(external, target_is_directory=True)
+        obj = self.codegen_object("1" * 16)
+        self.assert_ok(self.run_script("--build-binaries", "--test-objects", "--apply"))
+        self.assertTrue(obj.exists() and record.exists())
+
+    def test_unsafe_object_vetoes_cleanup_before_other_outputs_are_deleted(self):
+        binary = self.write("target/debug/deps/nuisc-0123456789abcdef", executable=True)
+        self.fingerprint("1" * 16, "test-lib-nuisc")
+        obj = self.codegen_object("1" * 16)
+        obj.unlink()
+        obj.symlink_to(binary)
+        options = ["--build-binaries", "--test-objects", "--apply"]
+        result = self.run_script(*options)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refusing symlinked", result.stderr)
+        self.assertTrue(binary.exists())
+        obj.unlink()
+        self.codegen_object("1" * 16)
+        self.git("add", "-f", str(obj.relative_to(self.root)))
+        result = self.run_script(*options)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refusing tracked", result.stderr)
+        self.assertTrue(binary.exists() and obj.exists())
+
+    def test_test_objects_requires_binary_scope_before_any_removal(self):
+        paths = self.fixtures()
+        for extra in [[], ["--workspace"]]:
+            result = self.run_script("--test-objects", "--apply", *extra)
+            self.assertEqual(result.returncode, 2)
+            self.assertTrue(all(path.exists() for path in paths))
+
     def test_workspace_removal_is_explicit(self):
         output = self.write("target/debug/nuis")
         result = self.run_script("--apply", "--build-binaries", "--workspace")
@@ -232,6 +320,30 @@ class DiskCleanup(unittest.TestCase):
         result = self.run_script("--apply", name="disk-audit.sh")
         self.assertEqual(result.returncode, 2)
         self.assertTrue(all(path.exists() for path in paths))
+
+    def test_audit_accounts_for_retained_dependency_storage_without_selecting_it(self):
+        files = [self.write("target/debug/deps/" + name, "data" * 4096) for name in (
+            "libexample-1234.rlib", "example-1234.rcgu.o", "libexample-1234.rmeta", "data with spaces",
+        )]
+        os.link(files[0], files[0].with_suffix(".a"))
+        self.write("target/release/deps/metadata.d", "test" * 1024)
+        result = self.run_script(name="disk-audit.sh")
+        self.assert_ok(result)
+        row = next(line for line in result.stdout.splitlines() if line.startswith("target/debug/deps:"))
+        sizes = dict(field.split("=") for field in row.split()[1:])
+        for key, path in zip(("libraries", "objects", "metadata", "other"), files):
+            self.assertEqual(int(sizes[key]), (path.stat().st_blocks + 1) // 2)
+        self.assertIn("target/release/deps: libraries=0 objects=0", result.stdout)
+        self.assertIn("Selected 0 workspace outputs", result.stdout)
+
+    def test_audit_does_not_descend_into_a_linked_build_profile(self):
+        external = self.base / "other"
+        (external / "deps").mkdir(parents=True)
+        (self.root / "target").mkdir()
+        (self.root / "target/debug").symlink_to(external, target_is_directory=True)
+        result = self.run_script(name="disk-audit.sh")
+        self.assert_ok(result)
+        self.assertNotIn("target/debug/deps:", result.stdout)
 
 
 if __name__ == "__main__":

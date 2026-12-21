@@ -241,21 +241,24 @@ fn can_join_scalar_returns(
     let ([NirStmt::Return(Some(left))], [NirStmt::Return(Some(right))]) = (tail, other) else {
         return false;
     };
+    scalar_return_type(state) && local_select_inputs([condition, left, right], bindings)
+}
+
+pub(in crate::lowering) fn scalar_return_type(state: &LoweringState<'_>) -> bool {
     let result = state
         .call_stack
         .last()
         .and_then(|name| state.function_map.get(name.as_str()))
         .and_then(|function| function.return_type.as_ref());
-    if !result.is_some_and(|ty| !ty.is_optional && (ty.is_integer_scalar() || ty.is_bool_scalar()))
-    {
-        return false;
-    }
-    local_select_inputs([condition, left, right], bindings)
+    result.is_some_and(|ty| !ty.is_optional && (ty.is_integer_scalar() || ty.is_bool_scalar()))
 }
 
 // A select may materialize both operands. Purity alone would also admit
 // checked arithmetic, calls and reads through borrowed resources.
-fn local_select_inputs(inputs: [&NirExpr; 3], bindings: &BTreeMap<String, String>) -> bool {
+pub(in crate::lowering) fn local_select_inputs<const N: usize>(
+    inputs: [&NirExpr; N],
+    bindings: &BTreeMap<String, String>,
+) -> bool {
     let mut pending = Vec::from(inputs);
     while let Some(value) = pending.pop() {
         match value {

@@ -1,0 +1,21 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  struct Sample<T> { value: T, unused: i64 }
+  type Reading<T> = Sample<T>;
+  struct Row { sample: Sample<i64>, scale: i64 }
+  struct Packet { row: Row, bias: i64, unused: i64 }
+
+  fn main() -> i64 {
+    let n = host_argv_count();
+    let p = Packet {
+      row: Row { sample: Sample<i64> { value: n, unused: 81 }, scale: 7 },
+      bias: 11,
+      unused: 99,
+    };
+    let Packet {
+      row: { sample: Reading<i64> { value: reading, unused: _, }, scale },
+      bias, unused: _,
+    } = p;
+    return reading * scale + bias;
+  }
+}

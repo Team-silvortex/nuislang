@@ -59,7 +59,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-child-logical-six-complete-bool-update-history-fields-and-next-top-level-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Guarded logical child leaves follow-up:", "Previous bool-update checkpoint:", "Previous bool-update task checkpoint:",
             "Previous bool-update blocker checkpoint:", "Previous bool-update action checkpoint:", "Previous bool-update artifact checkpoint:",
             "Prove guarded logical bool updates in top-level single-statement selection arms", "native_child_logical_effectful_scalar_selections"],

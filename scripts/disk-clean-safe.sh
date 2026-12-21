@@ -5,12 +5,13 @@ ROOT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APPLY=0
 CLEAN_WORKSPACE=0
 CLEAN_BINARIES=0
+CLEAN_TEST_OBJECTS=0
 VERBOSE=0
 CANDIDATES=()
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/disk-clean-safe.sh [--apply] [--build-binaries | --workspace] [--verbose]
+Usage: scripts/disk-clean-safe.sh [--apply] [--build-binaries [--test-objects] | --workspace] [--verbose]
 
 Dry-run by default. Stop builds and tests before applying cleanup.
 Only regeneratable outputs inside this Git workspace are eligible:
@@ -19,6 +20,8 @@ Only regeneratable outputs inside this Git workspace are eligible:
   - root debug/release incremental state and both maintenance Python caches
   - --build-binaries: also remove hashed executables from debug/release
     deps/ and examples/; keep CLI binaries, named examples and libraries
+  - --test-objects: with --build-binaries, also remove test codegen objects
+    identified by a matching Cargo test fingerprint under the same profile
   - --workspace: instead remove the complete root target directory
 
 Every candidate is checked before any deletion. Tracked files and symlinked
@@ -32,6 +35,7 @@ for arg in "$@"; do
     --apply) APPLY=1 ;;
     --workspace) CLEAN_WORKSPACE=1 ;;
     --build-binaries) CLEAN_BINARIES=1 ;;
+    --test-objects) CLEAN_TEST_OBJECTS=1 ;;
     --verbose) VERBOSE=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unsupported cleanup option: $arg" >&2; usage >&2; exit 2 ;;
@@ -40,6 +44,10 @@ done
 
 if [ "$CLEAN_WORKSPACE" -eq 1 ] && [ "$CLEAN_BINARIES" -eq 1 ]; then
   echo "choose either --build-binaries or --workspace, not both" >&2
+  exit 2
+fi
+if [ "$CLEAN_TEST_OBJECTS" -eq 1 ] && [ "$CLEAN_BINARIES" -eq 0 ]; then
+  echo "--test-objects requires --build-binaries" >&2
   exit 2
 fi
 
@@ -53,6 +61,37 @@ add_candidate() {
   if [ -e "$1" ] || [ -L "$1" ]; then
     CANDIDATES+=("$1")
   fi
+}
+
+collect_test_objects() {
+  # Named tools may still use their object files for debugging. Never infer
+  # test ownership from a crate name, file age or missing executable alone.
+  local profile="$1" fingerprints="$1/.fingerprint"
+  local record directory hash target prefix object suffix
+  local -a owners
+  for directory in "$ROOT_DIR/target" "$profile" "$fingerprints" "$profile/deps"; do
+    [ ! -L "$directory" ] || return 0
+  done
+  for record in "$fingerprints"/*/test-*.json; do
+    [ -f "$record" ] && [ ! -L "$record" ] && [ -s "$record" ] || continue
+    directory="${record%/*}"
+    [ ! -L "$directory" ] || continue
+    [ -f "${record%.json}" ] && [ ! -L "${record%.json}" ] && [ -s "${record%.json}" ] || continue
+    hash="${directory##*-}"
+    [[ "$hash" =~ ^[0-9a-f]{16}$ ]] || continue
+    owners=("$fingerprints"/*-"$hash"/*.json)
+    [ "${#owners[@]}" -eq 1 ] && [ "${owners[0]}" = "$record" ] || continue
+    [[ "${record##*/}" =~ ^test-(lib|bin|integration-test)-([a-zA-Z0-9_-]+)\.json$ ]] || continue
+    target="${BASH_REMATCH[2]//-/_}"
+    prefix="$profile/deps/$target-$hash.$target."
+    for object in "$prefix"*-cgu.*.rcgu.o; do
+      suffix="${object#"$prefix"}"
+      [[ "$suffix" =~ ^[0-9a-f]+-cgu\.[0-9]+\.rcgu\.o$ ]] || continue
+      if [ -f "$object" ] || [ -L "$object" ]; then
+        add_candidate "$object"
+      fi
+    done
+  done
 }
 
 if [ "$CLEAN_WORKSPACE" -eq 1 ]; then
@@ -69,6 +108,9 @@ else
           fi
         fi
       done
+      if [ "$CLEAN_TEST_OBJECTS" -eq 1 ]; then
+        collect_test_objects "$ROOT_DIR/target/$profile"
+      fi
     fi
   done
 fi

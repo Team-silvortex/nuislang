@@ -10,16 +10,9 @@ mod cancellation;
 #[test]
 fn compiled_window_routes_appkit_events_through_registered_nuis_and_live_metal() {
     let output = Artifacts(temp_output_dir());
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    crate::handle_build(
-        workspace.join("examples/projects/domains/ns_nova_image_showcase"),
-        output.0.clone(),
-        false,
-        None,
-        None,
-        None,
-    )
-    .expect("build compiled window artifact");
+    let input = crate::tests::stage_example("domains/ns_nova_image_showcase");
+    crate::handle_build(input.clone(), output.0.clone(), false, None, None, None)
+        .expect("build compiled window artifact");
     assert!(
         output.0.join("bundle.txt").is_file(),
         "cold and cached windows both require the session capability file"

@@ -71,7 +71,7 @@ pub(crate) const DEV_TENSOR_RUNTIME_DISPATCH_CAPABILITY_DRIFT_CHECKS: &[DevTenso
         },
         DevTensorDriftCheckSpec {
             id: "provider-dispatch-identity-capability-doc",
-            path: "docs/reference/nuis-development-tensor.md",
+            path: "docs/reference/nuis-development-tensor-evidence.md",
             required_patterns: &[
                 "nuis-validated-provider-dispatch-identity-capability-v1",
                 "verified-empty",

@@ -48,7 +48,7 @@ DevTensorDriftCheckSpec {
     },
     DevTensorDriftCheckSpec {
         id: "native-return-nested-prefix-mixed-complete-flat-history-and-sequential-boundary",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Nested-prefix-mixed return bool-update follow-up:", "Previous flat-prefix-mixed checkpoint:", "Previous flat-prefix-mixed task checkpoint:", "Previous flat-prefix-mixed blocker checkpoint:", "Previous flat-prefix-mixed action checkpoint:", "Previous flat-prefix-mixed validation checkpoint:", "Previous flat-prefix-mixed artifact checkpoint:", "Prove sequential mixed prefix selections with observed child continuations", "nuis-native-private-nested-mixed-continuations-v1.md", "native_return_nested_prefix_mixed_logical_effectful_scalar_selections"],
     },
     DevTensorDriftCheckSpec {

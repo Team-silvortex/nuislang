@@ -7,14 +7,16 @@ tensor and later profile-specific follow-ups to resolve apparent contradictions.
 
 ## Read First
 
-The current line is beta-0.20. Git identity belongs in the dated snapshot, not
+The current development line is `gamma-0.0.*`. Git identity belongs in the dated snapshot, not
 a copied patch number in every index.
 
 | Question | Start With |
 | --- | --- |
 | What can I run and what remains open? | [Mainline map](../current-mainline-map.md) |
-| Which committed patch and worktree follow-up does this audit describe? | [Dated snapshot](../versioning/nuis-beta-0.20.0-snapshot.md) |
-| Which checks should I choose? | [Operating checklist](../versioning/nuis-beta-0.20.0-release-checklist.md) |
+| What is new since the last committed version? | [Dated snapshot](../versioning/nuis-gamma-0.0.0-snapshot.md) |
+| Which checks should I choose? | [Operating checklist](../versioning/nuis-gamma-0.0.0-release-checklist.md) |
+| Which parser decisions are implemented in Nuis? | [Components](nuis-bootstrap-frontend-components.md) and [generation check](nuis-bootstrap-token-hex.md#seed-the-next-generation) |
+| How do I check a compiler against a real application? | [Window and batch](nuis-bootstrap-showcase-window.md) and [Shader bindings and delivery](nuis-bootstrap-showcase-bindings.md) |
 | Where are scoped native CPU proofs? | [Proof catalog](nuis-native-session-proof-index.md) |
 | Which task is selected and why? | [Tensor selection](nuis-development-tensor-mainline.md) |
 
@@ -124,7 +126,7 @@ examples and must not be selected merely because their filename looks newest.
 ## Manufacturing And Development
 
 - [nuislang](../../README.md)
-- [Nuis Development Tensor](nuis-development-tensor.md)
+- [Nuis Development Tensor](nuis-development-tensor.md), [evidence catalog](nuis-development-tensor-evidence.md) and [session history contract](nuis-development-tensor.md#session-history)
 - [Nuis Software Manufacturing Architecture](nuis-software-manufacturing-architecture.md)
 - [Galaxy Resolution Lock Contract](galaxy-resolution-lock-contract.md)
 - [Nuis-Rc Heap/Stack Cache Lifecycle](nuis-rc-cache-lifecycle.md)

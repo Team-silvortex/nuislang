@@ -87,7 +87,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-materialized-record-arguments-tensor-scope",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &[
             "Materialized record call-argument follow-up:",
             "materialized readiness is not constructor elision or computed-call spilling",

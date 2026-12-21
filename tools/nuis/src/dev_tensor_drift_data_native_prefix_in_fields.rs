@@ -83,7 +83,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-prefix-in-fields-history",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Nested pre-exit field selection follow-up:", "Previous nested continuing selection checkpoint:", "Previous nested continuing selection task checkpoint:", "Previous nested continuing selection blocker checkpoint:", "Previous nested continuing selection action checkpoint:", "Previous nested continuing selection validation checkpoint:", "Previous nested continuing selection artifact checkpoint:", "nuis-native-nested-pre-exit-field-selections-v1.md"],
     },
     DevTensorDriftCheckSpec {

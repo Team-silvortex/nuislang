@@ -88,7 +88,7 @@ DevTensorDriftCheckSpec {
     },
     DevTensorDriftCheckSpec {
         id: "native-return-cross-float-tensor-complete-predecessor",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Cross-width float private continuation follow-up:", "Previous same-float checkpoint:", "Previous same-float task checkpoint:", "Previous same-float blocker checkpoint:", "Previous same-float action checkpoint:", "Previous same-float validation checkpoint:", "Previous same-float artifact checkpoint:", "nuis-native-private-cross-float-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

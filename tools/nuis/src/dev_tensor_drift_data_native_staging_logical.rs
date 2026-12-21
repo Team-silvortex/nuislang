@@ -62,7 +62,7 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
     },
     DevTensorDriftCheckSpec {
         id: "native-staging-logical-six-complete-tree-history-fields-and-next-existing-bool-update-task",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["Guarded logical staging initializers follow-up:", "Previous logical-tree checkpoint:",
             "Previous logical-tree task checkpoint:", "Previous logical-tree blocker checkpoint:",
             "Previous logical-tree action checkpoint:", "Previous logical-tree artifact checkpoint:",

@@ -148,11 +148,9 @@ fn build_manifest_emits_shader_ir_sidecar() {
 #[test]
 fn resolve_cpu_build_target_from_target_triple() {
     let registry_root = registry_root();
-    let target = super::resolve_cpu_build_target_from_target(
-        registry_root.as_path(),
-        "x86_64-unknown-linux-gnu",
-    )
-    .unwrap();
+    let target =
+        super::resolve_cpu_build_target_from_target(&registry_root, "x86_64-unknown-linux-gnu")
+            .unwrap();
     assert_eq!(target.machine_arch, "x86_64");
     assert_eq!(target.machine_os, "linux");
     assert_eq!(target.object_format, "elf");
@@ -163,8 +161,7 @@ fn resolve_cpu_build_target_from_target_triple() {
 fn resolve_cpu_build_target_from_darwin_amd64_alias_triple() {
     let registry_root = registry_root();
     let target =
-        super::resolve_cpu_build_target_from_target(registry_root.as_path(), "amd64-apple-darwin")
-            .unwrap();
+        super::resolve_cpu_build_target_from_target(&registry_root, "amd64-apple-darwin").unwrap();
     assert_eq!(target.abi, "cpu.x86_64.apple_sysv64");
     assert_eq!(target.machine_arch, "x86_64");
     assert_eq!(target.machine_os, "darwin");
@@ -177,7 +174,7 @@ fn resolve_cpu_build_target_from_darwin_amd64_alias_triple() {
 fn reject_conflicting_cpu_abi_and_target_override() {
     let registry_root = registry_root();
     let error = super::resolve_cpu_build_target(
-        registry_root.as_path(),
+        &registry_root,
         None,
         Some("cpu.arm64.apple_aapcs64"),
         Some("x86_64-unknown-linux-gnu"),

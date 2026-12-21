@@ -45,16 +45,8 @@ fn arguments(phase: bool) -> DispatchArguments {
 #[test]
 fn drains_registered_metal_session_without_replacing_success_evidence() {
     let output = Artifacts(temp_output_dir());
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    crate::handle_build(
-        root.join("examples/projects/domains/ns_nova_image_showcase"),
-        output.0.clone(),
-        false,
-        None,
-        None,
-        None,
-    )
-    .unwrap();
+    let input = crate::tests::stage_example("domains/ns_nova_image_showcase");
+    crate::handle_build(input.clone(), output.0.clone(), false, None, None, None).unwrap();
     let prepared = prepare_runtime_provider_results(&output.0)
         .unwrap()
         .unwrap();

@@ -53,7 +53,7 @@ DevTensorDriftCheckSpec {
     },
     DevTensorDriftCheckSpec {
         id: "native-return-i64-pair-complete-predecessor-history-and-bit-preservation-next",
-        path: "tools/nuis/src/dev_tensor_data.rs",
+        path: crate::dev_tensor_history::PATH,
         required_patterns: &["I64-pair mixed return bool-update follow-up:", "Previous i32-pair checkpoint:", "Previous i32-pair task checkpoint:", "Previous i32-pair blocker checkpoint:", "Previous i32-pair action checkpoint:", "Previous i32-pair validation checkpoint:", "Previous i32-pair artifact checkpoint:", "Prove exact bool/f32 and bool/f64 private continuations", "nuis-native-private-i64-pair-continuations-v1.md"],
     },
     DevTensorDriftCheckSpec {

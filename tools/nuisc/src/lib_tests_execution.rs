@@ -89,8 +89,8 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
     let output_stem = project_name.to_owned();
 
     run(CommandKind::Compile {
-        input: project_root.clone(),
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -235,8 +235,8 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
     let output_dir = temp_dir("compile_command_cache_hit_outputs");
 
     run(CommandKind::Compile {
-        input: project_root.clone(),
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -252,8 +252,8 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
         super::stage_handoff_tests::assert_compiler_stage_handoff(&output_dir, &manifest_path);
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -310,8 +310,8 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
     let output_stem = project_name.to_owned();
 
     run(CommandKind::Compile {
-        input: project_root.clone(),
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -359,13 +359,13 @@ abi = ["cpu=cpu.arm64.apple_aapcs64"]
 
 #[test]
 fn compile_command_writes_benchmark_report_file_tooling_outputs() {
-    let project_root = PathBuf::from("../../examples/projects/tooling/benchmark_report_file_demo");
+    let project_root = stage_example("tooling/benchmark_report_file_demo");
     let output_dir = temp_dir("compile_command_benchmark_report_file_outputs");
     let output_stem = "benchmark_report_file_demo".to_owned();
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -453,8 +453,8 @@ mod cffi Main {
     let output_dir = temp_dir("compile_command_hetero_proxy_benchmark_drift_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -503,8 +503,8 @@ mod cffi Main {
     let output_dir = temp_dir("borrowed_utf8_host_ffi_capability_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -544,12 +544,12 @@ mod cffi Main {
 
 #[test]
 fn compile_command_carries_owned_object_authority_into_nsld_plan() {
-    let project_root = PathBuf::from("../../examples/projects/ffi/owned_return_object_demo");
+    let project_root = stage_example("ffi/owned_return_object_demo");
     let output_dir = temp_dir("owned_object_host_ffi_capability_outputs");
 
     run(CommandKind::Compile {
-        input: project_root,
-        output_dir: output_dir.clone(),
+        input: project_root.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
         verbose_cache: false,
         cpu_abi: None,
         target: None,
@@ -718,11 +718,8 @@ fn inspect_docs_json_exposes_documented_items() {
 
 #[test]
 fn collect_doc_indexes_reads_single_source_input() {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!("nuis_doc_index_{nonce}.ns"));
+    let dir = temp_dir("doc_index");
+    let path = dir.join("docs.ns");
     std::fs::write(
         &path,
         r#"
@@ -736,7 +733,6 @@ fn collect_doc_indexes_reads_single_source_input() {
     .unwrap();
 
     let indexes = collect_doc_indexes(&path).unwrap();
-    let _ = std::fs::remove_file(&path);
 
     assert_eq!(indexes.len(), 1);
     assert_eq!(indexes[0].module_path, "cpu.Docs");
@@ -747,14 +743,10 @@ fn collect_doc_indexes_reads_single_source_input() {
 
 #[test]
 fn write_json_output_persists_payload() {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!("nuis_doc_index_output_{nonce}.json"));
+    let dir = temp_dir("doc_index_output");
+    let path = dir.join("output.json");
     write_json_output(&path, "{\"kind\":\"nuis_doc_index\"}").unwrap();
     let written = std::fs::read_to_string(&path).unwrap();
-    let _ = std::fs::remove_file(&path);
     assert_eq!(written, "{\"kind\":\"nuis_doc_index\"}");
 }
 

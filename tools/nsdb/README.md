@@ -34,7 +34,7 @@ Future `nsdb-core` or equivalent galaxy-style capability should own:
 The CLI should format those capabilities for humans and scripts, but it should
 not be the only way to access them.
 
-## Current Early-Beta Rule
+## Structured Debugger Results
 
 When adding debugger behavior, prefer structured metadata and query-shaped
 helpers before terminal formatting. This keeps `nsdb` usable later from IDE
