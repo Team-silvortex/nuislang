@@ -13,13 +13,52 @@ Audit date: 2026-12-21. The filename tracks the minor entry.
 | Patch, beta-0.20.5 | `ec2cc493` | 2026-12-16 |
 | Patch, beta-0.20.6 | `44c4d934` | 2026-12-16 |
 | Patch, beta-0.20.7 | `f06da94d` | 2026-12-20 |
-| Latest committed patch at this audit, beta-0.20.8 | `745856d4` | 2026-12-21 |
+| Patch, beta-0.20.8 | `745856d4` | 2026-12-21 |
+| Latest committed patch at this audit, beta-0.20.9 | `9797bc26` | 2026-12-21 |
 
 Resolve release commits from Git, not the branch tip or Cargo package versions:
 
 ```sh
 git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]*$'
 ```
+
+## beta-0.20.9
+
+The [release notes](../../site/beta-0.20.9.html) point to
+[`9797bc26`](https://github.com/Team-silvortex/nuislang/commit/9797bc2668b0287181b9164067c9782c168fe527).
+The seeded frontend grew from sixteen to nineteen Nuis components.
+[Attribute arguments](../reference/nuis-bootstrap-frontend-components.md#attribute-arguments)
+distinguish labels from positional values.
+[Match arms](../reference/nuis-bootstrap-frontend-components.md#match-arms)
+direct statement and expression bodies, including guards.
+[Match patterns](../reference/nuis-bootstrap-frontend-components.md#match-patterns)
+distinguish `|` alternatives from `||` in guards and handle wildcards and
+nested field bindings. Rust still owns the cursor, recursive descent, AST
+storage, type checking and lowering. This is not a standalone compiler.
+
+The shared compiler keeps bindings local to their arm, preserves effects in
+single-arm matches and handles guarded empty bodies. A partial payload
+pattern no longer counts as covering a whole enum variant. Testing an
+inactive variant does not read its payload. Plain single-field structs,
+including generic aliases, use a field projection without a variant tag.
+
+On macOS arm64, [two generations](../../scripts/check-frontend-generations.sh)
+agreed on all nineteen cold component handoffs and LLVM output. Each
+candidate matched stage0 on 121 CLI diagnostics (40, 51 and 30), all six
+pattern programs and ten native control-flow tests. The parser comparisons
+covered 41,184 inputs per candidate, including the final cursor on errors.
+All three compilers read the entry file once and emitted identical NIR
+with a folded `return 23`. Both candidates also matched stage0 on the
+windowless CPU edit and undo sequence.
+The live ns-nova image and window checks matched Metal pixels. Both
+candidate runs retained the first image when a later draw was drained on
+close. Saving pending edits caused no extra draw or delivery.
+
+The [focused baseline](nuis-beta-0.20.0-release-checklist.md) reproduced
+the same failures on the previous source and all three compiler lanes:
+15 library tests (13 async lowering, two loop diagnostics) and 14 integration
+tests (four state YIR expectations, ten async task tests). The comparison
+checked names and failure messages; it was not a full test suite run.
 
 ## beta-0.20.8
 
