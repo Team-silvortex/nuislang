@@ -30,6 +30,31 @@ mod cpu Main {
     return 0;
   }
 
+  // Only recognized infixes reach this table. The first symbol identifies
+  // the binding power even for < vs <= and > vs >=.
+  fn binding_power(symbol: i64) -> i64 {
+    if symbol == 124 { return 1; }                     // ||
+    if symbol == 38 { return 2; }                      // &&
+    if symbol == 61 || symbol == 33 { return 3; }       // == !=
+    if symbol == 60 || symbol == 62 { return 4; }       // < <= > >=
+    if symbol == 94 { return 5; }                      // ^
+    if symbol == 43 || symbol == 45 { return 6; }       // + -
+    if symbol == 42 || symbol == 47 || symbol == 37 { return 7; }
+    return 0;
+  }
+
+  // Shift a tighter incoming operator. Otherwise reduce the pending
+  // operator first, including a tie (left association).
+  @export(name = "nuis_infix_step_v1")
+  fn infix_step_v1(pending: i64, incoming: i64) -> i64 {
+    let left: i64 = binding_power(pending);
+    let right: i64 = binding_power(incoming);
+    if left == 0 || right == 0 { return -1; }
+    if left < right { return 1; }
+    if left == right { return 2; }
+    return 3;
+  }
+
   // A name can be followed by type arguments or the less-than operator.
   // Phase 0 follows the name, 1 a complete type list, 2 a failed probe.
   // Only a call or an allowed literal can commit a type list.

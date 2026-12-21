@@ -186,18 +186,26 @@ are part of the production proof.
 
 ## Rebuilding the entry handoff
 
-After verifying the stage0 probe, the host reads the project manifest and its
-declared entry again. It emits a fresh token stream from that source, checks
-the stream against the Rust reference lexer and parses the decoded records
-to produce the entry AST. The [seeded frontend](nuis-bootstrap-frontend-components.md)
+After verifying the stage0 probe, the host resolves the project again, including
+local helpers and Galaxy dependencies. The loader retains the entry text it
+parsed rather than rereading the file after loading other modules. This
+pins the entry for one resolution, not an atomic filesystem snapshot.
+The host emits a fresh token stream from the resolved entry source, checks
+it against the Rust reference lexer and parses the decoded records to
+produce the entry AST. The [seeded frontend](nuis-bootstrap-frontend-components.md)
 uses the linked Nuis scanners, record writer and expression components. The
 default build uses the Rust frontend. Both paths still use Rust to construct
 and render the AST.
 
-The builder compares the source, token stream and AST byte for byte with the
-verified stage0 handoff, including whitespace in the source. It retains the
-stage0 project NIR and YIR and requires the same five-stage bundle identity.
-A disagreement stops the build before it writes candidate payloads.
+The host lowers the resolved project through the verified YIR checkpoint,
+without requesting a second LLVM emission. The decoded entry AST must equal
+the AST used for lowering, and the entry domain and unit must match stage0.
+The builder renders fresh project NIR and YIR. All five payloads must match
+the verified stage0 bytes, including whitespace in the source, and the
+producer-neutral bundle identity must agree. Stage0 payloads are reference
+inputs only. A helper edit can change NIR even when all three entry payloads
+are unchanged. Any disagreement stops the build before it retires previous
+publication records or writes candidate payloads.
 When reusing an output directory, the host removes the previous candidate
 handoff, component and production records after checking the new inputs and
 before writing the first payload. If it cannot remove one of these records,
@@ -208,11 +216,30 @@ in that directory. Readers must verify the records before using those files.
 The same checks run on a compile cache hit and during both clean builds for
 `bootstrap-reproducibility`.
 
-Stage0 remains necessary for the reference, project dependencies, native
-image, build manifest and compiled artifact. The existing v11 proof attests
-the verified bytes. It makes no independent claim about which implementation
+This is a fresh execution of shared Rust lowering and verification, not a
+Nuis implementation of those stages. Stage0 remains necessary for the
+reference, native image, build manifest and compiled artifact. The existing
+v11 proof attests the verified bytes. It makes no independent claim about which implementation
 produced those bytes. The [direct compile command](nuis-compiler-candidate-direct-compile-capability.md)
 continues to require all five verified inputs.
+
+Run the project drift checks and the full candidate production/reproducibility
+gate from the repository root. To exercise the Nuis parser in the host too,
+set `NUISC_TOKEN_HEX_STAGE0` to a [frozen seed](nuis-bootstrap-token-hex.md#reproduce-or-roll-back)
+before building the tests.
+
+```sh
+cargo test --locked -j1 -p nuis --bin nuis candidate_entry_
+cargo test --locked -j1 -p nuis --test compiler_structural_projection_candidate -- --test-threads=1
+```
+
+The [integration driver](../../tools/nuis/tests/compiler_structural_projection_candidate/driver.rs)
+copies the built `nuis` executable once per test, outside the empty output
+directory. The build, attestation, provider check and dispatch use that
+same copy. For a manual run, keep the original driver image unchanged
+throughout the chain: a concurrent Cargo build can replace a target path
+with a different binary of the same length. A different image must still
+fail identity verification.
 
 ## Promotion
 

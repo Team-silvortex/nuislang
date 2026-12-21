@@ -116,13 +116,16 @@ fn read_project_manifest(
     Ok((manifest_path, root, manifest))
 }
 
-/// Read the declared entry snapshot without resolving dependencies or compiling the project.
-/// The candidate builder compares this independently read input with its verified reference.
+fn read_project_source(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path)
+        .map_err(|error| format!("failed to read `{}`: {error}", path.display()))
+}
+
+/// Read only the declared entry. For a resolved project, use its entry_source
+/// so the token handoff and lowering share the same snapshot.
 pub fn read_project_entry_source(input: &Path) -> Result<String, String> {
     let (_, root, manifest) = read_project_manifest(input)?;
-    let entry = root.join(&manifest.entry);
-    fs::read_to_string(&entry)
-        .map_err(|error| format!("failed to read `{}`: {error}", entry.display()))
+    read_project_source(&root.join(&manifest.entry))
 }
 
 fn load_project_with_galaxy_provider(
@@ -171,6 +174,17 @@ fn load_project_with_galaxy_provider(
         )?;
     }
 
+    let entry_path = root.join(&manifest.entry);
+    let mut entry_snapshot = None;
+    // Keep the exact bytes that produced the entry AST, even if the file is
+    // edited while the rest of the dependency closure is being resolved.
+    let mut parse_module = |path: &Path, source: String| -> Result<_, String> {
+        let ast = crate::frontend::parse_nuis_ast(&source)?;
+        if path == entry_path {
+            entry_snapshot = Some(source);
+        }
+        Ok(ast)
+    };
     let module_specs = if manifest.modules.is_empty() {
         vec![manifest.entry.clone()]
     } else {
@@ -183,9 +197,7 @@ fn load_project_with_galaxy_provider(
         if !seen_paths.insert(path.clone()) {
             continue;
         }
-        let source = fs::read_to_string(&path)
-            .map_err(|error| format!("failed to read `{}`: {error}", path.display()))?;
-        let ast = crate::frontend::parse_nuis_ast(&source)?;
+        let ast = parse_module(&path, read_project_source(&path)?)?;
         modules.push(ProjectModule {
             path,
             ast,
@@ -208,7 +220,7 @@ fn load_project_with_galaxy_provider(
                 continue;
             }
             let source = crate::stdlib_registry::read_verified_galaxy_text(path, identity)?;
-            let ast = crate::frontend::parse_nuis_ast(&source)?;
+            let ast = parse_module(path, source)?;
             modules.push(ProjectModule {
                 path: path.clone(),
                 ast,
@@ -254,7 +266,7 @@ fn load_project_with_galaxy_provider(
             continue;
         }
         let source = crate::stdlib_registry::read_verified_galaxy_text(path, identity)?;
-        let ast = crate::frontend::parse_nuis_ast(&source)?;
+        let ast = parse_module(path, source)?;
         modules.push(ProjectModule {
             path: path.clone(),
             ast,
@@ -267,9 +279,10 @@ fn load_project_with_galaxy_provider(
         });
     }
 
-    let entry_path = root.join(&manifest.entry);
-    let entry_source = fs::read_to_string(&entry_path)
-        .map_err(|error| format!("failed to read `{}`: {error}", entry_path.display()))?;
+    let entry_source = match entry_snapshot {
+        Some(source) => source,
+        None => read_project_source(&entry_path)?,
+    };
 
     validate_project_modules(&modules)?;
     validate_project_unit_bindings(&modules)?;

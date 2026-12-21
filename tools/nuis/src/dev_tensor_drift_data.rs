@@ -27,6 +27,8 @@ use crate::{
     dev_tensor_drift_data_runtime_vulkan::DEV_TENSOR_RUNTIME_VULKAN_DRIFT_CHECKS,
 };
 
+#[path = "dev_tensor_drift_data_bootstrap_frontend.rs"]
+mod bootstrap_frontend;
 #[path = "dev_tensor_drift_data_recalibration.rs"]
 mod recalibration;
 #[path = "dev_tensor_drift_data_resource_session.rs"]
@@ -43,6 +45,7 @@ pub(crate) fn dev_tensor_drift_checks() -> impl Iterator<Item = &'static DevTens
         .chain(DEV_TENSOR_RUNTIME_NSLD_SHELL_IMAGE_DRIFT_CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_DRIFT_CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_BOOTSTRAP_DRIFT_CHECKS.iter())
+        .chain(bootstrap_frontend::CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_CURRENT_DRIFT_CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_BOOTSTRAP_REPRODUCIBILITY_DRIFT_CHECKS.iter())
         .chain(DEV_TENSOR_RUNTIME_BOOTSTRAP_EVIDENCE_DRIFT_CHECKS.iter())

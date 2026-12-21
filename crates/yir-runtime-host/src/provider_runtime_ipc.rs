@@ -37,7 +37,7 @@ pub(super) fn connect_typed(
     let trace_requests = std::env::var_os("NUIS_TRACE_PROVIDER_REQUESTS").as_deref()
         == Some(std::ffi::OsStr::new("1"));
     if trace_requests {
-        eprintln!("nuis: provider_request=connect");
+        crate::session_trace::emit(format_args!("provider_request=connect"));
     }
     let mut stream = UnixStream::connect(socket_path).map_err(|error| {
         ProviderFailure::exchange(format!("runtime IPC connection failed: {error}"))
@@ -81,7 +81,7 @@ pub(super) struct ProviderRuntimeClient {
 impl ProviderRuntimeClient {
     fn trace_attempt(&self, kind: &str) {
         if self.trace_requests {
-            eprintln!("nuis: provider_request={kind}:{}", self.sequence);
+            crate::session_trace::emit(format_args!("provider_request={kind}:{}", self.sequence));
         }
     }
 

@@ -78,13 +78,26 @@ fn main() {
         ("decimal_i64", "nuis_fn_decimal_i64_v1"),
         (
             "comparison_op",
-            "nuis_fn_comparison_op_v1,nuis_fn_arithmetic_op_v1,nuis_fn_name_suffix_v1",
+            "nuis_fn_comparison_op_v1,nuis_fn_arithmetic_op_v1,nuis_fn_name_suffix_v1,nuis_fn_infix_step_v1",
         ),
         (
             "equality_op",
             "nuis_fn_equality_op_v1,nuis_fn_assignment_op_v1",
         ),
         ("logical_op", "nuis_fn_logical_op_v1,nuis_fn_unary_op_v1"),
+        (
+            "postfix",
+            "nuis_fn_postfix_step_v1,nuis_fn_postfix_member_v1,nuis_fn_postfix_argument_v1",
+        ),
+        ("literal_fields", "nuis_fn_literal_field_step_v1"),
+        ("declaration_fields", "nuis_fn_declaration_field_step_v1"),
+        (
+            "type_lists",
+            "nuis_fn_generic_parameter_step_v1,nuis_fn_type_list_step_v1",
+        ),
+        ("signature_lists", "nuis_fn_signature_step_v1"),
+        ("type_reference", "nuis_fn_type_reference_step_v1"),
+        ("enum_variants", "nuis_fn_enum_variant_step_v1"),
         ("quoted_string", "nuis_fn_quoted_string_span_v1"),
         ("string_unescape", "nuis_fn_string_unescape_v1"),
     ] {

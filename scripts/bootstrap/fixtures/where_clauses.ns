@@ -1,0 +1,28 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  trait First {}
+  trait Second {}
+  impl First for i64 {}
+  impl Second for i64 {}
+
+  struct Row<A, B> where A: First + Second, B: Second {
+    left: A, middle: (B, A,), right: B,
+  }
+
+  /// The comma inside middle is not a parameter separator.
+  fn arrange<T, U>(left: T, middle: (U, T,), right: U) -> Row<T, U>
+    where T: First + Second, U: Second,
+  {
+    return Row<T, U> { left: left, middle: middle, right: right };
+  }
+
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let row: Row<i64, i64> = arrange<i64, i64>(n + 1, (n + 2, n + 4), n + 7);
+    match row.middle {
+      (x, y) => { return row.left * 10 + row.right * 5 + x - y * 3; }
+      _ => { return 99; }
+    }
+  }
+}

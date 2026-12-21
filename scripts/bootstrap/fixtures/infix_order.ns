@@ -1,0 +1,20 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  @noinline fn emit(tag: i64) -> bool { return host_stdout_write(tag) > 0; }
+
+  fn deliver(skip: bool, tag: i64) -> i64 {
+    if skip || emit(tag) { return 17; }
+    return 1;
+  }
+
+  fn main() -> i64 {
+    let flag: bool = host_argv_count() > 1;
+    let n: i64 = 20 / 2 / 5 + 3 - 1;
+    // Seven pending levels, then the final || reduces all seven.
+    // n = 4, 6 ^ (9 - 3 * 2) = 5, so only the no-argument path writes P.
+    let skip: bool = false || true && flag == n < 6 ^ 9 - 3 * 2 || false;
+    return deliver(skip, text_handle("P"));
+  }
+}

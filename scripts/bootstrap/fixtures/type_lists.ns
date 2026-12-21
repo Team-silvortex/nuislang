@@ -1,0 +1,28 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  trait First {}
+  trait Second {}
+  impl First for i64 {}
+  impl Second for i64 {}
+
+  struct Box<T: First + Second, U> { a: T, b: U }
+  enum Job<T> { Idle(), Start(T, i64,), End(T) }
+
+  /// Keep both bounds on the first parameter only.
+  fn head<T: First + Second, U>(item: Box<T, U>) -> T {
+    return item.a;
+  }
+
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let value: Box<i64, (i64, i64,)> = Box<i64, (i64, i64,)> {
+      a: n + 4, b: (n + 2, n + 1),
+    };
+    let head_value: i64 = head<i64, (i64, i64,)>(value);
+    match value.b {
+      (x, y) => { return head_value * 10 + x * 2 + y; }
+      _ => { return 99; }
+    }
+  }
+}

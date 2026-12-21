@@ -2,10 +2,15 @@ use super::*;
 use nuis_artifact::VerifiedCompilerStagePayload;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const SOURCE: &str = "mod cpu Main {}\n";
-const TOKENS: &str =
-    "nuis-token-stream-v1\nword\t6d6f64\nword\t637075\nword\t4d61696e\nsymbol\t123\nsymbol\t125\n";
-const AST: &str = "ast mod cpu unit Main\n";
+const SOURCE: &str =
+    "use cpu Helpers;\nmod cpu Main { fn main() -> i64 { return value() + 2 * 3; } }\n";
+const HELPER: &str = "mod cpu Helpers { pub fn value() -> i64 { return 7; } }\n";
+
+fn entry_tokens() -> String {
+    nuisc::frontend::parse_nuis_ast_with_token_stream(SOURCE)
+        .unwrap()
+        .0
+}
 
 fn check_entry(change: Option<(CompilerStageKind, &str)>) {
     use CompilerStageKind::*;
@@ -18,16 +23,23 @@ fn check_entry(change: Option<(CompilerStageKind, &str)>) {
     fs::create_dir_all(&out).unwrap();
     fs::write(
         dir.join("nuis.toml"),
-        "name = \"demo\"\nentry = \"unit.ns\"\n",
+        "name = \"demo\"\nentry = \"unit.ns\"\nmodules = [\"unit.ns\", \"helpers.ns\"]\n",
     )
     .unwrap();
     fs::write(dir.join("unit.ns"), SOURCE).unwrap();
+    let helper = dir.join("helpers.ns");
+    fs::write(&helper, HELPER).unwrap();
+    let reference = nuisc::pipeline::compile_project(&dir).unwrap();
+    let tokens = entry_tokens();
+    let ast = nuisc::render::render_ast(&reference.ast);
+    let nir = nuisc::render::render_nir(&reference.nir);
+    let yir = nuisc::render::render_yir(&reference.yir);
     let files = [
         (Source, "demo.source.ns", SOURCE),
-        (Tokens, "demo.tokens.txt", TOKENS),
-        (Ast, "demo.ast.txt", AST),
-        (Nir, "demo.nir.txt", "nir mod cpu unit Main\n"),
-        (Yir, "demo.yir", "yir 0.1\n"),
+        (Tokens, "demo.tokens.txt", tokens.as_str()),
+        (Ast, "demo.ast.txt", ast.as_str()),
+        (Nir, "demo.nir.txt", nir.as_str()),
+        (Yir, "demo.yir", yir.as_str()),
     ];
     // Rebuild even the reference identities, so comparing two hashes copied
     // from the same stage0 handoff would not detect a disagreement.
@@ -55,7 +67,10 @@ fn check_entry(change: Option<(CompilerStageKind, &str)>) {
         let error = result
             .err()
             .unwrap_or_else(|| panic!("accepted mismatched {}", stage.as_str()));
-        assert!(error.contains(stage.as_str()), "{error}");
+        assert!(
+            error.contains(&format!("candidate `{}` payload differs", stage.as_str())),
+            "{error}"
+        );
         assert!(fs::read_dir(&out).unwrap().next().is_none());
     } else {
         let rebuilt = result.unwrap();
@@ -78,6 +93,17 @@ fn check_entry(change: Option<(CompilerStageKind, &str)>) {
         fs::write(&production, "prior production").unwrap();
         let keep = out.join("unrelated");
         fs::write(&keep, "keep").unwrap();
+        // An unchanged entry can hide drift in the linked project. A failed
+        // comparison must not invalidate a previously published candidate.
+        fs::write(&helper, HELPER.replace("return 7", "return 9")).unwrap();
+        let error = materialize_candidate_handoff(&project, &out, &handoff, &payloads)
+            .err()
+            .expect("accepted drift in a helper while reusing a candidate directory");
+        assert!(error.contains("candidate `nir` payload differs"), "{error}");
+        assert_eq!(read_compiler_stage_handoff(&published).unwrap().0, rebuilt);
+        assert_eq!(fs::read_to_string(&component).unwrap(), "prior component");
+        assert_eq!(fs::read_to_string(&production).unwrap(), "prior production");
+        fs::write(&helper, HELPER).unwrap();
         materialize_candidate_handoff(&project, &out, &handoff, &payloads).unwrap();
         assert!(read_compiler_stage_handoff(&published).is_err());
         assert!(!published.exists() && !component.exists() && !production.exists());
@@ -104,14 +130,17 @@ fn candidate_entry_matches_the_declared_project_unit() {
 
 #[test]
 fn candidate_entry_rejects_source_drift_even_when_tokens_match() {
-    check_entry(Some((CompilerStageKind::Source, "mod  cpu Main {}\n")));
+    check_entry(Some((
+        CompilerStageKind::Source,
+        &SOURCE.replace("mod cpu", "mod  cpu"),
+    )));
 }
 
 #[test]
 fn candidate_entry_rejects_a_well_formed_but_different_token_stream() {
     check_entry(Some((
         CompilerStageKind::Tokens,
-        &TOKENS.replace("4d61696e", "4d61696c"),
+        &entry_tokens().replace("4d61696e", "4d61696c"),
     )));
 }
 
@@ -127,6 +156,17 @@ fn candidate_entry_rejects_a_different_ast_with_the_same_module_name() {
 fn candidate_entry_rejects_a_different_token_encoding_of_the_same_symbols() {
     check_entry(Some((
         CompilerStageKind::Tokens,
-        &TOKENS.replace("symbol\t123", "symbol\t0123"),
+        &entry_tokens().replace("symbol\t123", "symbol\t0123"),
+    )));
+}
+
+#[test]
+fn candidate_entry_rejects_a_different_verified_yir_even_with_matching_nir() {
+    let alternate =
+        nuisc::pipeline::compile_source("mod cpu Main { fn main() -> i64 { return 42; } }\n")
+            .unwrap();
+    check_entry(Some((
+        CompilerStageKind::Yir,
+        &nuisc::render::render_yir(&alternate.yir),
     )));
 }

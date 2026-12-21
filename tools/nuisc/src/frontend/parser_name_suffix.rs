@@ -1,4 +1,5 @@
-use super::{AstTypeRef, Parser, Token};
+use super::parser_types::{TypeList, TypeParseError};
+use super::{AstTypeRef, Parser};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NameSite {
@@ -65,10 +66,7 @@ fn decode(
 
 impl Parser {
     fn name_suffix_step(&self, site: NameSite, phase: Phase) -> Result<Step, String> {
-        let next = match self.tokens.get(self.cursor) {
-            Some(Token::Symbol(c)) => Some(*c),
-            _ => None,
-        };
+        let next = self.current_symbol();
         #[cfg(not(nuis_token_hex_native))]
         return Ok(reference(next, site, self.allow_struct_literals, phase));
 
@@ -110,12 +108,17 @@ impl Parser {
         let mut args = Vec::new();
         if step == Step::TypeArgs {
             let checkpoint = self.cursor;
-            let phase = match self.parse_type_arg_list() {
+            let phase = match self.parse_type_list(TypeList::Arguments) {
                 Ok(types) => {
                     args = types;
                     Phase::Parsed
                 }
-                Err(_) => Phase::Failed,
+                Err(TypeParseError::Syntax(_)) => Phase::Failed,
+                #[cfg(nuis_token_hex_native)]
+                Err(error) => {
+                    self.cursor = checkpoint;
+                    return Err(error.into());
+                }
             };
             let reply = self.name_suffix_step(site, phase);
             if !matches!(reply, Ok(Step::Call | Step::Literal)) {
@@ -135,7 +138,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frontend::lexer::tokenize;
+    use crate::frontend::lexer::{tokenize, Token};
     use nuis_semantics::model::{AstBinaryOp, AstExpr};
 
     #[test]

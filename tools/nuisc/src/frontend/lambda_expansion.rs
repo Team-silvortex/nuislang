@@ -76,7 +76,6 @@ fn expand_function_lambdas(
     let body = expand_lambda_block(ExpandLambdaBlockInput {
         body: &function.body,
         current_return_type: function.return_type.as_ref(),
-        inherited_generic_params: &function.generic_params,
         lambda_aliases: &BTreeMap::new(),
         visible_locals: &visible_locals,
         visible_local_types: &visible_local_types,
@@ -84,7 +83,7 @@ fn expand_function_lambdas(
         visible_structs,
         module_const_names,
         module_function_table,
-        owning_function_name: &function.name,
+        owner: function,
         counter: &mut counter,
         synthesized: &mut synthesized,
     })?;

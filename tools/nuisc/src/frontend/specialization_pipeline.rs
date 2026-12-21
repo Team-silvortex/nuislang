@@ -15,9 +15,9 @@ use super::stmt_lowering::{lower_stmt_sequence_with_async, StmtSequenceLoweringI
 use super::{
     build_default_impl_method, build_default_impl_method_function,
     build_function_return_type_table, build_impl_method_function, build_module_struct_table,
-    build_visible_struct_defs, build_visible_type_alias_map, impl_method_lookup_key,
-    impl_method_symbol_name, infer_missing_function_return_type, is_public_visibility,
-    lower_function, lower_param_with_aliases, lower_type_ref_with_aliases, lower_visibility,
+    build_visible_type_alias_map, impl_method_lookup_key, impl_method_symbol_name,
+    infer_missing_function_return_type, is_public_visibility, lower_function,
+    lower_param_with_aliases, lower_type_ref_with_aliases, lower_visibility,
     rewrite_generic_calls_in_function, FunctionSignature, GenericFunctionRewriteInput,
     GenericImplMethodTemplate, ModuleConstValue,
 };
@@ -574,17 +574,24 @@ pub(super) fn build_lowered_functions_and_impls(
             signatures.insert(name, signature);
         }
 
-        let mut helper_struct_table = build_visible_struct_defs(helper, &[], &helper_type_aliases)?
+        let local_structs = build_module_struct_table(helper);
+        let helper_struct_set = local_structs.keys().cloned().collect();
+        let mut helper_struct_table = local_structs
             .into_iter()
-            .map(|definition| (definition.name.clone(), definition))
-            .collect::<BTreeMap<_, _>>();
+            .map(|(name, definition)| {
+                let layout = super::module_assembly::lower_ast_struct_def(
+                    &definition,
+                    &helper_type_aliases,
+                )?;
+                Ok((name, layout))
+            })
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
         for (name, definition) in struct_table {
             helper_struct_table
                 .entry(name.clone())
                 .or_insert_with(|| definition.clone());
         }
 
-        let helper_struct_set = build_module_struct_table(helper).keys().cloned().collect();
         lowered_functions.extend(
             helper_rewritten_functions
                 .iter()

@@ -258,7 +258,7 @@ fn try_forwarding_requires_the_original_variant_and_unchanged_error() {
     let result = f.return_type.as_ref().unwrap();
     let check = |stmt: &NirStmt| record_try::forwarded(result, &f.body[0], stmt).is_some();
     assert!(check(&f.body[1]));
-    for mutation in ["error", "variant", "source", "alias", "extra"] {
+    for mutation in ["error", "variant", "source", "alias", "compute", "extra"] {
         let mut stmt = f.body[1].clone();
         let NirStmt::If {
             then_body,
@@ -284,6 +284,15 @@ fn try_forwarding_requires_the_original_variant_and_unchanged_error() {
             "source" => **base = NirExpr::Var("unrelated".into()),
             "alias" => {
                 else_body.pop();
+            }
+            "compute" => {
+                let NirStmt::Let { value, .. } = &mut else_body[1] else {
+                    panic!()
+                };
+                *value = NirExpr::Call {
+                    callee: "read".into(),
+                    args: vec![value.clone()],
+                };
             }
             "extra" => then_body.insert(0, NirStmt::Print(NirExpr::Int(3))),
             _ => unreachable!(),

@@ -1,6 +1,57 @@
 use super::*;
 
 #[test]
+fn imported_record_layout_is_complete_but_private_fields_stay_inaccessible() {
+    use nuis_semantics::model::{NirEnumVariantKind, NirVisibility};
+
+    let helper = parse_nuis_ast(
+        r#"
+        mod cpu Shapes {
+          type Internal = i64;
+          pub struct Size { height: Internal, pub width: i64 }
+          pub type SizeAlias = Size;
+          pub enum Command { Resize { height: Internal, pub width: i64 } }
+          pub fn make() -> Size { return Size { width: 5, height: 3 }; }
+        }
+        "#,
+    )
+    .unwrap();
+    let lower = |field: &str| {
+        let entry = parse_nuis_ast(&format!(
+            "use cpu Shapes; mod cpu Main {{
+                type Internal = bool;
+                fn main() -> i64 {{ let size: SizeAlias = make(); return size.{field}; }}
+            }}"
+        ))
+        .unwrap();
+        lower_project_ast_to_nir(&entry, std::slice::from_ref(&helper))
+    };
+    let module = lower("width").unwrap();
+    let record = |name: &str| module.structs.iter().find(|s| s.name == name).unwrap();
+    let size = record("Size");
+    assert!(size.annotations.is_empty());
+    assert_eq!(size.fields.len(), 2);
+    assert_eq!(size.fields[0].name, "height");
+    assert_eq!(size.fields[0].visibility, NirVisibility::Private);
+    assert_eq!(size.fields[0].ty.render(), "i64");
+    assert_eq!(size.fields[1].name, "width");
+    assert_eq!(size.fields[1].visibility, NirVisibility::Public);
+    let NirEnumVariantKind::Struct(payload) = &module.enums[0].variants[0].kind else {
+        panic!("expected named payload");
+    };
+    assert_eq!(payload, &size.fields);
+    assert_eq!(payload, &record("Command.Resize").fields);
+
+    let error = lower("height").unwrap_err();
+    assert!(
+        error.contains("type `Size` has no field `height`"),
+        "{error}"
+    );
+    let typo = lower("heigh").unwrap_err();
+    assert!(!typo.contains("did you mean `height`"), "{typo}");
+}
+
+#[test]
 fn suggests_similar_visible_field_name_for_field_access() {
     let module = parse_nuis_module(
         r#"

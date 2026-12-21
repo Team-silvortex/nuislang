@@ -106,7 +106,17 @@ fn effect_return_storage_helper_calls_keep_candidate_fallback_and_reject_unadmit
     .is_none());
     let shared = coalesced_effects(function, &layouts, &catalog, &independent).unwrap();
     assert!(verify(function, &independent, &shared, "carry", &layouts, &catalog).is_some());
-    let source = source.replace("print(714); return root;", "print(root); return root;");
+    // A scalar argument is printable; calling a second printing helper from
+    // the operand is not a completed pure dependency.
+    let scalar = source.replace("print(714); return root;", "print(root); return root;");
+    assert_ne!(scalar, source);
+    let module = crate::frontend::parse_nuis_module(&scalar).unwrap();
+    let layouts = control_values::layouts(&module);
+    assert!(scalar_helpers::collect_iteration_calls(&module, &layouts).contains_key("prefix_gate"));
+    let source = scalar.replace(
+        "print(root); return root;",
+        "print(prefix_delta(1, root)); return root;",
+    );
     let module = crate::frontend::parse_nuis_module(&source).unwrap();
     let layouts = control_values::layouts(&module);
     let catalog = scalar_helpers::collect_iteration_calls(&module, &layouts);

@@ -8,140 +8,74 @@ use nuis_semantics::model::{
 };
 
 use super::{
-    helper_visible_struct_annotations, is_public_visibility, lower_ast_attributes,
+    build_visible_type_alias_map, is_public_visibility, lower_ast_attributes,
     lower_param_with_aliases, lower_type_ref_with_aliases, lower_visibility,
+    metadata::hide_private_fields,
 };
 
-pub(super) fn build_visible_struct_defs(
+pub(super) struct ModuleRecords {
+    pub(super) structs: Vec<NirStructDef>,
+    pub(super) enums: Vec<NirEnumDef>,
+    pub(super) visible: BTreeMap<String, NirStructDef>,
+}
+
+pub(super) fn build_module_records(
     module: &AstModule,
     local_cpu_helpers: &[&AstModule],
     visible_type_aliases: &BTreeMap<String, AstTypeAlias>,
-) -> Result<Vec<NirStructDef>, String> {
-    module
-        .structs
-        .iter()
-        .map(|definition| {
-            Ok(NirStructDef {
-                annotations: lower_ast_attributes(&definition.attributes),
-                visibility: lower_visibility(definition.visibility),
-                name: definition.name.clone(),
-                generic_params: definition
-                    .generic_params
-                    .iter()
-                    .map(|param| {
-                        Ok(NirGenericParam {
-                            name: param.name.clone(),
-                            bounds: param
-                                .bounds
-                                .iter()
-                                .map(|ty| lower_type_ref_with_aliases(ty, visible_type_aliases))
-                                .collect::<Result<Vec<_>, _>>()?,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, String>>()?,
-                where_bounds: definition
-                    .where_bounds
-                    .iter()
-                    .map(|predicate| {
-                        Ok(NirWherePredicate {
-                            param_name: predicate.param_name.clone(),
-                            bounds: predicate
-                                .bounds
-                                .iter()
-                                .map(|ty| lower_type_ref_with_aliases(ty, visible_type_aliases))
-                                .collect::<Result<Vec<_>, _>>()?,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, String>>()?,
-                fields: definition
-                    .fields
-                    .iter()
-                    .map(|field| {
-                        Ok(NirStructField {
-                            annotations: lower_ast_attributes(&field.attributes),
-                            visibility: lower_visibility(field.visibility),
-                            name: field.name.clone(),
-                            ty: lower_type_ref_with_aliases(&field.ty, visible_type_aliases)?,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, String>>()?,
-            })
-        })
-        .chain(local_cpu_helpers.iter().flat_map(|helper| {
-            helper
-                .structs
-                .iter()
-                .filter(|definition| is_public_visibility(definition.visibility))
-                .map(|definition| {
-                    Ok(NirStructDef {
-                        annotations: helper_visible_struct_annotations(definition),
-                        visibility: lower_visibility(definition.visibility),
-                        name: definition.name.clone(),
-                        generic_params: definition
-                            .generic_params
-                            .iter()
-                            .map(|param| {
-                                Ok(NirGenericParam {
-                                    name: param.name.clone(),
-                                    bounds: param
-                                        .bounds
-                                        .iter()
-                                        .map(|ty| {
-                                            lower_type_ref_with_aliases(ty, visible_type_aliases)
-                                        })
-                                        .collect::<Result<Vec<_>, _>>()?,
-                                })
-                            })
-                            .collect::<Result<Vec<_>, String>>()?,
-                        where_bounds: definition
-                            .where_bounds
-                            .iter()
-                            .map(|predicate| {
-                                Ok(NirWherePredicate {
-                                    param_name: predicate.param_name.clone(),
-                                    bounds: predicate
-                                        .bounds
-                                        .iter()
-                                        .map(|ty| {
-                                            lower_type_ref_with_aliases(ty, visible_type_aliases)
-                                        })
-                                        .collect::<Result<Vec<_>, _>>()?,
-                                })
-                            })
-                            .collect::<Result<Vec<_>, String>>()?,
-                        fields: definition
-                            .fields
-                            .iter()
-                            .filter(|field| is_public_visibility(field.visibility))
-                            .map(|field| {
-                                Ok(NirStructField {
-                                    annotations: lower_ast_attributes(&field.attributes),
-                                    visibility: lower_visibility(field.visibility),
-                                    name: field.name.clone(),
-                                    ty: lower_type_ref_with_aliases(
-                                        &field.ty,
-                                        visible_type_aliases,
-                                    )?,
-                                })
-                            })
-                            .collect::<Result<Vec<_>, String>>()?,
-                    })
-                })
-        }))
-        .chain(module.enums.iter().flat_map(|definition| {
-            synthesize_enum_variant_structs(definition)
-                .into_iter()
-                .map(|definition| lower_ast_struct_def(&definition, visible_type_aliases, false))
-        }))
-        .chain(local_cpu_helpers.iter().flat_map(|helper| {
-            helper
-                .enums
-                .iter()
-                .filter(|definition| is_public_visibility(definition.visibility))
-                .flat_map(|definition| synthesize_enum_variant_structs(definition).into_iter())
-                .map(|definition| lower_ast_struct_def(&definition, visible_type_aliases, true))
-        }))
-        .collect::<Result<Vec<_>, String>>()
+) -> Result<ModuleRecords, String> {
+    let mut structs = Vec::new();
+    let mut variants = Vec::new();
+    let mut enums = Vec::new();
+    let mut visible = BTreeMap::new();
+
+    // A public factory returns the defining module's entire record. Only
+    // the lookup table for source expressions may omit private fields.
+    let mut register = |layout: NirStructDef, imported| {
+        let mut view = layout.clone();
+        if imported {
+            hide_private_fields(&mut view);
+        }
+        visible.insert(view.name.clone(), view);
+        layout
+    };
+    let mut add_module =
+        |owner: &AstModule, aliases: &BTreeMap<_, _>, imported: bool| -> Result<(), String> {
+            for definition in &owner.structs {
+                if !imported || is_public_visibility(definition.visibility) {
+                    structs.push(register(
+                        lower_ast_struct_def(definition, aliases)?,
+                        imported,
+                    ));
+                }
+            }
+            for definition in &owner.enums {
+                if !imported || is_public_visibility(definition.visibility) {
+                    enums.push(lower_enum_def(definition, aliases)?);
+                    for variant in synthesize_enum_variant_structs(definition) {
+                        variants.push(register(lower_ast_struct_def(&variant, aliases)?, imported));
+                    }
+                }
+            }
+            Ok(())
+        };
+
+    add_module(module, visible_type_aliases, false)?;
+    for helper in local_cpu_helpers {
+        if helper.structs.is_empty() && helper.enums.is_empty() {
+            continue;
+        }
+        // A private alias in a field belongs to the definition, not the importer.
+        let aliases = build_visible_type_alias_map(helper, local_cpu_helpers)?;
+        add_module(helper, &aliases, true)?;
+    }
+    // Preserve the canonical handoff order: all structs, then variant records.
+    structs.extend(variants);
+    Ok(ModuleRecords {
+        structs,
+        enums,
+        visible,
+    })
 }
 
 pub(super) fn build_module_struct_table(module: &AstModule) -> BTreeMap<String, AstStructDef> {
@@ -157,25 +91,6 @@ pub(super) fn build_module_struct_table(module: &AstModule) -> BTreeMap<String, 
         )
         .map(|definition| (definition.name.clone(), definition))
         .collect::<BTreeMap<_, _>>()
-}
-
-pub(super) fn build_visible_enum_defs(
-    module: &AstModule,
-    local_cpu_helpers: &[&AstModule],
-    visible_type_aliases: &BTreeMap<String, AstTypeAlias>,
-) -> Result<Vec<NirEnumDef>, String> {
-    module
-        .enums
-        .iter()
-        .map(|definition| lower_enum_def(definition, visible_type_aliases, false))
-        .chain(local_cpu_helpers.iter().flat_map(|helper| {
-            helper
-                .enums
-                .iter()
-                .filter(|definition| is_public_visibility(definition.visibility))
-                .map(|definition| lower_enum_def(definition, visible_type_aliases, true))
-        }))
-        .collect::<Result<Vec<_>, String>>()
 }
 
 pub(super) fn build_impl_lookup(
@@ -329,21 +244,9 @@ pub(super) fn lower_extern_items(
 fn lower_enum_def(
     definition: &AstEnumDef,
     visible_type_aliases: &BTreeMap<String, AstTypeAlias>,
-    helper_visible: bool,
 ) -> Result<NirEnumDef, String> {
     Ok(NirEnumDef {
-        annotations: if helper_visible {
-            helper_visible_struct_annotations(&AstStructDef {
-                visibility: definition.visibility,
-                attributes: definition.attributes.clone(),
-                name: definition.name.clone(),
-                generic_params: definition.generic_params.clone(),
-                where_bounds: definition.where_bounds.clone(),
-                fields: Vec::new(),
-            })
-        } else {
-            lower_ast_attributes(&definition.attributes)
-        },
+        annotations: lower_ast_attributes(&definition.attributes),
         visibility: lower_visibility(definition.visibility),
         name: definition.name.clone(),
         generic_params: definition
@@ -391,9 +294,6 @@ fn lower_enum_def(
                         AstEnumVariantKind::Struct(fields) => NirEnumVariantKind::Struct(
                             fields
                                 .iter()
-                                .filter(|field| {
-                                    !helper_visible || is_public_visibility(field.visibility)
-                                })
                                 .map(|field| {
                                     Ok(NirStructField {
                                         annotations: lower_ast_attributes(&field.attributes),
@@ -414,17 +314,12 @@ fn lower_enum_def(
     })
 }
 
-fn lower_ast_struct_def(
+pub(super) fn lower_ast_struct_def(
     definition: &AstStructDef,
     visible_type_aliases: &BTreeMap<String, AstTypeAlias>,
-    helper_visible: bool,
 ) -> Result<NirStructDef, String> {
     Ok(NirStructDef {
-        annotations: if helper_visible {
-            helper_visible_struct_annotations(definition)
-        } else {
-            lower_ast_attributes(&definition.attributes)
-        },
+        annotations: lower_ast_attributes(&definition.attributes),
         visibility: lower_visibility(definition.visibility),
         name: definition.name.clone(),
         generic_params: definition
@@ -458,7 +353,6 @@ fn lower_ast_struct_def(
         fields: definition
             .fields
             .iter()
-            .filter(|field| !helper_visible || is_public_visibility(field.visibility))
             .map(|field| {
                 Ok(NirStructField {
                     annotations: lower_ast_attributes(&field.attributes),

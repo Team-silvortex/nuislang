@@ -1,8 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nuis_semantics::model::{
-    AstExpr, AstFunction, AstGenericParam, AstImplDef, AstParam, AstStmt, AstStructDef, AstTypeRef,
-    AstVisibility,
+    AstExpr, AstFunction, AstImplDef, AstParam, AstStmt, AstStructDef, AstTypeRef, AstVisibility,
 };
 
 use super::super::lambda_validation::collect_lambda_block_captures;
@@ -17,7 +16,6 @@ pub(super) struct LambdaSynthesisInput<'a> {
     pub(super) params: &'a [AstParam],
     pub(super) return_type: &'a Option<AstTypeRef>,
     pub(super) body: &'a [AstStmt],
-    pub(super) inherited_generic_params: &'a [AstGenericParam],
     pub(super) lambda_aliases: &'a BTreeMap<String, LambdaBinding>,
     pub(super) outer_locals: &'a BTreeSet<String>,
     pub(super) outer_local_types: &'a BTreeMap<String, AstTypeRef>,
@@ -25,7 +23,7 @@ pub(super) struct LambdaSynthesisInput<'a> {
     pub(super) visible_structs: &'a BTreeMap<String, AstStructDef>,
     pub(super) module_const_names: &'a BTreeSet<String>,
     pub(super) module_function_table: &'a BTreeMap<String, AstFunction>,
-    pub(super) owning_function_name: &'a str,
+    pub(super) owner: &'a AstFunction,
     pub(super) counter: &'a mut usize,
     pub(super) synthesized: &'a mut Vec<AstFunction>,
 }
@@ -34,7 +32,6 @@ pub(super) struct KnownReturnLambdaSynthesisInput<'a> {
     pub(super) params: &'a [AstParam],
     pub(super) lambda_return_type: AstTypeRef,
     pub(super) body: &'a [AstStmt],
-    pub(super) inherited_generic_params: &'a [AstGenericParam],
     pub(super) lambda_aliases: &'a BTreeMap<String, LambdaBinding>,
     pub(super) outer_locals: &'a BTreeSet<String>,
     pub(super) outer_local_types: &'a BTreeMap<String, AstTypeRef>,
@@ -42,7 +39,7 @@ pub(super) struct KnownReturnLambdaSynthesisInput<'a> {
     pub(super) visible_structs: &'a BTreeMap<String, AstStructDef>,
     pub(super) module_const_names: &'a BTreeSet<String>,
     pub(super) module_function_table: &'a BTreeMap<String, AstFunction>,
-    pub(super) owning_function_name: &'a str,
+    pub(super) owner: &'a AstFunction,
     pub(super) counter: &'a mut usize,
     pub(super) synthesized: &'a mut Vec<AstFunction>,
 }
@@ -54,7 +51,6 @@ pub(super) fn synthesize_lambda_function(
         params,
         return_type,
         body,
-        inherited_generic_params,
         lambda_aliases,
         outer_locals,
         outer_local_types,
@@ -62,7 +58,7 @@ pub(super) fn synthesize_lambda_function(
         visible_structs,
         module_const_names,
         module_function_table,
-        owning_function_name,
+        owner,
         counter,
         synthesized,
     } = input;
@@ -73,7 +69,6 @@ pub(super) fn synthesize_lambda_function(
         params,
         lambda_return_type,
         body,
-        inherited_generic_params,
         lambda_aliases,
         outer_locals,
         outer_local_types,
@@ -81,7 +76,7 @@ pub(super) fn synthesize_lambda_function(
         visible_structs,
         module_const_names,
         module_function_table,
-        owning_function_name,
+        owner,
         counter,
         synthesized,
     })
@@ -94,7 +89,6 @@ pub(super) fn synthesize_lambda_function_with_known_return_type(
         params,
         lambda_return_type,
         body,
-        inherited_generic_params,
         lambda_aliases,
         outer_locals,
         outer_local_types,
@@ -102,7 +96,7 @@ pub(super) fn synthesize_lambda_function_with_known_return_type(
         visible_structs,
         module_const_names,
         module_function_table,
-        owning_function_name,
+        owner,
         counter,
         synthesized,
     } = input;
@@ -126,7 +120,7 @@ pub(super) fn synthesize_lambda_function_with_known_return_type(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let synthesized_name = format!("__lambda_{}_{}", owning_function_name, *counter);
+    let synthesized_name = format!("__lambda_{}_{}", owner.name, *counter);
     *counter += 1;
 
     let mut lambda_visible_locals = params
@@ -145,7 +139,6 @@ pub(super) fn synthesize_lambda_function_with_known_return_type(
     let lambda_body = expand_lambda_block(ExpandLambdaBlockInput {
         body,
         current_return_type: Some(&lambda_return_type),
-        inherited_generic_params,
         lambda_aliases,
         visible_locals: &lambda_visible_locals,
         visible_local_types: &lambda_visible_local_types,
@@ -153,7 +146,7 @@ pub(super) fn synthesize_lambda_function_with_known_return_type(
         visible_structs,
         module_const_names,
         module_function_table,
-        owning_function_name,
+        owner,
         counter,
         synthesized,
     })?;
@@ -177,8 +170,9 @@ pub(super) fn synthesize_lambda_function_with_known_return_type(
         benchmark_clock_domain: None,
         benchmark_clock_policy: None,
         is_async: false,
-        generic_params: inherited_generic_params.to_vec(),
-        where_bounds: Vec::new(),
+        // A lifted lambda has the same generic environment as its lexical owner.
+        generic_params: owner.generic_params.clone(),
+        where_bounds: owner.where_bounds.clone(),
         params: synthesized_params,
         return_type: Some(lambda_return_type),
         body: lambda_body,

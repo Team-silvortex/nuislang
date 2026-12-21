@@ -23,8 +23,20 @@ mod parser_blocks;
 #[cfg(test)]
 #[path = "parser_condition_arguments_tests.rs"]
 mod parser_condition_arguments_tests;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_declaration_fields.rs"]
+mod parser_declaration_fields;
+#[cfg(test)]
+#[path = "parser_declaration_fields_tests.rs"]
+mod parser_declaration_fields_tests;
 #[path = "parser_destructure.rs"]
 mod parser_destructure;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_enum_variants.rs"]
+mod parser_enum_variants;
+#[cfg(test)]
+#[path = "parser_enum_variants_tests.rs"]
+mod parser_enum_variants_tests;
 #[cfg(test)]
 #[path = "parser_expression_limits.rs"]
 mod parser_expression_limits;
@@ -35,18 +47,51 @@ mod parser_externs;
 #[cfg(any(nuis_token_hex_native, test))]
 #[path = "parser_infix.rs"]
 mod parser_infix;
+#[cfg(any(nuis_token_hex_native, test))]
+#[path = "parser_infix_stack.rs"]
+mod parser_infix_stack;
 #[path = "parser_items.rs"]
 mod parser_items;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_literal_fields.rs"]
+mod parser_literal_fields;
+#[cfg(test)]
+#[path = "parser_literal_fields_tests.rs"]
+mod parser_literal_fields_tests;
 #[path = "parser_logical_op.rs"]
 mod parser_logical_op;
 #[path = "parser_match_patterns.rs"]
 mod parser_match_patterns;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_postfix.rs"]
+mod parser_postfix;
+#[cfg(test)]
+#[path = "parser_postfix_tests.rs"]
+mod parser_postfix_tests;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_signature_lists.rs"]
+mod parser_signature_lists;
+#[cfg(test)]
+#[path = "parser_signature_lists_tests.rs"]
+mod parser_signature_lists_tests;
 #[path = "parser_statements.rs"]
 mod parser_statements;
 #[path = "parser_test_metadata.rs"]
 mod parser_test_metadata;
 #[path = "parser_tokens.rs"]
 mod parser_tokens;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_type_lists.rs"]
+mod parser_type_lists;
+#[cfg(test)]
+#[path = "parser_type_lists_tests.rs"]
+mod parser_type_lists_tests;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_type_reference.rs"]
+mod parser_type_reference;
+#[cfg(test)]
+#[path = "parser_type_reference_tests.rs"]
+mod parser_type_reference_tests;
 #[path = "parser_types.rs"]
 mod parser_types;
 #[path = "parser_unary_op.rs"]

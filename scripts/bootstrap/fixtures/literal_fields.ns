@@ -1,0 +1,29 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  struct Empty {}
+  struct Cell<T> { value: T }
+  struct Pair { first: i64, second: i64 }
+
+  @noinline fn mark(tag: i64, value: i64) -> i64 {
+    let wrote: i64 = host_stdout_write(tag);
+    return value;
+  }
+
+  fn active(cell: Cell<i64>) -> bool { return cell.value == 1; }
+
+  fn main() -> i64 {
+    let empty: Empty = Empty {};
+    let n: i64 = host_argv_count();
+    if !active(Cell<i64> { value: Cell<i64> { value: n }.value, }) {
+      return 13;
+    }
+    // Source order is intentionally different from declaration order.
+    let pair: Pair = (Pair) {
+      second: mark(text_handle("B"), 7),
+      first: mark(text_handle("A"), 4),
+    };
+    return pair.first * 10 + pair.second;
+  }
+}

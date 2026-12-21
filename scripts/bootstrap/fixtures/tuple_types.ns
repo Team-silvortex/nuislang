@@ -1,0 +1,21 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  struct Pair<A, B> { x: A, y: B }
+  fn keep<T>(input: T) -> T { return input; }
+
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    // The failed type probe must leave '<' for the comparison.
+    if n < (1 + 0) { return 98; }
+    let p: (Pair<i64, i64>, (i64,),) = (
+      Pair<i64, i64> { x: n + 1, y: n + 3 },
+      (n + 5,),
+    );
+    let pair: (Pair<i64, i64>, (i64,),) = keep<(Pair<i64, i64>, (i64,),)>(p);
+    match pair {
+      (a, (b,)) => { return a.x * 10 + a.y * 2 + b; }
+      _ => { return 99; }
+    }
+  }
+}

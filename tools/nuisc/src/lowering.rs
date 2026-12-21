@@ -551,6 +551,9 @@ mod tests_doc_contracts;
 #[path = "lowering/tests_guard_buffer_order.rs"]
 mod tests_guard_buffer_order;
 #[cfg(test)]
+#[path = "lowering/tests_guard_return_postfix.rs"]
+mod tests_guard_return_postfix;
+#[cfg(test)]
 #[path = "lowering/tests_guard_return_survivor.rs"]
 mod tests_guard_return_survivor;
 #[cfg(test)]

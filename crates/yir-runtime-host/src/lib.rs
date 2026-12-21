@@ -16,6 +16,8 @@ mod provider_drain_observation;
 mod provider_result_stream;
 #[cfg(unix)]
 mod provider_runtime_ipc;
+#[cfg(unix)]
+mod session_trace;
 mod window_session;
 
 use std::{path::Path, ptr, slice};

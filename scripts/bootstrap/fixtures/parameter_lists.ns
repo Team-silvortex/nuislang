@@ -1,0 +1,21 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  trait Combine {
+    fn combine(left: Self, right: Self) -> Self;
+  }
+  impl Combine for i64 {
+    fn combine(left: i64, right: i64) -> i64 { return left * 10 - right; }
+  }
+
+  fn apply<T>(first: T, second: T, f: Fn2<T, T, T>) -> T {
+    return f(first, second);
+  }
+  fn mix<T>(left: T, right: T) -> T where T: Combine {
+    return apply<T>(left, right, |a: T, b: T| -> T { return a.combine(b); });
+  }
+  fn main() -> i64 {
+    let count = || -> i64 { return host_argv_count(); };
+    let n: i64 = count();
+    return mix<i64>(n + 4, n + 1);
+  }
+}

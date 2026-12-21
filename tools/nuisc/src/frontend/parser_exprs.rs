@@ -1,20 +1,28 @@
+#[cfg(not(nuis_token_hex_native))]
 use super::arithmetic_op::Level;
 use super::name_suffix::{NameSite, NameSuffix};
 use super::*;
 
 impl Parser {
     pub(super) fn parse_expr(&mut self) -> Result<AstExpr, String> {
-        // Each nested argument/group re-enters the full precedence ladder.
+        // Each nested argument/group starts a new expression.
         // Reject before exhausting the parser stack, independently of NIR limits.
         if self.expression_depth >= 32 {
             return Err("source expression nesting exceeds parser limit of 32".to_owned());
         }
         self.expression_depth += 1;
+        #[cfg(not(nuis_token_hex_native))]
         let result = self.parse_or();
+        #[cfg(nuis_token_hex_native)]
+        let result = self.parse_infix_stack();
         self.expression_depth -= 1;
         result
     }
+}
 
+// Stage0 keeps an independent recursive grammar for differential builds.
+#[cfg(not(nuis_token_hex_native))]
+impl Parser {
     fn parse_or(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_and()?;
         while self.consume_logical(AstBinaryOp::Or)? {
@@ -109,8 +117,10 @@ impl Parser {
         }
         Ok(expr)
     }
+}
 
-    fn parse_unary(&mut self) -> Result<AstExpr, String> {
+impl Parser {
+    pub(super) fn parse_unary(&mut self) -> Result<AstExpr, String> {
         if self.peek_word("await") {
             self.expect_word("await")?;
             let value = self.parse_unary()?;
@@ -126,13 +136,18 @@ impl Parser {
         self.parse_postfix()
     }
 
+    #[cfg(not(nuis_token_hex_native))]
     pub(super) fn parse_postfix(&mut self) -> Result<AstExpr, String> {
+        self.parse_reference_postfix()
+    }
+
+    // Only tests link this independent oracle alongside the native component.
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_postfix(&mut self) -> Result<AstExpr, String> {
         let mut expr = self.parse_primary()?;
         loop {
             if self.peek_symbol('(') {
-                self.expect_symbol('(')?;
-                let args = self.parse_argument_list(')')?;
-                self.expect_symbol(')')?;
+                let args = self.parse_call_arguments()?;
                 expr = match expr {
                     AstExpr::Var(callee) => AstExpr::Call {
                         callee,
@@ -155,9 +170,7 @@ impl Parser {
                 self.expect_symbol('.')?;
                 let member = self.expect_ident()?;
                 if let NameSuffix::Call(generic_args) = self.parse_name_suffix(NameSite::Member)? {
-                    self.expect_symbol('(')?;
-                    let args = self.parse_argument_list(')')?;
-                    self.expect_symbol(')')?;
+                    let args = self.parse_call_arguments()?;
                     let namespace_candidate = AstExpr::FieldAccess {
                         base: Box::new(expr.clone()),
                         field: member.clone(),
@@ -220,14 +233,17 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_primary(&mut self) -> Result<AstExpr, String> {
+    pub(super) fn parse_call_arguments(&mut self) -> Result<Vec<AstExpr>, String> {
+        self.expect_symbol('(')?;
+        let args = self.parse_argument_list(')')?;
+        self.expect_symbol(')')?;
+        Ok(args)
+    }
+
+    pub(super) fn parse_primary(&mut self) -> Result<AstExpr, String> {
         match self.next() {
             Some(Token::Symbol('|')) => {
-                let params = if self.peek_symbol('|') {
-                    Vec::new()
-                } else {
-                    self.parse_lambda_param_list()?
-                };
+                let params = self.parse_param_list('|')?;
                 self.expect_symbol('|')?;
                 let return_type = self.parse_optional_return_type()?;
                 let body = self.parse_block_with_tail_expr()?;
@@ -258,9 +274,7 @@ impl Parser {
             Some(Token::Float(value)) => Ok(AstExpr::Float(value)),
             Some(Token::Word(name)) => match self.parse_name_suffix(NameSite::Primary)? {
                 NameSuffix::Call(generic_args) => {
-                    self.expect_symbol('(')?;
-                    let args = self.parse_argument_list(')')?;
-                    self.expect_symbol(')')?;
+                    let args = self.parse_call_arguments()?;
                     Ok(AstExpr::Call { callee: name, generic_args, args })
                 }
                 NameSuffix::Literal(type_args) => {
@@ -356,7 +370,16 @@ impl Parser {
         parsed
     }
 
+    #[cfg(not(nuis_token_hex_native))]
     fn parse_argument_list_contents(&mut self, terminator: char) -> Result<Vec<AstExpr>, String> {
+        self.parse_reference_argument_list(terminator)
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_argument_list(
+        &mut self,
+        terminator: char,
+    ) -> Result<Vec<AstExpr>, String> {
         let mut args = Vec::new();
         if self.peek_symbol(terminator) {
             return Ok(args);
@@ -370,22 +393,6 @@ impl Parser {
             }
         }
         Ok(args)
-    }
-
-    pub(super) fn parse_lambda_param_list(&mut self) -> Result<Vec<AstParam>, String> {
-        let mut params = Vec::new();
-        loop {
-            let name = self.expect_ident()?;
-            self.expect_symbol(':')?;
-            let ty = self.parse_type_ref()?;
-            params.push(AstParam { name, ty });
-            if self.peek_symbol(',') {
-                self.expect_symbol(',')?;
-            } else {
-                break;
-            }
-        }
-        Ok(params)
     }
 
     fn parse_tuple_expr_from_first(&mut self, first: AstExpr) -> Result<AstExpr, String> {

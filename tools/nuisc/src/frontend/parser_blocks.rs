@@ -65,7 +65,15 @@ impl Parser {
             && !self.peek_word("mod")
     }
 
+    #[cfg(not(nuis_token_hex_native))]
     pub(super) fn parse_struct_field_list(&mut self) -> Result<Vec<(String, AstExpr)>, String> {
+        self.parse_reference_struct_fields()
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_struct_fields(
+        &mut self,
+    ) -> Result<Vec<(String, AstExpr)>, String> {
         let mut fields = Vec::new();
         if self.peek_symbol('}') {
             return Ok(fields);

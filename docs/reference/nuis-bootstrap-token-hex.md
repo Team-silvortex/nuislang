@@ -1,11 +1,10 @@
 # Compiler ownership slices: source spans, comparisons and token records
 
-A seeded compiler can use Nuis to scan source, recognize operators, resolve
-expression name suffixes and write the canonical token stream. Cargo builds the Rust host. The independent
-reader still checks the complete stream against the original source.
-See [Frontend components](nuis-bootstrap-frontend-components.md) for the
-private interfaces, input bounds and division of work. The CPU checks
-below exercise the selected path and the default Rust compiler.
+A seeded compiler can use Nuis to scan source, recognize operators, group
+infix expressions, parse postfix chains, fields, [type lists](nuis-bootstrap-frontend-components.md#generic-and-tuple-lists), [signatures](nuis-bootstrap-frontend-components.md#signature-lists), [type references](nuis-bootstrap-frontend-components.md#type-references) and [enum variants](nuis-bootstrap-frontend-components.md#enum-variants),
+and write the token stream. Cargo builds the Rust host. The independent reader still checks the stream against source.
+See [Frontend components](nuis-bootstrap-frontend-components.md) for the private interfaces, input bounds and division of work.
+The CPU checks below exercise the selected path and the default Rust compiler.
 
 ## Reproduce or roll back
 
@@ -27,6 +26,7 @@ work=$(mktemp -d)
 cp target/debug/nuisc "$work/stage0"
 export NUISC_TOKEN_HEX_STAGE0="$work/stage0"
 cargo test --locked -j1 -p nuisc --lib frontend::
+cargo test --locked -j1 -p nuisc --lib tests_guard_return_survivor
 cargo build --locked -j1 -p nuisc --bin nuisc
 bash scripts/check-token-hex-bootstrap.sh "$work/stage0" target/debug/nuisc
 python3 -B scripts/check-compile-cache-relocation.py "$work/stage0" target/debug/nuisc
@@ -78,8 +78,29 @@ The [arithmetic probe](../../scripts/bootstrap/fixtures/arithmetic_ops.ns)
 requires all six selections during both `check` and cold `compile`. Both
 executables must return 23, with identical handoffs and LLVM IR. Each
 operator missing its right operand must give the same diagnostic on both paths.
-The [name suffix probe](../../scripts/bootstrap/fixtures/name_suffix.ns)
-covers a generic call, a nested struct literal, a field and two comparisons.
+The [infix probe](../../scripts/bootstrap/fixtures/infix_order.ns) fills all
+seven [precedence levels](nuis-bootstrap-frontend-components.md#infix-grouping).
+Both binaries return 17 and write exactly `P` without an argument, nothing
+with `skip`. Compare the full handoff and LLVM IR, a missing final operand
+and the rejection of an unsupported nested effect, not just parser traces.
+The [postfix probe](../../scripts/bootstrap/fixtures/postfix_chain.ns) requires
+all seven [continuations, three member and four argument decisions](nuis-bootstrap-frontend-components.md#postfix-chains)
+in both `check` and cold `compile`. Compare the complete handoff, LLVM IR and
+ten diagnostics, including invalid indexing, missing or repeated commas, a failed type argument probe,
+unsupported callable invocation and `?` on an integer. With no argument,
+`fetch`, `refine` and the index each write once (`FRI`) and the program returns
+17. One extra argument stops at `fetch` (`F`, exit 29); two stop at `refine`
+(`FR`, exit 19). Both failures skip the index, which would read past the end
+of the buffer. The CPU lowerer must exit before computing the success arm,
+not select a result after both arms have run.
+The [literal probe](../../scripts/bootstrap/fixtures/literal_fields.ns) requires [seven actions](nuis-bootstrap-frontend-components.md#struct-literal-fields) during check and cold compile.
+Compare the AST, remaining handoff, LLVM, fourteen rejections, `BA`/47 and silent skip/13.
+The [declaration probe](../../scripts/bootstrap/declaration-fields.sh) checks [struct and variant fields](nuis-bootstrap-frontend-components.md#declaration-fields), prefixes, twenty diagnostics, matching documentation and native exits 55, 68 and 81.
+The [enum probe](../../scripts/bootstrap/enum-variants.sh) checks all three payload forms, ordered docs, 36 diagnostics and native exits 17, 63 and 87.
+The [type list probes](../../scripts/bootstrap/type-lists.sh) check 28 diagnostics, AST/NIR dumps, specializations and exits 58/71/84 and 34/47/60.
+The [signature probes](../../scripts/bootstrap/signature-lists.sh) check 42 diagnostics, ordered bounds, typed parameters and exits 48/61/74 and 48/57/66.
+The [type reference probes](../../scripts/bootstrap/type-reference.sh) check 40 diagnostics, nested optional references, a live node and error propagation with exits 49/60/71 and 12/73/26.
+The [name suffix probe](../../scripts/bootstrap/fixtures/name_suffix.ns) covers a generic call, a nested struct literal, a field and two comparisons.
 It requires all five parser transitions during `check` and cold `compile`,
 identical handoffs and LLVM IR, and exit 13 from both binaries. Malformed
 type arguments and disallowed member literals must retain their diagnostics.
@@ -122,7 +143,7 @@ bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-wind
 The gate requires independent cold builds, candidate-only native frontend
 traces, matching handoffs and LLVM IR, and manifests verified by stage0. It
 passes those **exact two bundles**, not a rebuilt example, to the same AppKit
-presenter. Each bundle is launched four times:
+presenter. Each bundle is launched five times:
 
 - **Present:** capture the 160x120 RGBA8 bitmap from the image installed in
   the view. Compare all 76,800 bytes with the single Metal result and with the
@@ -152,6 +173,11 @@ presenter. Each bundle is launched four times:
   payload against the then-installed RGBA8 readback (assignments 1 and 3).
   The two saves add no event, image assignment or provider request. Four
   dispatches and one Finish are allowed.
+- **Close after slot reuse:** present two frames, change the marker, then
+  request close during the third draw. The third result must match the
+  marker reference rather than the slot's first upload. Drain it without
+  replacing the second image. Compare both images and the close sequence
+  across compilers; the two Metal slots return twice and once respectively.
 
 Each launch starts without prior provider output. Pixel bytes and observable
 lifecycle events are compared, not absolute Metal fence timestamps or display
@@ -1895,7 +1921,7 @@ replay stream. The build-only flag remains usable without device access.
 bash scripts/check-token-hex-bootstrap.sh "$STAGE0" "$CANDIDATE" --showcase-image-live
 ```
 
-On M2, stage0 and one stage0-seeded candidate each opened with
+On M2, stage0 and both successive seeded candidates each opened with
 `640,400,60,0`, received inputs `0` and `2`, and closed at tick `17`.
 For **each** input the [execution test](../../tools/nuis/tests/headless_image_loop/strict_image.rs)
 requires exactly one packet output/input pair, one provider draw, one frame
@@ -1903,7 +1929,7 @@ output/input pair, one presentation and one state commit, in that order. It
 checks the bound uniform and storage upload, reads back all 76,800 RGBA8 bytes
 per frame against the expected 160x120 checkerboard, and matches the published
 frame to the provider receipt. The two pixel hashes in input order were
-`0x93b89f8a81019ec7` and `0x6596dae1f893a161` for both compilers.
+`0x93b89f8a81019ec7` and `0x6596dae1f893a161` in every lane.
 
 Metal command-buffer completion clocks must increase **within** each launch;
 their absolute values are not compared across launches. The Nuis receipt
@@ -1920,6 +1946,21 @@ From the repository root, with the same native LLVM tools and `jq` available:
 bash scripts/check-frontend-generations.sh --showcase-window
 ```
 
+To check both live registrations against **the same frozen compiler images**
+on an Apple Silicon Mac with Metal and a desktop session, run:
+
+```sh
+bash scripts/check-frontend-generations.sh --showcase-image-live --showcase-window-live
+```
+
+Each requested check runs separately for each generation with its own temporary
+projects and cold application caches. Only the compiler images are shared.
+The [entry snapshot check](../../scripts/bootstrap/check-entry-snapshot.sh)
+opens a temporary project entry through a FIFO on the supported Unix hosts.
+The writer removes the path before sending the arithmetic source. All three
+compilers must still produce identical NIR returning 23; a second open fails.
+The fixture uses a pipe to expose a second read, not as a compiler dependency.
+
 With no flag, `bash scripts/check-frontend-generations.sh` runs the CPU checks
 without a window. The check freezes the default Rust stage0 and uses it to
 build candidate 1. **Candidate 1** then compiles the component sources linked
@@ -1929,7 +1970,13 @@ component the check requires a cache miss in both generations, native frontend
 traces only in the second seed pass, and byte-identical source, tokens, AST,
 NIR, YIR, handoff manifest and LLVM IR. When manufacturing the comparison
 component, the second seed pass must itself use both single- and paired-token
-comparisons and all six arithmetic and XOR operators. The candidate must
+comparisons and all six arithmetic and XOR operators. It must also shift,
+reduce a tie and reduce a tighter pending operator through `infix_step_v1`.
+Candidate 1 must use its own named call, member probe, field reduction and all four
+argument decisions in `postfix.ns`, seven actions in `literal_fields.ns`, ten in
+`declaration_fields.ns`, fourteen in `type_lists.ns`, 21 in `signature_lists.ns`, eight in `type_reference.ns` and ten in `enum_variants.ns`.
+Both strict showcase builds exercise indexing, `?`, calls, methods, fields, bounds, type lists, function parameters, type references and unit variants.
+All three infix decisions are required again in the strict showcase. The candidate must
 recognize both `==` and `!=` while manufacturing the equality component and
 while cold-building the selected strict showcase registration. Manufacturing
 the equality component also requires all six statement assignment traces.
@@ -1937,14 +1984,14 @@ The identifier and token writer components exercise prefix `!` and `-`
 during manufacture. The separate application probe covers prefix `*`.
 Likewise both logical operators must be consumed during manufacture of their
 own component and while compiling the showcase.
-A fresh Cargo artifact alone is not
-evidence that the seed ran.
+A fresh Cargo artifact alone is not evidence that the seed ran.
 
 Both candidates must separately pass the application smoke against the same
 frozen Rust stage0. The check uses one Cargo target tree, deletes its temporary
 receipts and rebuilds the ordinary compiler on exit. This demonstrates
 two-generation manufacture of the linked frontend components, **not** full
-compiler self-hosting, identical platform executable bytes, or GPU execution.
+compiler self-hosting or identical platform executable bytes. Only the live
+checks above establish GPU execution.
 
 For a subsequent local build, `NUISC_TOKEN_HEX_STAGE0` can point directly
 to a frozen, trusted component-seeded `nuisc` from a previous build. The

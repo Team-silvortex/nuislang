@@ -44,6 +44,51 @@ fn compile_pipeline_report_marks_single_source_ready_for_aot() {
 }
 
 #[test]
+fn verified_project_handoff_keeps_the_resolved_entry_and_helpers() {
+    let dir = temp_dir("project_snapshot");
+    let entry = dir.join("main.ns");
+    let helper = dir.join("helper.ns");
+    let source = "use cpu Helper;\nmod cpu Main { fn main() -> i64 { return pick() + 2 * 3; } }\n";
+    let dependency = "mod cpu Helper { pub fn pick() -> i64 { return 7; } }\n";
+    for modules in ["\"main.ns\", \"helper.ns\"", "\"helper.ns\""] {
+        fs::write(
+            dir.join("nuis.toml"),
+            format!("name = \"snapshot\"\nentry = \"main.ns\"\nmodules = [{modules}]\n"),
+        )
+        .unwrap();
+        fs::write(&entry, source).unwrap();
+        fs::write(&helper, dependency).unwrap();
+        let resolved = resolve_compile_input(&dir).unwrap();
+        let initial = resolved
+            .compile_to_verified_yir(&Default::default())
+            .unwrap();
+
+        fs::write(&entry, source.replace("2 * 3", "2 * 5")).unwrap();
+        fs::write(&helper, dependency.replace("return 7", "return 9")).unwrap();
+        assert_eq!(resolved.source_text().unwrap(), source);
+        let pinned = resolved
+            .compile_to_verified_yir(&Default::default())
+            .unwrap();
+        let (_, decoded) = crate::frontend::parse_nuis_ast_with_token_stream(source).unwrap();
+        assert_eq!(pinned.ast, decoded);
+        assert_eq!(pinned.nir, initial.nir);
+        assert_eq!(
+            crate::render::render_yir(pinned.yir()),
+            crate::render::render_yir(initial.yir())
+        );
+
+        let refreshed = resolve_compile_input(&dir).unwrap();
+        assert_ne!(refreshed.source_text().unwrap(), source);
+        let changed = refreshed
+            .compile_to_verified_yir(&Default::default())
+            .unwrap();
+        assert_ne!(changed.ast, decoded);
+        assert_ne!(changed.nir, initial.nir);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn project_contracts_preserve_the_selected_cpu_resource_and_abi() {
     let dir = temp_dir("cpu_resource");
     fs::write(

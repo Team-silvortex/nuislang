@@ -1,0 +1,46 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  enum Result<T, E> { Ok(T), Err(E) }
+  struct Row { cells: ref Buffer }
+  trait Addable { fn add(lhs: Self, rhs: Self) -> Self; }
+  impl Addable for i64 {
+    fn add(lhs: i64, rhs: i64) -> i64 { return lhs + rhs; }
+  }
+  trait Refine { fn refine(lhs: Self, n: i64) -> Result<Self, i64>; }
+  impl Refine for Row {
+    fn refine(lhs: Row, n: i64) -> Result<Row, i64> {
+      let count: i64 = host_stdout_write(text_handle("R"));
+      if n > 2 { return Result.Err(19); }
+      return Result.Ok(lhs);
+    }
+  }
+
+  @noinline fn position(n: i64) -> i64 {
+    let count: i64 = host_stdout_write(text_handle("I"));
+    return n;
+  }
+
+  fn fetch(data: ref Buffer, n: i64) -> Result<Row, i64> {
+    let count: i64 = host_stdout_write(text_handle("F"));
+    if n == 2 { return Result.Err(29); }
+    else { return Result.Ok((Row) { cells: data }); }
+  }
+
+  fn pick(data: ref Buffer, n: i64) -> Result<i64, i64> {
+    // On Err even evaluating the index would print I and access past the end.
+    let value: i64 = (fetch)(data, n)?.refine(n)?.cells[position(n)]
+      .add(3).add((|x: i64| -> i64 { return x * 2; })(1));
+    return Result.Ok(value);
+  }
+
+  fn main() -> i64 {
+    let data: ref Buffer = alloc_buffer(2, 0);
+    data[1] = 12;
+    match pick(data, host_argv_count()) {
+      Result.Ok(value) => { return value; }
+      Result.Err(code) => { return code; }
+    }
+  }
+}

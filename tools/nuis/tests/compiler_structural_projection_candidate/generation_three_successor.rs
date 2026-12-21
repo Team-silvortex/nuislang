@@ -1,4 +1,4 @@
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 use nuis_artifact::{
     compiler_component_attester_trust_registry_sha256,
@@ -11,16 +11,18 @@ use nuis_artifact::{
     COMPILER_CANDIDATE_SUCCESSOR_VERDICT,
 };
 
-use super::assert_success;
+use super::{assert_success, Driver};
 
 pub(super) fn assert_signed_direct_successor(
-    output_dir: &Path,
+    driver: &Driver,
     selected_root: &Path,
     output_dir_text: &str,
 ) {
+    let output_dir = &driver.output;
     let direct_result = output_dir.join("candidate-direct-front-end-result.txt");
     let direct_capability = output_dir.join("candidate-direct-capability.toml");
-    let direct = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let direct = driver
+        .command()
         .arg("bootstrap-candidate-direct-compile")
         .arg(selected_root)
         .arg(&direct_result)
@@ -61,7 +63,8 @@ pub(super) fn assert_signed_direct_successor(
     let delegated_before =
         fs::read(&delegated_capability).expect("snapshot delegated capability v1");
 
-    let signed = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let signed = driver
+        .command()
         .arg("bootstrap-sign-candidate-successor")
         .arg(&aggregate)
         .arg(&attestation)
@@ -117,15 +120,16 @@ pub(super) fn assert_signed_direct_successor(
         fs::read(&delegated_capability).expect("reread delegated capability v1"),
         delegated_before
     );
-    assert_fresh_source_capability(output_dir, selected_root, &successor_path, output_dir_text);
+    assert_fresh_source_capability(driver, selected_root, &successor_path, output_dir_text);
 }
 
 fn assert_fresh_source_capability(
-    output_dir: &Path,
+    driver: &Driver,
     selected_root: &Path,
     successor: &Path,
     output_dir_text: &str,
 ) {
+    let output_dir = &driver.output;
     let source =
         Path::new("../../tests/fixtures/bootstrap/accepted/compiler_candidate_fresh_snapshot.ns");
     let result_path = output_dir.join("candidate-fresh-source-result.txt");
@@ -133,7 +137,8 @@ fn assert_fresh_source_capability(
     let nsld_input_path = output_dir.join("candidate-nsld-input.toml");
     let materialization_path = output_dir.join("candidate-nsld-materialization.toml");
     let successor_before = fs::read(successor).expect("snapshot signed candidate successor");
-    let output = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let output = driver
+        .command()
         .arg("bootstrap-candidate-fresh-source")
         .arg(selected_root)
         .arg(successor)
@@ -231,7 +236,8 @@ fn assert_fresh_source_capability(
     let rejected_capability = output_dir.join("candidate-fresh-source-rejected.toml");
     let rejected_nsld_input = output_dir.join("candidate-nsld-input-rejected.toml");
     let rejected_materialization = output_dir.join("candidate-nsld-materialization-rejected.toml");
-    let rejected = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let rejected = driver
+        .command()
         .arg("bootstrap-candidate-fresh-source")
         .arg(selected_root)
         .arg(successor)

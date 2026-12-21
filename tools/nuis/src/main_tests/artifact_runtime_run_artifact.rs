@@ -845,3 +845,121 @@ fn materialize_artifact_rebuilds_frontdoor_bundle_and_support_sidecars() {
     assert_eq!(report.artifact_binary_name, "shader_packet_bridge_demo");
     assert_eq!(report.packaging_mode, "window-aot-bundle");
 }
+
+#[test]
+fn materialize_documented_declarations_without_the_build_tree() {
+    let delivery = temp_dir("declaration_delivery");
+    let artifact = delivery.join("nuis.compiled.artifact");
+    let expected = {
+        let project = write_temp_project_fixture(
+            "declaration_import",
+            include_str!("../../../../scripts/bootstrap/fixtures/declaration_import/nuis.toml"),
+            include_str!("../../../../scripts/bootstrap/fixtures/declaration_import/main.ns"),
+        );
+        fs::write(
+            project.join("shapes.ns"),
+            include_str!("../../../../scripts/bootstrap/fixtures/declaration_import/shapes.ns"),
+        )
+        .unwrap();
+        let build = temp_dir("declaration_build");
+        handle_build(
+            project.clone(),
+            build.clone(),
+            false,
+            None,
+            None,
+            Some("native-cpu-llvm".to_owned()),
+        )
+        .unwrap();
+        let manifest = build.join("nuis.build.manifest.toml");
+        let report = nuisc::aot::verify_build_manifest(&manifest).unwrap();
+        assert_eq!(report.doc_index_checked, 1);
+        assert!(report.project_docs_index.is_some());
+        let index = build.join("nuis.doc-index.json");
+        assert!(fs::read_to_string(&index).unwrap().contains("Size::width"));
+        fs::copy(build.join("nuis.compiled.artifact"), &artifact).unwrap();
+        fs::remove_file(index).unwrap();
+        assert!(matches!(
+            nuisc::aot::verify_build_manifest(&manifest),
+            Err(error) if error.contains("doc index")
+        ));
+        fs::read(build.join(report.artifact_binary_name)).unwrap()
+    };
+
+    let output = delivery.join("installed");
+    handle_materialize_artifact(artifact, output.clone(), false).unwrap();
+    let manifest = output.join("nuis.build.manifest.toml");
+    let report = nuisc::aot::verify_build_manifest(&manifest).unwrap();
+    assert_eq!(report.doc_index_checked, 0);
+    assert_eq!(report.project_metadata_checked, 0);
+    let binary = output.join(report.artifact_binary_name);
+    assert_eq!(fs::read(&binary).unwrap(), expected);
+    for (argc, exit) in [50, 66, 84].into_iter().enumerate() {
+        let result = std::process::Command::new(&binary)
+            .args(&["x", "y"][..argc])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(exit));
+        assert!(result.stdout.is_empty() && result.stderr.is_empty());
+    }
+}
+
+#[test]
+fn materialize_bound_declarations_still_checks_the_embedded_index() {
+    let delivery = temp_dir("bound_doc_delivery");
+    let artifact = delivery.join("nuis.compiled.artifact");
+    let index = {
+        let project = write_temp_project_fixture(
+            "bound_doc_project",
+            r#"name = "bound_counter"
+entry = "main.ns"
+modules = ["main.ns"]
+application_sessions = ["counter open=start event=step close=stop state=state"]
+"#,
+            r#"mod cpu Main {
+                struct Counter {
+                  /// Items handled.
+                  count: i64,
+                }
+                fn start(seed: i64) -> Counter { return Counter { count: seed }; }
+                fn step(state: Counter, input: i64) -> Counter {
+                  return Counter { count: state.count + input };
+                }
+                fn stop(state: Counter) -> Counter { return state; }
+                fn main() { print(999); }
+            }"#,
+        );
+        let build = temp_dir("bound_doc_build");
+        handle_build(
+            project.clone(),
+            build.clone(),
+            false,
+            None,
+            None,
+            Some("headless-aot-bundle".to_owned()),
+        )
+        .unwrap();
+        fs::copy(build.join("nuis.compiled.artifact"), &artifact).unwrap();
+        fs::read_to_string(build.join("nuis.doc-index.json")).unwrap()
+    };
+
+    let output = delivery.join("installed");
+    handle_materialize_artifact(artifact, output.clone(), false).unwrap();
+    let manifest = output.join("nuis.build.manifest.toml");
+    let restored = output.join("nuis.doc-index.json");
+    let report = nuisc::aot::verify_build_manifest(&manifest).unwrap();
+    assert_eq!(report.doc_index_checked, 1);
+    assert_eq!(
+        report.doc_index_path.map(PathBuf::from),
+        Some(restored.clone())
+    );
+    assert_eq!(fs::read_to_string(&restored).unwrap(), index);
+    let changed = index.replace("Items handled.", "Items counted.");
+    assert_ne!(changed, index);
+    assert_eq!(changed.len(), index.len());
+    fs::write(restored, changed).unwrap();
+    assert!(matches!(
+        nuisc::aot::verify_build_manifest(&manifest),
+        Err(error) if error.contains("hash mismatch for kind `doc_index`")
+    ));
+}

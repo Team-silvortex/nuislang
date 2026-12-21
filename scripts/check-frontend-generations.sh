@@ -2,10 +2,18 @@
 # Manufacture two generations in a single Cargo target tree, keeping the seeds
 # immutable and all evidence private to this run.
 set -euo pipefail
-if [[ $# -gt 1 || ( $# -eq 1 && $1 != --showcase-window && $1 != --showcase-window-live && $1 != --showcase-window-reject-live && $1 != --showcase-window-disconnect-live && $1 != --showcase-window-completion-live && $1 != --showcase-image && $1 != --showcase-image-live ) ]]; then
-    echo "usage: bash scripts/check-frontend-generations.sh [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live]" >&2
-    exit 2
-fi
+for gate in "$@"; do
+    case "$gate" in
+        --showcase-window|--showcase-window-live|--showcase-window-reject-live|\
+        --showcase-window-disconnect-live|--showcase-window-completion-live|\
+        --showcase-image|--showcase-image-live) ;;
+        *)
+            echo "unknown frontend generation check: $gate" >&2
+            echo "usage: bash scripts/check-frontend-generations.sh [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live] ..." >&2
+            exit 2
+            ;;
+    esac
+done
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 command -v jq >/dev/null || { echo "jq is required to locate Cargo's actual binary" >&2; exit 1; }
@@ -41,6 +49,14 @@ restore=1
 NUISC_TOKEN_HEX_STAGE0="$work/stage0/seed" freeze_build "$work/gen1"
 NUISC_TOKEN_HEX_STAGE0="$work/gen1/seed" freeze_build "$work/gen2"
 
+# shellcheck source=bootstrap/type-lists.sh
+source "$root/scripts/bootstrap/type-lists.sh"
+# shellcheck source=bootstrap/signature-lists.sh
+source "$root/scripts/bootstrap/signature-lists.sh"
+# shellcheck source=bootstrap/type-reference.sh
+source "$root/scripts/bootstrap/type-reference.sh"
+# shellcheck source=bootstrap/enum-variants.sh
+source "$root/scripts/bootstrap/enum-variants.sh"
 count=0
 for source in tools/nuisc/components/*.ns; do
     name=$(basename "$source" .ns)
@@ -50,7 +66,7 @@ for source in tools/nuisc/components/*.ns; do
         echo "missing seed invocation for $name" >&2
         exit 1
     fi
-    if grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$base/log"; then
+    if grep -Eq '^(token-(scan|decode|handoff)|(expression|statement|declaration|type)-parse):' "$base/log"; then
         echo "stage0 unexpectedly used Nuis frontend components for $name" >&2
         exit 1
     fi
@@ -92,6 +108,61 @@ for source in tools/nuisc/components/*.ns; do
                 echo "missing native $op while manufacturing $name" >&2; exit 1;
             }
         done
+        for action in shift reduce-tie reduce-tighter; do
+            grep -Fxq "expression-parse: selected nuis/infix_step_v1 $action" "$native/log" || {
+                echo "missing native infix $action while manufacturing $name" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == postfix ]]; then
+        for action in 'step_v1 call' 'step_v1 member' 'member_v1 field' \
+            'argument_v1 empty' 'argument_v1 first' 'argument_v1 next' 'argument_v1 finish'; do
+            grep -Fxq "expression-parse: selected nuis/postfix_$action" "$native/log" || {
+                echo "missing native postfix $action while manufacturing $name" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == literal_fields ]]; then
+        for action in name colon value comma empty finish trailing; do
+            grep -Fxq "expression-parse: selected nuis/literal_field_step_v1 $action" "$native/log" || {
+                echo "missing literal field action $action while manufacturing $name" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == declaration_fields ]]; then
+        for action in doc attribute pub name colon type comma empty finish trailing; do
+            grep -Fxq "declaration-parse: selected nuis/declaration_field_step_v1 $action" "$native/log" || {
+                echo "missing declaration field action $action while manufacturing $name" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == type_lists ]]; then
+        for marker in "${type_list_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing type list action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == signature_lists ]]; then
+        for marker in "${where_markers[@]}" "${function_param_markers[@]}" "${lambda_param_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing signature action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == type_reference ]]; then
+        for marker in "${type_reference_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing type reference action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == enum_variants ]]; then
+        for marker in "${enum_variant_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing enum variant action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
     fi
     if [[ $name == equality_op ]]; then
         for op in eq ne; do
@@ -120,6 +191,15 @@ for source in tools/nuisc/components/*.ns; do
 done
 for gen in gen1 gen2; do
     echo "frontend-generations: verifying $gen applications against Rust stage0"
-    bash scripts/check-token-hex-bootstrap.sh "$work/stage0/nuisc" "$work/$gen/nuisc" "$@"
+    if [[ $# == 0 ]]; then
+        bash scripts/check-token-hex-bootstrap.sh "$work/stage0/nuisc" "$work/$gen/nuisc"
+    fi
+    # Reuse the frozen compiler images only; every gate owns its cold caches.
+    for gate in "$@"; do
+        echo "frontend-generations: $gen $gate"
+        bash scripts/check-token-hex-bootstrap.sh "$work/stage0/nuisc" "$work/$gen/nuisc" "$gate"
+    done
 done
+bash scripts/bootstrap/check-entry-snapshot.sh \
+    "$work/stage0/nuisc" "$work/gen1/nuisc" "$work/gen2/nuisc"
 echo "frontend-generations: verified $count components and both candidates; restoring default compiler"

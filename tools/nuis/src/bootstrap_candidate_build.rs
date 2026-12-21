@@ -475,19 +475,39 @@ fn materialize_candidate_handoff(
     if stage0_handoff.records.len() != payloads.len() {
         return Err("stage0 handoff payload count changed before candidate production".to_owned());
     }
-    // The host rebuilds the entry front end. Stage0 still supplies the linked
-    // NIR and YIR and is the required byte-for-byte reference for all stages.
-    let source = nuisc::project::read_project_entry_source(project)?;
-    let (tokens, module) = nuisc::frontend::parse_nuis_ast_with_token_stream(&source)
+    // Resolve the current project, including helpers and locked dependencies.
+    // The verified stage0 payloads are comparison inputs, never candidate bytes.
+    let resolved = nuisc::pipeline::resolve_compile_input(project)?;
+    let source = &resolved
+        .project
+        .as_ref()
+        .ok_or("candidate handoff requires a project manifest or directory")?
+        .entry_source;
+    let (tokens, module) = nuisc::frontend::parse_nuis_ast_with_token_stream(source)
         .map_err(|error| format!("failed to rebuild candidate entry front end: {error}"))?;
+    let checkpoint = nuisc::pipeline::InspectedPipeline::VerifiedYir(
+        resolved
+            .compile_to_verified_yir(&Default::default())
+            .map_err(|error| format!("failed to rebuild candidate project: {error}"))?,
+    );
+    let view = checkpoint.view();
+    if view.ast != &module {
+        return Err("candidate project AST differs from the decoded entry tokens".to_owned());
+    }
+    if module.domain != stage0_handoff.module_domain || module.unit != stage0_handoff.module_unit {
+        return Err("candidate entry identity differs from the verified stage0 handoff".to_owned());
+    }
     let ast = nuisc::render::render_ast(&module);
+    let nir = nuisc::render::render_nir(view.nir);
+    let yir = nuisc::render::render_yir(view.yir);
     let mut inputs = Vec::with_capacity(payloads.len());
     for (record, reference) in stage0_handoff.records.iter().zip(payloads) {
         let bytes = match record.stage {
             CompilerStageKind::Source => source.as_bytes(),
             CompilerStageKind::Tokens => tokens.as_bytes(),
             CompilerStageKind::Ast => ast.as_bytes(),
-            CompilerStageKind::Nir | CompilerStageKind::Yir => &reference.bytes,
+            CompilerStageKind::Nir => nir.as_bytes(),
+            CompilerStageKind::Yir => yir.as_bytes(),
         };
         if reference.stage != record.stage || bytes != reference.bytes {
             return Err(format!(
@@ -501,13 +521,9 @@ fn materialize_candidate_handoff(
             bytes,
         });
     }
-    let handoff = build_compiler_stage_handoff(
-        CANDIDATE_PRODUCER_ID,
-        &stage0_handoff.module_domain,
-        &stage0_handoff.module_unit,
-        &inputs,
-    )
-    .map_err(|error| format!("failed to build candidate handoff: {error}"))?;
+    let handoff =
+        build_compiler_stage_handoff(CANDIDATE_PRODUCER_ID, &module.domain, &module.unit, &inputs)
+            .map_err(|error| format!("failed to build candidate handoff: {error}"))?;
     if handoff.bundle_sha256 != stage0_handoff.bundle_sha256 {
         return Err("candidate handoff differs from the verified stage0 bundle".to_owned());
     }

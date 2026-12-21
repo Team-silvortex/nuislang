@@ -124,7 +124,12 @@ pub fn plan_bindings(
             .map(|node| node.op.full_name())
             .collect::<Vec<_>>();
 
-        if matched_ops.is_empty() && instantiated_units.is_empty() && used_units.is_empty() {
+        // The validated entry unit can lower entirely into another domain.
+        if bound_unit.is_none()
+            && matched_ops.is_empty()
+            && instantiated_units.is_empty()
+            && used_units.is_empty()
+        {
             return Err(format!(
                 "nustar package `{}` was selected but no matching ops were bound",
                 manifest.package_id

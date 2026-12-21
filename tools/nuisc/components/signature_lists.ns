@@ -1,0 +1,64 @@
+/// end is 0 for an optional where clause, ')' or '|' for parameter lists.
+/// token is a symbol, -2 for the word "where", or -1 for other tokens/EOF.
+mod cpu Main {
+  @export(name = "nuis_signature_step_v1")
+  fn signature_step_v1(end: i64, previous: i64, token: i64) -> i64 {
+    const keyword: i64 = 1;
+    const name: i64 = 2;
+    const colon: i64 = 3;
+    const read_type: i64 = 4;
+    const plus: i64 = 5;
+    const comma: i64 = 6;
+    const finish: i64 = 7;
+    const empty: i64 = 8;
+    const trailing: i64 = 9;
+    const absent: i64 = 10;
+
+    if end != 0 && end != 41 && end != 124 { return -1; }
+    if previous == 0 {
+      if end == 0 {
+        if token == -2 { return keyword; }
+        return absent;
+      }
+      if token == end { return empty; }
+      return name;
+    }
+    if previous == keyword && end == 0 { return name; }
+    if previous == name { return colon; }
+    if previous == colon || (previous == plus && end == 0) { return read_type; }
+    if previous == read_type {
+      if end == 0 && token == 43 { return plus; }
+      if token == 44 { return comma; }
+      return finish; // owner checks the delimiter
+    }
+    if previous == comma {
+      if end == 0 && token == 123 { return trailing; } // before '{' only
+      return name; // ')' and '|' still require a name after a comma
+    }
+    return -1;
+  }
+
+  trait First {}
+  trait Second {}
+  impl First for i64 {}
+  impl Second for i64 {}
+  struct Step<T, U> where T: First + Second, U: Second, { code: T, token: U }
+
+  fn apply(x: i64, y: i64, f: Fn2<i64, i64, i64>) -> i64 {
+    return f(x, y);
+  }
+
+  fn code<T, U>(s: Step<T, U>) -> T where T: First + Second, U: Second {
+    return s.code;
+  }
+
+  fn main() -> i64 {
+    let s: Step<i64, i64> = Step<i64, i64> { code: 6, token: 123 };
+    if signature_step_v1(0, code<i64, i64>(s), s.token) != 9 { return 1; }
+    if signature_step_v1(41, 6, 41) != 2 { return 2; }
+    let pipe = || -> i64 { return 124; };
+    return apply(0, pipe(), |previous: i64, token: i64| -> i64 {
+      return signature_step_v1(124, previous, token) - 8;
+    });
+  }
+}

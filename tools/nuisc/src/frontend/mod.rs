@@ -166,10 +166,10 @@ use self::generic_rewrite::{
 };
 use self::lambda_expansion::expand_module_lambdas;
 use self::match_hoist::expand_effectful_match_scrutinees;
-use self::metadata::{helper_visible_struct_annotations, lower_ast_attributes, ModuleConstValue};
+use self::metadata::{lower_ast_attributes, ModuleConstValue};
 use self::module_assembly::{
-    build_impl_lookup, build_module_struct_table, build_visible_enum_defs,
-    build_visible_struct_defs, lower_extern_items, lower_type_alias_items,
+    build_impl_lookup, build_module_records, build_module_struct_table, lower_extern_items,
+    lower_type_alias_items,
 };
 use self::return_inference::infer_missing_function_return_type;
 use self::signature_building::{build_initial_function_signatures, FunctionSignature};
@@ -353,12 +353,8 @@ pub fn lower_project_ast_to_nir(
         validate_function_annotations(function)?;
     }
 
-    let struct_defs = build_visible_struct_defs(module, &local_cpu_helpers, &visible_type_aliases)?;
-    let enum_defs = build_visible_enum_defs(module, &local_cpu_helpers, &visible_type_aliases)?;
-    let struct_table = struct_defs
-        .iter()
-        .map(|definition| (definition.name.clone(), definition.clone()))
-        .collect::<BTreeMap<_, _>>();
+    let records = build_module_records(module, &local_cpu_helpers, &visible_type_aliases)?;
+    let struct_table = records.visible;
 
     let initial_signatures =
         build_initial_function_signatures(module, &local_cpu_helpers, &visible_type_aliases)?;
@@ -422,8 +418,8 @@ pub fn lower_project_ast_to_nir(
         externs: lowered_externs,
         extern_interfaces: lowered_extern_interfaces,
         consts: lowered_consts,
-        structs: struct_defs,
-        enums: enum_defs,
+        structs: records.structs,
+        enums: records.enums,
         traits: lowered_traits,
         impls: lowered_impls,
         functions: lowered_functions,

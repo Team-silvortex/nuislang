@@ -1,0 +1,33 @@
+/// Drive a struct literal between its braces. Each invocation receives only
+/// the previous action (0 after '{') and the next symbol (-1 otherwise).
+mod cpu Main {
+  @export(name = "nuis_literal_field_step_v1")
+  fn literal_field_step_v1(previous: i64, symbol: i64) -> i64 {
+    if previous == 0 || previous == 4 {
+      if symbol == 125 { // Leave '}' to the literal, even after a comma.
+        if previous == 0 { return 5; } // empty
+        return 7; // trailing comma
+      }
+      return 1; // require a name
+    }
+    if previous == 1 { return 2; } // require ':'
+    if previous == 2 { return 3; } // parse a whole value expression
+    if previous == 3 {
+      if symbol == 44 { return 4; } // consume ','
+      return 6; // the caller requires '}', also on a missing comma
+    }
+    return -1;
+  }
+
+  struct Empty {}
+  struct Field { previous: i64, symbol: i64 }
+
+  fn main() -> i64 {
+    let empty: Empty = Empty {};
+    let open: Field = Field { previous: 0, symbol: 125 };
+    let tail: Field = Field { previous: 4, symbol: 125, };
+    if literal_field_step_v1(open.previous, open.symbol) != 5 { return 1; }
+    if literal_field_step_v1(tail.previous, tail.symbol) != 7 { return 2; }
+    return 0;
+  }
+}

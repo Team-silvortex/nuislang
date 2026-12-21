@@ -172,6 +172,26 @@ Important current split:
   expressions, including loop-variant indices, structural traversal through
   changing addresses, and write-capable backedge memory effects
 
+### Open issue: optional reference at a non-optional parameter
+
+`nuisc check` currently accepts this call, even though the AST preserves
+the two different parameter types:
+
+```nuis
+mod cpu Main {
+  fn needs_node(node: ref Node) {}
+  fn accepts_optional(node: ref Node?) { needs_node(node); }
+  fn main() -> i64 { return 0; }
+}
+```
+
+The fallback in [`compatible_types`](../../tools/nuisc/src/frontend/types/nir_compat.rs)
+accepts two references when the expected type has no generic arguments,
+even after a nullability mismatch. This is a type-checking gap, not an
+implicit null check or a guarantee that the value can be dereferenced.
+Track a separate compatibility change with positive non-null cases and
+negative optional-to-required cases; do not normalize the types in the parser.
+
 ## Current Checked Anchors
 
 The current implementation truth is guarded by:

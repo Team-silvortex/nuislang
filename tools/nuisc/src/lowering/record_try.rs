@@ -10,16 +10,30 @@ pub(super) fn forwarded<'a>(
     branch: &'a NirStmt,
 ) -> Option<(&'a str, &'a str)> {
     let step = propagation(result, binding, branch)?;
-    match step.exit {
-        Exit::Forward(name) => Some((name, step.callee)),
-        Exit::Repack { .. } => None,
+    match (step.success, step.exit) {
+        (
+            Success::Alias {
+                producer: NirExpr::Call { callee, .. },
+                ..
+            },
+            Exit::Forward(name),
+        ) => Some((name, callee)),
+        _ => None,
     }
 }
 
 struct Propagation<'a> {
-    callee: &'a str,
+    success: Success<'a>,
     ty: &'a NirTypeRef,
     exit: Exit<'a>,
+}
+
+enum Success<'a> {
+    Alias {
+        producer: &'a NirExpr,
+        name: &'a str,
+    },
+    Compute,
 }
 
 fn propagation<'a>(
@@ -30,7 +44,7 @@ fn propagation<'a>(
     let NirStmt::Let {
         name,
         ty: Some(ty),
-        value: NirExpr::Call { callee, .. },
+        value: producer,
     } = binding
     else {
         return None;
@@ -71,12 +85,33 @@ fn propagation<'a>(
                 field: slot,
             },
         ..
-    }, NirStmt::Let {
-        value: NirExpr::Var(alias),
-        ..
-    }] = else_body.as_slice()
+    }, consumer, rest @ ..] = else_body.as_slice()
     else {
         return None;
+    };
+    // A nested `?` puts the rest of the expression in the success arm.
+    // This is not a forwarding alias: the consumer may call, index or trap.
+    let success = match (consumer, rest) {
+        (NirStmt::Let { value, .. }, [next])
+            if loop_purity::expr_references_names(value, &BTreeSet::from([payload.as_str()]))
+                && propagation(result, consumer, next).is_some() =>
+        {
+            Success::Compute
+        }
+        (
+            NirStmt::Let {
+                name,
+                value: NirExpr::Var(alias),
+                ..
+            },
+            [],
+        ) if alias == payload => Success::Alias { producer, name },
+        (NirStmt::Let { value, .. } | NirStmt::Return(Some(value)), [])
+            if loop_purity::expr_references_names(value, &BTreeSet::from([payload.as_str()])) =>
+        {
+            Success::Compute
+        }
+        _ => return None,
     };
     (ty.name == result.name
         && !ty.is_ref
@@ -94,10 +129,9 @@ fn propagation<'a>(
         && matches!(fields.as_slice(), [(key, NirExpr::Var(id))] if key == "value" && id == error)
         && owner == base
         && ok.strip_suffix(".Ok") == Some(result.name.as_str())
-        && slot == "value"
-        && alias == payload)
+        && slot == "value")
         .then_some(Propagation {
-            callee,
+            success,
             ty,
             exit: if ty == result {
                 Exit::Forward(name)
@@ -179,25 +213,57 @@ pub(super) fn before_continuation<'a>(
     let [input, error] = step.ty.generic_args.as_slice() else {
         return None;
     };
+    if err != error
+        || err.is_ref
+        || !err.generic_args.is_empty()
+        || err.is_optional
+        || err.scalar_kind() != Some(NirScalarKind::I64)
+        || !plain_payload(ok, state)
+        || !owned_layout_is_variant_union(&function_owned_struct_layout(function, state)?)
+    {
+        return None;
+    }
+    // The Result is already bound, whether it came from a call, local or field.
+    // Only the caller's Result crosses the boundary. Never replay the producer
+    // or speculate a load through a borrowed Buffer in the success payload.
+    let Success::Alias { producer, name } = step.success else {
+        return Some(step.exit);
+    };
+    // A final binding inside a receiver's Ok arm has no local continuation
+    // to select: the rest of the function is outside that arm. And an alias
+    // of a record with borrowed fields is not a plain, selectable value.
+    if tail.is_empty()
+        || (state.struct_defs.contains_key(input.name.as_str()) && !plain_payload(input, state))
+    {
+        return Some(step.exit);
+    }
+    // The split spelling of a chained receiver is equivalent to the
+    // nested form. A later select cannot suppress its method or index.
+    if let [binding @ NirStmt::Let { value, .. }, branch, ..] = tail {
+        if loop_purity::expr_references_names(value, &BTreeSet::from([name]))
+            && propagation(result, binding, branch).is_some()
+        {
+            return Some(step.exit);
+        }
+    }
+    let NirExpr::Call { callee, .. } = producer else {
+        return None;
+    };
     let record_call = step.ty == result
         && state.struct_defs.contains_key(ok.name.as_str())
         && matches!(tail.first()?,
             NirStmt::Let { value: NirExpr::Call { callee, .. }, .. }
             | NirStmt::Return(Some(NirExpr::Call { callee, .. }))
                 if state.direct_call_functions.contains(callee));
-    if !record_call && !tail.iter().any(is_return_guard) {
-        return None;
-    }
-    if !state.direct_call_functions.contains(step.callee)
-        || state.function_map.get(step.callee)?.return_type.as_ref() != Some(step.ty)
-        || err != error
-        || err.is_ref
-        || !err.generic_args.is_empty()
-        || err.is_optional
-        || err.scalar_kind() != Some(NirScalarKind::I64)
-        || !plain_payload(ok, state)
+    if !state.direct_call_functions.contains(callee.as_str())
+        || state
+            .function_map
+            .get(callee.as_str())?
+            .return_type
+            .as_ref()
+            != Some(step.ty)
         || (step.ty != result && !plain_payload(input, state))
-        || !owned_layout_is_variant_union(&function_owned_struct_layout(function, state)?)
+        || (!record_call && !tail.iter().any(is_return_guard))
     {
         return None;
     }

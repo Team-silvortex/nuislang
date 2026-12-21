@@ -142,8 +142,13 @@ fn lower_stmts(
                     let start = state.yir.nodes.len();
                     let edges = state.yir.edges.len();
                     // Project the success value only after the error exit.
-                    lower_inline_stmts(else_body, state, bindings, const_bindings)?;
+                    // After the guard this is still the current frame, not
+                    // an inline operand. A following `?` can also exit it.
+                    let returned = lower_stmts(else_body, state, bindings, const_bindings, true)?;
                     edge_helpers::order_emitted_roots_after(state, start, edges, &guard);
+                    if returned.is_some() {
+                        return Ok(returned);
+                    }
                     index += 1;
                     continue;
                 }

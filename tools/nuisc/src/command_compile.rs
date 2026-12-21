@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::command_helpers::{
-    compile_command_input, print_compiler_checkpoint, print_project_context,
-    print_required_nustar_context, resolve_compile_input, success_logs_enabled,
+    compile_command_input, print_compiler_checkpoint, print_loaded_nustar_context,
+    print_project_context, resolve_compile_input, success_logs_enabled,
 };
 use crate::inspect_report::{collect_benchmark_inventory, write_compile_doc_index};
 use crate::{aot, cache, lowering, pipeline, project, registry, render};
@@ -46,7 +46,7 @@ pub(crate) fn run_dump_nir(input: PathBuf) -> Result<(), String> {
     let compiled = compile_command_input(&input)?;
     print_project_context(&compiled.resolved);
     let artifacts = compiled.artifacts.view();
-    print_required_nustar_context(artifacts)?;
+    print_loaded_nustar_context(artifacts);
     print_compiler_checkpoint(artifacts);
     print!("{}", render::render_nir(artifacts.nir));
 
@@ -57,7 +57,7 @@ pub(crate) fn run_dump_yir(input: PathBuf) -> Result<(), String> {
     let compiled = compile_command_input(&input)?;
     print_project_context(&compiled.resolved);
     let artifacts = compiled.artifacts.view();
-    print_required_nustar_context(artifacts)?;
+    print_loaded_nustar_context(artifacts);
     print_compiler_checkpoint(artifacts);
     print!("{}", render::render_yir(artifacts.yir));
 
@@ -84,15 +84,7 @@ pub(crate) fn run_check(input: PathBuf) -> Result<(), String> {
                 project::render_project_abi_graph_line(&plan.abi_resolution)
             );
         }
-        println!(
-            "loaded_nustar: {}",
-            artifacts
-                .loaded_nustar
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
+        println!("loaded_nustar: {}", artifacts.loaded_nustar.join(", "));
         println!("nir_functions: {}", artifacts.nir.functions.len());
         println!("nir_benchmarks: {}", benchmarks.len());
         if !benchmarks.is_empty() {

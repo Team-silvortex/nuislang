@@ -1,0 +1,35 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  enum Never {}
+  enum Shape { Bare, Tuple(), Named {}, Many(i64, (i64, bool,),) }
+
+  /// Select one of the three payload forms at run time.
+  pub enum Event<T> {
+    /// Wait for work.
+    @doc("No payload.")
+    Idle,
+    @doc("A signed offset.")
+    Move(T,),
+    /// A named payload.
+    Paint {
+      /// The base color.
+      pub color: T,
+      weight: i64,
+    },
+  }
+
+  fn choose(n: i64) -> Event<i64> {
+    if n == 1 { return Event.Idle; }
+    if n == 2 { return Event.Move(n + 4); }
+    return Event.Paint { weight: n + 4, color: n + 5 };
+  }
+
+  fn main() -> i64 {
+    match choose(host_argv_count()) {
+      Event.Idle => { return 17; }
+      Event.Move(x) => { return x * 10 + 3; }
+      Event.Paint { color: c, weight: w } => { return c * 10 + w; }
+    }
+  }
+}

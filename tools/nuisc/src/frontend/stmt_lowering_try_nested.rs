@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::metadata::ModuleConstValue;
 use super::stmt_lowering_try::{
-    current_function_result_type, split_result_type, synthesize_try_statements,
+    current_function_result_type, postfix_has_try, split_result_type, synthesize_try_statements,
 };
 use super::{
     compatible_types, infer_nir_expr_type, lower_expr_with_async, AstStmt, AstTypeAlias,
@@ -152,6 +152,13 @@ fn expand_nested_try_expr_as_stmt(
         context,
     } = input;
     match expr {
+        super::AstExpr::Try(inner) if postfix_has_try(inner) => {
+            expand_nested_try_expr_as_stmt(NestedTryExprExpansionInput {
+                expr: inner,
+                wrap: &|receiver| wrap(super::AstExpr::Try(Box::new(receiver))),
+                context,
+            })
+        }
         super::AstExpr::Try(inner) => Ok(Some(synthesize_try_wrapped_statements(
             TryWrappedStatementsInput {
                 inner,

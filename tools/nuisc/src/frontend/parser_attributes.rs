@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const DUPLICATE_PUB: &str = "duplicate `pub` visibility modifier";
+
 impl Parser {
     pub(super) fn peek_item_keyword_after_attributes(&self, keyword: &str) -> bool {
         let mut index = self.cursor;
@@ -55,7 +57,7 @@ impl Parser {
         loop {
             if self.peek_word("pub") {
                 if visibility == AstVisibility::Public {
-                    return Err("duplicate `pub` visibility modifier".to_owned());
+                    return Err(DUPLICATE_PUB.to_owned());
                 }
                 self.expect_word("pub")?;
                 visibility = AstVisibility::Public;
@@ -112,7 +114,7 @@ impl Parser {
         }
     }
 
-    fn parse_attribute(&mut self) -> Result<AstAttribute, String> {
+    pub(super) fn parse_attribute(&mut self) -> Result<AstAttribute, String> {
         self.expect_symbol('@')?;
         let name = self.expect_ident()?;
         let args = if self.peek_symbol('(') {

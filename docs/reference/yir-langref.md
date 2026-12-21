@@ -411,6 +411,10 @@ The current synchronous host scopes the binding to the calling thread.
 Nested scopes restore the previous binding; new threads do not inherit it.
 Read-only access does not make reads invariant across input replacements.
 
+The [candidate ADR on suspension](nuis-session-input-async-snapshot-adr.md)
+discusses future activation-scoped reads and commit authority. It does not
+change this synchronous contract.
+
 On the native stdin wire, `replace N SCALARS\n` is followed immediately by
 exactly N raw octets (no terminator, canonical decimal N from 0 to 1048576).
 It consumes one event and uses the registered event argument types. No path

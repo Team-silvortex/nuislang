@@ -1,0 +1,24 @@
+mod cpu Shapes {
+  type Internal = i64;
+
+  @packet pub struct Size {
+    /// Private storage precedes the exported field.
+    @packet_field height: Internal,
+    /// Width is readable outside Shapes.
+    pub @packet_field width: i64,
+  }
+  pub type SizeAlias = Size;
+
+  pub enum Operation {
+    Idle,
+    Paint { hidden: Internal, pub scale: i64, },
+  }
+
+  pub fn paint(n: i64) -> Operation {
+    return Operation.Paint { scale: n + 9, hidden: n + 2 };
+  }
+
+  pub fn make(n: i64) -> Size {
+    return Size { width: n + 4, height: n + 2 };
+  }
+}

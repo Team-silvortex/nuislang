@@ -1,0 +1,26 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  enum Packet<T> { Empty, Item { value: T } }
+  enum Result<T, E> { Ok(T), Err(E) }
+
+  fn fetch<T>(value: T, n: i64) -> Result<T, i64> {
+    if n == 2 { return Result.Err(73); }
+    return Result.Ok(value);
+  }
+
+  fn score(n: i64) -> Result<i64, i64> {
+    let nil: ref (ref Node?, Packet.Item<(i64, i64)>,)? = null();
+    // The argument's '?' belongs to its type; the final '?' propagates Err.
+    let picked: ref (ref Node?, Packet.Item<(i64, i64)>,)? =
+      fetch<ref (ref Node?, Packet.Item<(i64, i64)>,)?>(nil, n)?;
+    if picked { return Result.Err(98); }
+    return Result.Ok(n * 7 + 5);
+  }
+
+  fn main() -> i64 {
+    match score(host_argv_count()) {
+      Result.Ok(x) => { return x; }
+      Result.Err(code) => { return code; }
+    }
+  }
+}

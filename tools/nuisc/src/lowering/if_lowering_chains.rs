@@ -391,6 +391,21 @@ fn lower_guard_return_chain_with_prefix_effects(
         return Ok(None);
     }
     match stmts {
+        [NirStmt::Print(_), ..] if allow_prefix_effects && state.call_stack.len() > 1 => {
+            // A print before an inlined callee's first guard always runs.
+            // Preserve it once, then select the callee's result, not a
+            // guard_return from the caller. A failed attempt rolls back both.
+            let end = stmts
+                .iter()
+                .take_while(|s| matches!(s, NirStmt::Print(_)))
+                .count();
+            crate::lowering::body_lowering::lower_frame_stmts(
+                &stmts[..end],
+                state,
+                &mut bindings.clone(),
+            )?;
+            lower_guard_return_chain_with_prefix_effects(&stmts[end..], state, bindings, true)
+        }
         [NirStmt::Return(Some(value))] | [NirStmt::Expr(value)] => {
             if !is_terminal_branch_pure_expr(value, &state.pure_helpers)
                 || expr_contains_conditional_effect_primitive(value)

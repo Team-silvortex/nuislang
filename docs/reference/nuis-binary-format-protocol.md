@@ -221,6 +221,14 @@ For now, `native-cpu-llvm` artifacts still carry a host-linked executable blob.
 Later, the same top-level protocol can carry a thinner launcher plus richer
 internal sections.
 
+The build manifest and the [relocated manifest](../../tools/nuisc/src/aot_manifest_relocate.rs)
+describe different file sets. The original build still checks its documentation
+and project indexes. A standalone runtime image does not embed those files, so
+its installed manifest must not point back to them or carry a detached Galaxy
+lock digest. A lock without its digest, or a digest without its lock, is an
+error. Headless and native session bundles with bound inputs instead restore
+their declared metadata from the artifact and verify the relocated files.
+
 `NART` version `2` is the current section-table draft. Its standard sections
 are:
 

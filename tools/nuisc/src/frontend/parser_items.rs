@@ -11,19 +11,43 @@ impl Parser {
         } else {
             Vec::new()
         };
-        let where_bounds = if self.peek_word("where") {
-            self.parse_where_predicate_list()?
-        } else {
-            Vec::new()
-        };
+        let where_bounds = self.parse_where_predicate_list()?;
+        let fields = self.parse_braced_declaration_fields()?;
+        Ok(AstStructDef {
+            visibility,
+            attributes,
+            name,
+            generic_params,
+            where_bounds,
+            fields,
+        })
+    }
+
+    pub(super) fn parse_braced_declaration_fields(
+        &mut self,
+    ) -> Result<Vec<AstStructField>, String> {
         self.expect_symbol('{')?;
+        let fields = self.parse_declaration_fields()?;
+        self.expect_symbol('}')?;
+        Ok(fields)
+    }
+
+    #[cfg(not(nuis_token_hex_native))]
+    pub(super) fn parse_declaration_fields(&mut self) -> Result<Vec<AstStructField>, String> {
+        self.parse_reference_declaration_fields()
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_declaration_fields(
+        &mut self,
+    ) -> Result<Vec<AstStructField>, String> {
         let mut fields = Vec::new();
         while !self.peek_symbol('}') {
             let (field_visibility, field_attributes) =
                 self.parse_visibility_and_attribute_list()?;
             let field_name = self.expect_ident()?;
             self.expect_symbol(':')?;
-            let ty = self.parse_type_ref()?;
+            let ty = self.parse_reference_type_ref()?;
             fields.push(AstStructField {
                 visibility: field_visibility,
                 attributes: field_attributes,
@@ -36,15 +60,7 @@ impl Parser {
                 break;
             }
         }
-        self.expect_symbol('}')?;
-        Ok(AstStructDef {
-            visibility,
-            attributes,
-            name,
-            generic_params,
-            where_bounds,
-            fields,
-        })
+        Ok(fields)
     }
 
     pub(super) fn parse_const_item(&mut self) -> Result<AstConstItem, String> {
@@ -74,51 +90,39 @@ impl Parser {
         } else {
             Vec::new()
         };
-        let where_bounds = if self.peek_word("where") {
-            self.parse_where_predicate_list()?
-        } else {
-            Vec::new()
-        };
+        let where_bounds = self.parse_where_predicate_list()?;
         self.expect_symbol('{')?;
+        let variants = self.parse_enum_variants()?;
+        self.expect_symbol('}')?;
+        Ok(AstEnumDef {
+            visibility,
+            attributes,
+            name,
+            generic_params,
+            where_bounds,
+            variants,
+        })
+    }
+
+    #[cfg(not(nuis_token_hex_native))]
+    pub(super) fn parse_enum_variants(&mut self) -> Result<Vec<AstEnumVariant>, String> {
+        self.parse_reference_enum_variants()
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_enum_variants(&mut self) -> Result<Vec<AstEnumVariant>, String> {
         let mut variants = Vec::new();
         while !self.peek_symbol('}') {
             let attributes = self.parse_leading_attribute_list()?;
             let variant_name = self.expect_ident()?;
             self.ensure_doc_only_attributes("enum variant", &attributes)?;
             let kind = if self.peek_symbol('(') {
-                self.expect_symbol('(')?;
-                let mut fields = Vec::new();
-                while !self.peek_symbol(')') {
-                    fields.push(self.parse_type_ref()?);
-                    if self.peek_symbol(',') {
-                        self.expect_symbol(',')?;
-                    } else {
-                        break;
-                    }
-                }
-                self.expect_symbol(')')?;
-                AstEnumVariantKind::Tuple(fields)
+                AstEnumVariantKind::Tuple(
+                    self.parse_reference_type_list(parser_types::TypeList::Tuple)?,
+                )
             } else if self.peek_symbol('{') {
                 self.expect_symbol('{')?;
-                let mut fields = Vec::new();
-                while !self.peek_symbol('}') {
-                    let (field_visibility, field_attributes) =
-                        self.parse_visibility_and_attribute_list()?;
-                    let field_name = self.expect_ident()?;
-                    self.expect_symbol(':')?;
-                    let ty = self.parse_type_ref()?;
-                    fields.push(AstStructField {
-                        visibility: field_visibility,
-                        attributes: field_attributes,
-                        name: field_name,
-                        ty,
-                    });
-                    if self.peek_symbol(',') {
-                        self.expect_symbol(',')?;
-                    } else {
-                        break;
-                    }
-                }
+                let fields = self.parse_reference_declaration_fields()?;
                 self.expect_symbol('}')?;
                 AstEnumVariantKind::Struct(fields)
             } else {
@@ -135,15 +139,7 @@ impl Parser {
                 break;
             }
         }
-        self.expect_symbol('}')?;
-        Ok(AstEnumDef {
-            visibility,
-            attributes,
-            name,
-            generic_params,
-            where_bounds,
-            variants,
-        })
+        Ok(variants)
     }
 
     pub(super) fn parse_type_alias_item(&mut self) -> Result<AstTypeAlias, String> {
@@ -156,11 +152,7 @@ impl Parser {
         } else {
             Vec::new()
         };
-        let where_bounds = if self.peek_word("where") {
-            self.parse_where_predicate_list()?
-        } else {
-            Vec::new()
-        };
+        let where_bounds = self.parse_where_predicate_list()?;
         self.expect_symbol('=')?;
         let target = self.parse_type_ref()?;
         self.expect_symbol(';')?;
@@ -204,13 +196,7 @@ impl Parser {
         self.ensure_doc_only_attributes("trait method", &attributes)?;
         self.expect_word("fn")?;
         let name = self.expect_ident()?;
-        self.expect_symbol('(')?;
-        let params = if self.peek_symbol(')') {
-            Vec::new()
-        } else {
-            self.parse_param_list()?
-        };
-        self.expect_symbol(')')?;
+        let params = self.parse_function_params()?;
         let return_type = self.parse_optional_return_type()?;
         let default_body = if self.peek_symbol('{') {
             Some(self.parse_block_with_tail_expr()?)
@@ -237,11 +223,7 @@ impl Parser {
         let trait_name = self.parse_qualified_ident()?;
         self.expect_word("for")?;
         let for_type = self.parse_type_ref()?;
-        let where_bounds = if self.peek_word("where") {
-            self.parse_where_predicate_list()?
-        } else {
-            Vec::new()
-        };
+        let where_bounds = self.parse_where_predicate_list()?;
         self.expect_symbol('{')?;
         let mut methods = Vec::new();
         while !self.peek_symbol('}') {
@@ -272,13 +254,7 @@ impl Parser {
         }
         self.expect_word("fn")?;
         let name = self.expect_ident()?;
-        self.expect_symbol('(')?;
-        let params = if self.peek_symbol(')') {
-            Vec::new()
-        } else {
-            self.parse_param_list()?
-        };
-        self.expect_symbol(')')?;
+        let params = self.parse_function_params()?;
         let return_type = self.parse_optional_return_type()?;
         let body = self.parse_block_with_tail_expr()?;
         Ok(AstImplMethod {
@@ -466,19 +442,9 @@ impl Parser {
                 label
             }
         });
-        self.expect_symbol('(')?;
-        let params = if self.peek_symbol(')') {
-            Vec::new()
-        } else {
-            self.parse_param_list()?
-        };
-        self.expect_symbol(')')?;
+        let params = self.parse_function_params()?;
         let return_type = self.parse_optional_return_type()?;
-        let where_bounds = if self.peek_word("where") {
-            self.parse_where_predicate_list()?
-        } else {
-            Vec::new()
-        };
+        let where_bounds = self.parse_where_predicate_list()?;
         let body = self.parse_block_with_tail_expr()?;
 
         Ok(AstFunction {

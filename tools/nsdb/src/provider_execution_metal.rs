@@ -187,7 +187,11 @@ fn execute(
                     .lines()
                     .filter(|line| line.starts_with("metal_pool="))
                 {
-                    eprintln!("nuis: {line}");
+                    // The window and the provider share stderr across processes.
+                    use std::io::Write;
+                    let _ = std::io::stderr()
+                        .lock()
+                        .write_all(format!("nuis: {line}\n").as_bytes());
                 }
             }
             draw

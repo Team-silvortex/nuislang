@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nuis_semantics::model::{
-    AstDestructureBinding, AstDestructureField, AstExpr, AstFunction, AstGenericParam, AstImplDef,
-    AstMatchArm, AstStmt, AstStructDef, AstTypeRef,
+    AstDestructureBinding, AstDestructureField, AstExpr, AstFunction, AstImplDef, AstMatchArm,
+    AstStmt, AstStructDef, AstTypeRef,
 };
 
 use super::lambda_expansion_expr::{rewrite_lambda_expr, LambdaExprRewriteInput};
@@ -16,7 +16,6 @@ use super::lambda_expansion_types::{
 pub(super) struct ExpandLambdaBlockInput<'a> {
     pub(super) body: &'a [AstStmt],
     pub(super) current_return_type: Option<&'a AstTypeRef>,
-    pub(super) inherited_generic_params: &'a [AstGenericParam],
     pub(super) lambda_aliases: &'a BTreeMap<String, LambdaBinding>,
     pub(super) visible_locals: &'a BTreeSet<String>,
     pub(super) visible_local_types: &'a BTreeMap<String, AstTypeRef>,
@@ -24,7 +23,7 @@ pub(super) struct ExpandLambdaBlockInput<'a> {
     pub(super) visible_structs: &'a BTreeMap<String, AstStructDef>,
     pub(super) module_const_names: &'a BTreeSet<String>,
     pub(super) module_function_table: &'a BTreeMap<String, AstFunction>,
-    pub(super) owning_function_name: &'a str,
+    pub(super) owner: &'a AstFunction,
     pub(super) counter: &'a mut usize,
     pub(super) synthesized: &'a mut Vec<AstFunction>,
 }
@@ -48,7 +47,6 @@ fn expand_lambda_block_inner(
     let ExpandLambdaBlockInput {
         body,
         current_return_type,
-        inherited_generic_params,
         lambda_aliases,
         visible_locals,
         visible_local_types,
@@ -56,7 +54,7 @@ fn expand_lambda_block_inner(
         visible_structs,
         module_const_names,
         module_function_table,
-        owning_function_name,
+        owner,
         counter,
         synthesized,
     } = input;
@@ -69,14 +67,13 @@ fn expand_lambda_block_inner(
             rewrite_lambda_expr(LambdaExprRewriteInput {
                 expr: $expr,
                 expected_expr_type: $expected,
-                inherited_generic_params,
                 lambda_aliases: &aliases,
                 visible_locals: &locals,
                 visible_local_types: &local_types,
                 module_impls,
                 module_const_names,
                 module_function_table,
-                owning_function_name,
+                owner,
                 counter,
                 synthesized,
             })
@@ -101,7 +98,6 @@ fn expand_lambda_block_inner(
                     params,
                     return_type: &effective_return_type,
                     body,
-                    inherited_generic_params,
                     lambda_aliases: &aliases,
                     outer_locals: &locals,
                     outer_local_types: &local_types,
@@ -109,7 +105,7 @@ fn expand_lambda_block_inner(
                     visible_structs,
                     module_const_names,
                     module_function_table,
-                    owning_function_name,
+                    owner,
                     counter,
                     synthesized,
                 })
@@ -317,7 +313,6 @@ fn expand_lambda_block_inner(
                 then_body: expand_lambda_block(ExpandLambdaBlockInput {
                     body: then_body,
                     current_return_type,
-                    inherited_generic_params,
                     lambda_aliases: &aliases,
                     visible_locals: &locals,
                     visible_local_types: &local_types,
@@ -325,14 +320,13 @@ fn expand_lambda_block_inner(
                     visible_structs,
                     module_const_names,
                     module_function_table,
-                    owning_function_name,
+                    owner,
                     counter,
                     synthesized,
                 })?,
                 else_body: expand_lambda_block(ExpandLambdaBlockInput {
                     body: else_body,
                     current_return_type,
-                    inherited_generic_params,
                     lambda_aliases: &aliases,
                     visible_locals: &locals,
                     visible_local_types: &local_types,
@@ -340,7 +334,7 @@ fn expand_lambda_block_inner(
                     visible_structs,
                     module_const_names,
                     module_function_table,
-                    owning_function_name,
+                    owner,
                     counter,
                     synthesized,
                 })?,
@@ -360,7 +354,6 @@ fn expand_lambda_block_inner(
                             body: expand_lambda_block(ExpandLambdaBlockInput {
                                 body: &arm.body,
                                 current_return_type,
-                                inherited_generic_params,
                                 lambda_aliases: &aliases,
                                 visible_locals: &locals,
                                 visible_local_types: &local_types,
@@ -368,7 +361,7 @@ fn expand_lambda_block_inner(
                                 visible_structs,
                                 module_const_names,
                                 module_function_table,
-                                owning_function_name,
+                                owner,
                                 counter,
                                 synthesized,
                             })?,
@@ -381,7 +374,6 @@ fn expand_lambda_block_inner(
                 body: expand_lambda_block(ExpandLambdaBlockInput {
                     body,
                     current_return_type,
-                    inherited_generic_params,
                     lambda_aliases: &aliases,
                     visible_locals: &locals,
                     visible_local_types: &local_types,
@@ -389,7 +381,7 @@ fn expand_lambda_block_inner(
                     visible_structs,
                     module_const_names,
                     module_function_table,
-                    owning_function_name,
+                    owner,
                     counter,
                     synthesized,
                 })?,

@@ -47,13 +47,7 @@ impl Parser {
         let host_symbol = self.parse_extern_host_symbol()?;
         self.expect_word("fn")?;
         let name = self.expect_ident()?;
-        self.expect_symbol('(')?;
-        let params = if self.peek_symbol(')') {
-            Vec::new()
-        } else {
-            self.parse_param_list()?
-        };
-        self.expect_symbol(')')?;
+        let params = self.parse_function_params()?;
         self.expect_arrow()?;
         let return_type = self.parse_type_ref()?;
         self.expect_symbol(';')?;

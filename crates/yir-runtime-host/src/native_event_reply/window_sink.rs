@@ -11,7 +11,7 @@ use yir_core::buffer_pool::{BufferPool, ReturnTicket};
 
 fn trace(seq: usize, event: &str) {
     if std::env::var_os("NUIS_TRACE_WINDOW_POOL").as_deref() == Some(std::ffi::OsStr::new("1")) {
-        eprintln!("nuis: window_pool={event} seq={seq}");
+        crate::session_trace::emit(format_args!("window_pool={event} seq={seq}"));
     }
 }
 

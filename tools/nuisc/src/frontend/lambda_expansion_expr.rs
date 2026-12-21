@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use nuis_semantics::model::{
-    AstExpr, AstFunction, AstGenericParam, AstImplDef, AstMatchArm, AstTypeRef,
-};
+use nuis_semantics::model::{AstExpr, AstFunction, AstImplDef, AstMatchArm, AstTypeRef};
 
 use super::lambda_expansion_block::{expand_lambda_result_block, ExpandLambdaBlockInput};
 use super::lambda_expansion_synth::{
@@ -16,14 +14,13 @@ use super::lambda_expansion_types::{build_lambda_binding_value, build_lambda_cal
 pub(super) struct LambdaExprRewriteInput<'a> {
     pub(super) expr: &'a AstExpr,
     pub(super) expected_expr_type: Option<&'a AstTypeRef>,
-    pub(super) inherited_generic_params: &'a [AstGenericParam],
     pub(super) lambda_aliases: &'a BTreeMap<String, LambdaBinding>,
     pub(super) visible_locals: &'a BTreeSet<String>,
     pub(super) visible_local_types: &'a BTreeMap<String, AstTypeRef>,
     pub(super) module_impls: &'a [AstImplDef],
     pub(super) module_const_names: &'a BTreeSet<String>,
     pub(super) module_function_table: &'a BTreeMap<String, AstFunction>,
-    pub(super) owning_function_name: &'a str,
+    pub(super) owner: &'a AstFunction,
     pub(super) counter: &'a mut usize,
     pub(super) synthesized: &'a mut Vec<AstFunction>,
 }
@@ -32,14 +29,13 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
     let LambdaExprRewriteInput {
         expr,
         expected_expr_type,
-        inherited_generic_params,
         lambda_aliases,
         visible_locals,
         visible_local_types,
         module_impls,
         module_const_names,
         module_function_table,
-        owning_function_name,
+        owner,
         counter,
         synthesized,
     } = input;
@@ -48,14 +44,13 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
             rewrite_lambda_expr(LambdaExprRewriteInput {
                 expr: $expr,
                 expected_expr_type: $expected,
-                inherited_generic_params,
                 lambda_aliases,
                 visible_locals,
                 visible_local_types,
                 module_impls,
                 module_const_names,
                 module_function_table,
-                owning_function_name,
+                owner,
                 counter,
                 synthesized,
             })
@@ -80,7 +75,6 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
             then_body: expand_lambda_result_block(ExpandLambdaBlockInput {
                 body: then_body,
                 current_return_type: expected_expr_type,
-                inherited_generic_params,
                 lambda_aliases,
                 visible_locals,
                 visible_local_types,
@@ -88,14 +82,13 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                 visible_structs: &BTreeMap::new(),
                 module_const_names,
                 module_function_table,
-                owning_function_name,
+                owner,
                 counter,
                 synthesized,
             })?,
             else_body: expand_lambda_result_block(ExpandLambdaBlockInput {
                 body: else_body,
                 current_return_type: expected_expr_type,
-                inherited_generic_params,
                 lambda_aliases,
                 visible_locals,
                 visible_local_types,
@@ -103,7 +96,7 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                 visible_structs: &BTreeMap::new(),
                 module_const_names,
                 module_function_table,
-                owning_function_name,
+                owner,
                 counter,
                 synthesized,
             })?,
@@ -122,7 +115,6 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                         body: expand_lambda_result_block(ExpandLambdaBlockInput {
                             body: &arm.body,
                             current_return_type: expected_expr_type,
-                            inherited_generic_params,
                             lambda_aliases,
                             visible_locals,
                             visible_local_types,
@@ -130,7 +122,7 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                             visible_structs: &BTreeMap::new(),
                             module_const_names,
                             module_function_table,
-                            owning_function_name,
+                            owner,
                             counter,
                             synthesized,
                         })?,
@@ -147,7 +139,6 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                 params,
                 return_type,
                 body,
-                inherited_generic_params,
                 lambda_aliases,
                 outer_locals: visible_locals,
                 outer_local_types: visible_local_types,
@@ -155,7 +146,7 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                 visible_structs: &BTreeMap::new(),
                 module_const_names,
                 module_function_table,
-                owning_function_name,
+                owner,
                 counter,
                 synthesized,
             })?;
@@ -178,7 +169,6 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                         params,
                         return_type,
                         body,
-                        inherited_generic_params,
                         lambda_aliases,
                         outer_locals: visible_locals,
                         outer_local_types: visible_local_types,
@@ -186,7 +176,7 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                         visible_structs: &BTreeMap::new(),
                         module_const_names,
                         module_function_table,
-                        owning_function_name,
+                        owner,
                         counter,
                         synthesized,
                     })?;
@@ -249,7 +239,6 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                                         .to_owned()
                                 })?,
                                 body,
-                                inherited_generic_params,
                                 lambda_aliases,
                                 outer_locals: visible_locals,
                                 outer_local_types: visible_local_types,
@@ -257,7 +246,7 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                                 visible_structs: &BTreeMap::new(),
                                 module_const_names,
                                 module_function_table,
-                                owning_function_name,
+                                owner,
                                 counter,
                                 synthesized,
                             },
@@ -318,7 +307,6 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                                         .to_owned()
                                 })?,
                                 body,
-                                inherited_generic_params,
                                 lambda_aliases,
                                 outer_locals: visible_locals,
                                 outer_local_types: visible_local_types,
@@ -326,7 +314,7 @@ pub(super) fn rewrite_lambda_expr(input: LambdaExprRewriteInput<'_>) -> Result<A
                                 visible_structs: &BTreeMap::new(),
                                 module_const_names,
                                 module_function_table,
-                                owning_function_name,
+                                owner,
                                 counter,
                                 synthesized,
                             },

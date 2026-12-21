@@ -1,0 +1,43 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  struct Empty {}
+  @packet pub struct Size {
+    /// Horizontal size.
+    pub @packet_field width: i64,
+    @packet_field pub height: i64,
+  }
+  pub struct Envelope<T, U> {
+    /// Primary payload.
+    pub value: T,
+    offset: U
+  }
+  struct Job { payload: Envelope<Size, i64>, }
+  enum Operation<T> {
+    Idle,
+    Move(i64, i64),
+    Paint {
+      /// Color index.
+      pub data: T,
+      id: i64,
+    },
+    Clear {},
+  }
+
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let size: Size = Size { height: n + 2, width: n + 4 };
+    let message: Envelope<Size, i64> = Envelope<Size, i64> { offset: n, value: size };
+    let job: Job = Job { payload: message };
+    let op: Operation<i64> = Operation.Paint {
+      id: job.payload.offset,
+      data: job.payload.value.width * 10 + job.payload.value.height,
+    };
+    match op {
+      Operation.Paint { data: color, id: index } => {
+        return color + 2 * index;
+      }
+      _ => { return 99; }
+    }
+  }
+}

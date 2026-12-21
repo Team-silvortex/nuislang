@@ -1,0 +1,4 @@
+name = "declaration_import"
+version = "0.1.0"
+entry = "main.ns"
+modules = ["main.ns", "shapes.ns"]

@@ -1,0 +1,47 @@
+/// Angle brackets in a declaration introduce names and optional bounds.
+/// In a type or after an expression name they introduce complete types.
+/// Each nested list starts at action 0 with one symbol (-1 for non-symbols).
+mod cpu Main {
+  @export(name = "nuis_generic_parameter_step_v1")
+  fn generic_parameter_step_v1(previous: i64, symbol: i64) -> i64 {
+    if previous == 0 || previous == 5 { return 1; } // require a name
+    if previous == 2 || previous == 4 { return 3; } // require a bound
+    if previous != 1 && previous != 3 { return -1; }
+    if previous == 1 && symbol == 58 { return 2; } // ':'
+    if previous == 3 && symbol == 43 { return 4; } // '+'
+    if symbol == 44 { return 5; } // comma
+    return 6; // require '>'
+  }
+
+  @export(name = "nuis_type_list_step_v1")
+  fn type_list_step_v1(tuple: i64, previous: i64, symbol: i64) -> i64 {
+    if tuple < 0 || tuple > 1 { return -1; }
+    if previous == 1 {
+      if symbol == 44 { return 2; } // comma
+      return 3; // require this list's closer
+    }
+    if previous != 0 && previous != 2 { return -1; }
+    if tuple == 1 && symbol == 41 {
+      if previous == 0 { return 4; } // ()
+      return 5; // (T,)
+    }
+    return 1; // even '>' must go through the required type in <> or <T,>
+  }
+
+  trait First {}
+  trait Second {}
+  impl First for i64 {}
+  impl Second for i64 {}
+  struct Pair<A: First + Second, B> { left: A, right: B }
+  enum Event<T> { Idle(), Data(T, i64,), End(T) }
+
+  fn main() -> i64 {
+    let p: Pair<i64, (i64, i64,)> = Pair<i64, (i64, i64,)> { left: 1, right: (2, 41) };
+    if generic_parameter_step_v1(3, 43) != 4 { return 1; }
+    if type_list_step_v1(0, 2, 62) != 1 { return 2; }
+    match p.right {
+      (previous, symbol) => { return type_list_step_v1(p.left, previous, symbol) - 5; }
+      _ => { return 3; }
+    }
+  }
+}

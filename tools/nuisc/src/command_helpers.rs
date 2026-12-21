@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::{aot, pipeline, project, registry};
+use crate::{aot, pipeline, project};
 
 pub(crate) const NUSTAR_REGISTRY_ROOT: &str = "nustar-packages";
 
@@ -142,21 +142,12 @@ pub(crate) fn print_project_context(resolved: &pipeline::ResolvedCompileInput) {
     }
 }
 
-pub(crate) fn print_required_nustar_context(
-    artifacts: pipeline::PipelineArtifactView<'_>,
-) -> Result<(), String> {
-    let required =
-        registry::load_required_manifests(Path::new(NUSTAR_REGISTRY_ROOT), artifacts.yir)?;
-    registry::validate_unit_binding(&required, &artifacts.ast.domain, &artifacts.ast.unit)?;
+pub(crate) fn print_loaded_nustar_context(artifacts: pipeline::PipelineArtifactView<'_>) {
+    // Lowering can leave no YIR ops in the validated source domain.
     eprintln!(
         "nuisc: lazily loaded nustar = {}",
-        required
-            .iter()
-            .map(|manifest| manifest.package_id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
+        artifacts.loaded_nustar.join(", ")
     );
-    Ok(())
 }
 
 pub(crate) fn print_compiler_checkpoint(artifacts: pipeline::PipelineArtifactView<'_>) {

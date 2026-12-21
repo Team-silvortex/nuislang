@@ -1,0 +1,21 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  enum Packet<T> { Empty, Item { value: T } }
+
+  /// Read a live Node through a tuple while the qualified reference is absent.
+  fn weigh(pending: ref Packet.Item<(i64, ref Node?,)>?, pair: (ref Node, i64,)) -> i64 {
+    if pending { return 98; }
+    match pair {
+      (head, scale) => { return *head * 8 + scale * 3; }
+      _ => { return 99; }
+    }
+  }
+
+  fn main() -> i64 {
+    let n = host_argv_count();
+    let nil: ref Node? = null();
+    let node: ref Node = alloc_node(n + 4, nil);
+    let pending: ref Packet.Item<(i64, ref Node?,)>? = null();
+    return weigh(pending, (node, n + 2));
+  }
+}

@@ -1,0 +1,39 @@
+/// One type at a time. Token is a symbol, -2 for the word "ref", or
+/// -1 for anything else (including EOF). Nested lists start fresh.
+mod cpu Main {
+  @export(name = "nuis_type_reference_step_v1")
+  fn type_reference_step_v1(previous: i64, token: i64) -> i64 {
+    const prefix: i64 = 1;
+    const name: i64 = 2;
+    const dot: i64 = 3;
+    const segment: i64 = 4;
+    const arguments: i64 = 5;
+    const tuple: i64 = 6;
+    const optional: i64 = 7;
+    const finish: i64 = 8;
+
+    if previous == 0 && token == -2 { return prefix; }
+    if previous == 0 || previous == prefix {
+      if token == 40 { return tuple; } // '('
+      return name;
+    }
+    if previous == dot { return segment; } // even "ref" is a name here
+    let path = previous == name || previous == segment;
+    if path && token == 46 { return dot; }
+    if path && token == 60 { return arguments; } // '<'
+    if !path && previous != arguments && previous != tuple { return -1; }
+    if token == 63 { return optional; } // consume exactly one '?'
+    return finish;
+  }
+
+  enum Step<T> { Idle, Input { value: T } }
+  fn main() -> i64 {
+    let pending: ref Step.Input<(i64, ref Node?,)>? = null();
+    if pending { return 1; }
+    if type_reference_step_v1(0, -2) != 1 { return 2; }
+    if type_reference_step_v1(3, -2) != 4 { return 3; }
+    if type_reference_step_v1(5, 63) != 7 { return 4; }
+    if type_reference_step_v1(6, 60) != 8 { return 5; }
+    return 0;
+  }
+}

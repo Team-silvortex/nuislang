@@ -117,6 +117,55 @@ fn manifest_selected_headless_check_dump_and_inspection_skip_llvm() {
 }
 
 #[test]
+fn literal_field_inspection_keeps_the_source_unit_and_lowered_domain_distinct() {
+    let fixture = include_str!("../../../scripts/bootstrap/fixtures/literal_fields.ns");
+    let project = Project::new(None, fixture);
+    let input = project.0.join("main.ns");
+    let check = success(&run(&input, &["check"]));
+    let loaded = "official.cffi, official.cpu";
+    assert!(
+        check.contains(&format!("loaded_nustar: {loaded}")),
+        "{check}"
+    );
+    for command in ["dump-nir", "dump-yir"] {
+        let output = run(&input, &[command]);
+        let dump = success(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("lazily loaded nustar = {loaded}")),
+            "{stderr}"
+        );
+        assert!(!dump.is_empty());
+        assert!(!dump.contains("lazily loaded nustar"));
+    }
+    let plan = success(&run(&input, &["bindings"]));
+    let (source, lowered) = plan.split_once("package: official.cpu\n").unwrap();
+    assert!(source.contains("package: official.cffi\n"));
+    assert!(source.contains("  bound_unit: Main\n"));
+    assert!(source.contains("  matched_ops: <none>\n"));
+    assert!(lowered.contains("  matched_ops: cpu."));
+    assert!(!lowered.contains("  bound_unit:"));
+
+    fs::write(
+        &input,
+        fixture.replace("mod cffi Main", "mod cffi UnknownUnit"),
+    )
+    .unwrap();
+    for command in ["check", "dump-ast", "dump-nir", "dump-yir", "bindings"] {
+        let output = run(&input, &[command]);
+        assert!(
+            !output.status.success() && output.stdout.is_empty(),
+            "{command}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("unit `UnknownUnit` is not registered"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn headless_pipeline_report_does_not_claim_native_readiness() {
     let project = Project::new(Some("headless-aot-bundle"), SOURCE);
     let resolved = nuisc::pipeline::resolve_compile_input(&project.0).unwrap();

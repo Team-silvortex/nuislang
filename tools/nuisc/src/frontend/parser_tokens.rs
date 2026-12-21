@@ -50,8 +50,15 @@ impl Parser {
         }
     }
 
+    pub(super) fn current_symbol(&self) -> Option<char> {
+        match self.tokens.get(self.cursor) {
+            Some(Token::Symbol(c)) => Some(*c),
+            _ => None,
+        }
+    }
+
     pub(super) fn peek_symbol(&self, expected: char) -> bool {
-        matches!(self.tokens.get(self.cursor), Some(Token::Symbol(actual)) if *actual == expected)
+        self.current_symbol() == Some(expected)
     }
 
     pub(super) fn peek_word(&self, expected: &str) -> bool {

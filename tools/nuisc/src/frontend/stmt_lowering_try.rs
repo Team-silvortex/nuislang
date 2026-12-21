@@ -45,6 +45,23 @@ pub(super) struct TryStmtExpansionInput<'a> {
     pub(super) context: TryStmtExpansionContext<'a>,
 }
 
+// Walk only the receiver spine. Arguments following a receiver must stay
+// inside its success continuation, not move in front of earlier effects.
+pub(super) fn postfix_has_try(mut receiver: &super::AstExpr) -> bool {
+    use super::AstExpr;
+    loop {
+        receiver = match receiver {
+            AstExpr::Try(_) => return true,
+            AstExpr::FieldAccess { base, .. } => base,
+            AstExpr::MethodCall { receiver, .. } => receiver,
+            AstExpr::Call { callee, args, .. } if callee == "load_at" && args.len() == 2 => {
+                &args[0]
+            }
+            _ => return false,
+        };
+    }
+}
+
 pub(super) fn expand_try_stmt(
     input: TryStmtExpansionInput<'_>,
 ) -> Result<Option<Vec<AstStmt>>, String> {
@@ -80,6 +97,11 @@ pub(super) fn expand_try_stmt(
         _ => return Ok(None),
     };
 
+    // Expand an earlier receiver first. Its Ok arm will re-enter this
+    // direct consumer with a typed payload in place of that receiver.
+    if postfix_has_try(inner) {
+        return Ok(None);
+    }
     let function_result_ty =
         current_function_result_type(context.return_type, context.type_aliases)?;
     let lowered_inner = lower_expr_with_async(ExprWithAsyncInput {

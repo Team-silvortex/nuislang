@@ -1,6 +1,68 @@
 use super::*;
 
 #[test]
+fn lifted_lambdas_keep_only_their_owners_generic_environment() {
+    let original = parse_nuis_ast(
+        r#"
+        mod cpu Main {
+          fn first<T: A, U>(x: T) -> T where T: B + C, U: D, T: E, {
+            let left = |v: T| -> T { return v; };
+            let right = |v: T| -> T { return v; };
+            return left(right(x));
+          }
+          fn second<T>(x: T) -> T {
+            let local = |v: T| -> T { return v; };
+            return local(x);
+          }
+        }
+        "#,
+    )
+    .unwrap();
+    let expanded = crate::frontend::expand_module_lambdas(&original).unwrap();
+    for (owner, count) in original.functions.iter().zip([2, 1]) {
+        let prefix = format!("__lambda_{}_", owner.name);
+        let helpers = expanded
+            .functions
+            .iter()
+            .filter(|function| function.name.starts_with(&prefix))
+            .collect::<Vec<_>>();
+        assert_eq!(helpers.len(), count);
+        for helper in helpers {
+            assert_eq!(helper.generic_params, owner.generic_params);
+            assert_eq!(helper.where_bounds, owner.where_bounds);
+        }
+    }
+}
+
+#[test]
+fn lambda_method_needs_the_receivers_own_where_bound() {
+    let source = r#"
+        mod cpu Main {
+          trait Combine { fn combine(a: Self, b: Self) -> Self; }
+          impl Combine for i64 {
+            fn combine(a: i64, b: i64) -> i64 { return a * 10 - b; }
+          }
+          fn mix<T, U>(a: T, b: T, unused: U) -> T where T: Combine {
+            let f = |x: T, y: T, other: U| -> T { return x.combine(y); };
+            return f(a, b, unused);
+          }
+          fn main() -> i64 { return mix<i64, i64>(5, 2, 1); }
+        }
+    "#;
+    parse_nuis_module(source).unwrap();
+    for clause in ["", "where U: Combine"] {
+        let invalid = source.replace("where T: Combine", clause);
+        let error = parse_nuis_module(&invalid).unwrap_err();
+        assert!(
+            error.contains(
+                "calls method `combine` on generic parameter `T` without required bound `Combine`"
+            ),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn rejects_generic_lambda_method_call_without_required_bound() {
     let error = parse_nuis_module(
         r#"

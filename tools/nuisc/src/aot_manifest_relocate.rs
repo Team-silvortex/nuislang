@@ -33,6 +33,15 @@ pub fn render_relocated_unpacked_build_manifest(
     let mut artifacts = if bound {
         crate::aot_application_bundle::restore_sources(source, output_dir, &artifact.binary_name)?
     } else {
+        // A runtime-only image cannot validate a lock by reading the build host.
+        // Reject an incomplete pair before omitting the build-only references.
+        let lock = parse_optional_toml_string(source, "galaxy_resolution_lock");
+        let digest = parse_optional_toml_string(source, "galaxy_resolution_sha256");
+        if lock.is_some() != digest.is_some() {
+            return Err(
+                "expected galaxy_resolution_lock and galaxy_resolution_sha256 together".into(),
+            );
+        }
         Vec::new()
     };
     let mut out = String::with_capacity(source.len() + 4096);
@@ -120,19 +129,32 @@ pub fn render_relocated_unpacked_build_manifest(
         }
         if let Some((key, _)) = line.split_once('=') {
             let key = key.trim();
+            // Only checkpoint-bound bundles restore the metadata sidecars.
+            // Do not make a standalone executable depend on the old build tree.
+            let metadata = crate::aot_application_bundle::METADATA
+                .iter()
+                .find(|(candidate, _, _)| *candidate == key);
+            if !bound
+                && (metadata.is_some()
+                    || matches!(
+                        key,
+                        "doc_index_module_count"
+                            | "doc_index_documented_item_count"
+                            | "galaxy_resolution_sha256"
+                    ))
+            {
+                continue;
+            }
             let relocated = match key {
                 "output_dir" => Some(output_dir),
                 "clock_protocol_path" => clock_path.as_deref(),
                 "hetero_calculate_plan_path" => plan_path.as_deref(),
-                _ => crate::aot_application_bundle::METADATA
-                    .iter()
-                    .find(|(candidate, _, _)| *candidate == key)
-                    .and_then(|(_, kind, _)| {
-                        artifacts
-                            .iter()
-                            .find(|(candidate, _)| candidate == kind)
-                            .map(|(_, path)| path.as_path())
-                    }),
+                _ => metadata.and_then(|(_, kind, _)| {
+                    artifacts
+                        .iter()
+                        .find(|(candidate, _)| candidate == kind)
+                        .map(|(_, path)| path.as_path())
+                }),
             };
             if let Some(value) = relocated {
                 writeln!(

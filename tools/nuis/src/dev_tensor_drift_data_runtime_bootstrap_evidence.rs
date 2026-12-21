@@ -107,6 +107,10 @@ pub(crate) const DEV_TENSOR_RUNTIME_BOOTSTRAP_EVIDENCE_DRIFT_CHECKS:
         path: "tools/nuis/src/bootstrap_candidate_build.rs",
         required_patterns: &[
             "handle_bootstrap_candidate_build",
+            "parse_nuis_ast_with_token_stream",
+            "compile_to_verified_yir",
+            "CompilerStageKind::Nir => nir.as_bytes()",
+            "CompilerStageKind::Yir => yir.as_bytes()",
             "run_candidate_adapter",
             "build_compiler_stage_transformations",
             "materialize_compiler_stage_transformation_payloads",
@@ -118,6 +122,15 @@ pub(crate) const DEV_TENSOR_RUNTIME_BOOTSTRAP_EVIDENCE_DRIFT_CHECKS:
             "build_compiler_candidate_production",
             "BootstrapDiff",
             "equivalent-awaiting-authorization",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "nuis-compiler-candidate-project-rebuild-regression",
+        path: "tools/nuis/src/bootstrap_candidate_handoff_tests.rs",
+        required_patterns: &[
+            "accepted drift in a helper while reusing a candidate directory",
+            "candidate_entry_rejects_a_different_verified_yir_even_with_matching_nir",
+            "candidate_entry_rejects_a_different_token_encoding_of_the_same_symbols",
         ],
     },
     DevTensorDriftCheckSpec {

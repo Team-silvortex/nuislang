@@ -90,6 +90,28 @@ arithmetic_markers=()
 for op in xor add sub mul div rem; do
     arithmetic_markers+=("expression-parse: selected nuis/arithmetic_op_v1 $op")
 done
+infix_markers=()
+for action in shift reduce-tie reduce-tighter; do
+    infix_markers+=("expression-parse: selected nuis/infix_step_v1 $action")
+done
+showcase_postfix_markers=()
+for action in stop member index try; do
+    showcase_postfix_markers+=("expression-parse: selected nuis/postfix_step_v1 $action")
+done
+for action in field qualified method; do
+    showcase_postfix_markers+=("expression-parse: selected nuis/postfix_member_v1 $action")
+done
+for action in empty first next finish; do
+    showcase_postfix_markers+=("expression-parse: selected nuis/postfix_argument_v1 $action")
+done
+postfix_markers=("${showcase_postfix_markers[@]}")
+for action in call invoke literal; do
+    postfix_markers+=("expression-parse: selected nuis/postfix_step_v1 $action")
+done
+literal_field_markers=()
+for action in name colon value comma empty finish trailing; do
+    literal_field_markers+=("expression-parse: selected nuis/literal_field_step_v1 $action")
+done
 unary_markers=()
 for op in not neg deref; do
     unary_markers+=("expression-parse: selected nuis/unary_op_v1 $op")
@@ -135,7 +157,7 @@ build() {
     cold_compile "$compiler" "$dir"
     if [[ "$lane" == candidate* ]]; then
         require_native "$dir"
-    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$dir/log"; then
+    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement|declaration|type)-parse):' "$dir/log"; then
         echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
         return 1
     fi
@@ -168,6 +190,12 @@ cp "$root/tools/nuisc/components/comparison_op.ns" "$work/comparisons.ns"
 check_scanners "$2" "$work/comparisons.ns" "$single_comparison" "$paired_comparison" "${start_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/arithmetic_ops.ns" "$work/arithmetic.ns"
 check_scanners "$2" "$work/arithmetic.ns" "${arithmetic_markers[@]}" "$block_marker"
+cp "$root/scripts/bootstrap/fixtures/infix_order.ns" "$work/infix_order.ns"
+check_scanners "$2" "$work/infix_order.ns" "${infix_markers[@]}"
+cp "$root/scripts/bootstrap/fixtures/postfix_chain.ns" "$work/postfix_chain.ns"
+check_scanners "$2" "$work/postfix_chain.ns" "${postfix_markers[@]}"
+cp "$root/scripts/bootstrap/fixtures/literal_fields.ns" "$work/literal_fields.ns"
+check_scanners "$2" "$work/literal_fields.ns" "${literal_field_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/name_suffix.ns" "$work/names.ns"
 check_scanners "$2" "$work/names.ns" "${name_markers[@]}"
 cp "$root/scripts/bootstrap/fixtures/unary_ops.ns" "$work/unary.ns"
@@ -195,15 +223,17 @@ echo "token-scan: check used native scans and escape decoding without writing a 
 # A non-ASCII letter immediately after a full window must remain an error.
 printf 'mod cpu Main { fn main() -> i64 { return abcd\303\251; } }\n' >"$work/rejected.ns"
 check_rejection() {
-    if (unset NUISC_TRACE_TOKEN_HEX; "$1" check "$work/rejected.ns") >"$2" 2>&1; then
-        echo "accepted input that should report: $3" >&2
+    local rc=0 source=${4:-$work/rejected.ns}
+    (unset NUISC_TRACE_TOKEN_HEX; "$1" check "$source") >"$2" 2>&1 || rc=$?
+    if [[ $rc -ne 1 ]]; then
+        echo "expected rejection (exit 1), got $rc for: $3" >&2
         return 1
     fi
     grep -Fq "$3" "$2" || { cat "$2" >&2; return 1; }
 }
 compare_rejection() {
-    check_rejection "$1" "$work/reference.error" "$3"
-    check_rejection "$2" "$work/candidate.error" "$3"
+    check_rejection "$1" "$work/reference.error" "$3" "${4:-}"
+    check_rejection "$2" "$work/candidate.error" "$3" "${4:-}"
     cmp "$work/reference.error" "$work/candidate.error"
 }
 compare_rejection "$1" "$2" 'unexpected character'
@@ -232,6 +262,51 @@ compare_rejection "$1" "$2" 'expected `;`, found symbol `,`'
 # Valid type syntax followed by the wrong token must also rewind to comparison.
 printf '%s\n' 'mod cpu Main { fn main() -> i64 { return x < y > ; } }' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'found symbol `;`'
+printf '%s\n' 'mod cpu Main { fn main() -> bool { return a || b && c == d < e ^ f + g * h || ; } }' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'found symbol `;`'
+reject_postfix() {
+    printf 'mod cpu Main { fn main() -> i64 { return %s; } }\n' "$3" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" "$4"
+}
+reject_postfix "$1" "$2" 'fetch()?.' 'expected identifier, found symbol `;`'
+reject_postfix "$1" "$2" 'fetch()?.cells[]' 'found symbol `]`'
+reject_postfix "$1" "$2" 'fetch()?.cells[0' 'expected `]`, found symbol `;`'
+reject_postfix "$1" "$2" 'factory()(1' 'expected `)`, found symbol `;`'
+reject_postfix "$1" "$2" 'fetch()?.read(1 2)' 'expected `)`, found integer `2`'
+reject_postfix "$1" "$2" 'factory()(nested(),, 1)' 'found symbol `,`'
+reject_postfix "$1" "$2" 'fetch()?.read<i64>(1, )' 'found symbol `)`'
+reject_postfix "$1" "$2" 'fetch()?.cells[1].read<i64,>(1)' 'expected `;`, found symbol `,`'
+reject_postfix "$1" "$2" 'factory()(x).read<Box<i64>>(k)?.items[i + 1]?.value' 'only immediate lambda invocation'
+reject_postfix "$1" "$2" '1?' '`?` currently requires a `Result<Payload, Error>` operand'
+echo "expression-parse: ten postfix syntax and lowering diagnostics identical"
+reject_literal_fields() {
+    printf 'mod cpu Main { struct Pair { x: i64, y: i64 } fn main() -> i64 { let p: Pair = %s; return p.x; } }\n' "$3" >"$work/rejected.ns"
+    compare_rejection "$1" "$2" "$4"
+}
+reject_literal_fields "$1" "$2" 'Pair { , }' 'expected identifier, found symbol `,`'
+reject_literal_fields "$1" "$2" 'Pair { true: 1 }' 'expected identifier, found identifier `true`'
+reject_literal_fields "$1" "$2" 'Pair { x 1 }' 'expected `:`, found integer `1`'
+reject_literal_fields "$1" "$2" 'Pair<i64> { x: }' 'found symbol `}`'
+reject_literal_fields "$1" "$2" 'Pair { x: 1 y: 2 }' 'expected `}`, found identifier `y`'
+reject_literal_fields "$1" "$2" '(Ns.Pair) { x: 1,, y: 2 }' 'expected identifier, found symbol `,`'
+reject_literal_fields "$1" "$2" 'Pair { x: Cell { inner: 1, ], y: 2 }' 'expected identifier, found symbol `]`'
+reject_literal_fields "$1" "$2" 'Pair { x: f(1,), y: 2 }' 'found symbol `)`'
+reject_literal_fields "$1" "$2" 'Pair { x: 1, y: 2' 'expected `}`, found symbol `;`'
+reject_literal_fields "$1" "$2" 'Pair { x: 1, y: 2,' 'expected identifier, found symbol `;`'
+reject_literal_fields "$1" "$2" 'Pair { x: 1, x: 2 }' 'struct literal `Pair` duplicates field `x`'
+reject_literal_fields "$1" "$2" 'Pair { x: 1, z: 2 }' 'struct `Pair` has no field `z`'
+reject_literal_fields "$1" "$2" 'Pair {}' 'struct literal `Pair` must initialize all 2 field(s)'
+reject_literal_fields "$1" "$2" 'Pair { x: 1, }' 'struct literal `Pair` must initialize all 2 field(s)'
+echo "expression-parse: fourteen struct literal syntax and field diagnostics identical"
+# A different parse must not turn an unsupported nested effect into an eager call.
+printf '%s\n' 'mod cffi Main {' \
+    '  extern "c" fn host_stdout_write(text_handle: i64) -> i64;' \
+    '  @noinline fn emit(t: i64) -> bool { return host_stdout_write(t) > 0; }' \
+    '  fn main() -> i64 {' \
+    '    let flag: bool = emit(text_handle("A"));' \
+    '    if flag || !flag && emit(text_handle("P")) == 4 < 6 ^ 9 - 3 * 2 || emit(text_handle("X")) { return 17; }' \
+    '    return 1;' '  }' '}' >"$work/rejected.ns"
+compare_rejection "$1" "$2" 'short-circuit RHS requires guarded lowering'
 for symbol in '^' '+' '-' '*' '/' '%'; do
     printf 'mod cpu Main { fn main() -> i64 { return 1 %s ; } }\n' "$symbol" >"$work/rejected.ns"
     compare_rejection "$1" "$2" 'found symbol `;`'
@@ -300,7 +375,7 @@ build_standalone() {
         for scan in "$@"; do
             grep -Fxq "$scan" "$dir/log" || { echo "missing in $stem build: $scan" >&2; return 1; }
         done
-    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$dir/log"; then
+    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement|declaration|type)-parse):' "$dir/log"; then
         echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
         return 1
     fi
@@ -348,6 +423,83 @@ build_standalone "$1" arithmetic-stage0 arithmetic 23
 compare_handoffs "$work/arithmetic-stage0/out" "$work/arithmetic-candidate/out" arithmetic
 cmp "$work/arithmetic-stage0/out/arithmetic.ll" "$work/arithmetic-candidate/out/arithmetic.ll"
 echo "expression-parse: arithmetic and XOR handoffs and LLVM identical; both binaries returned 23"
+
+build_standalone "$2" infix-candidate infix_order 17 "${infix_markers[@]}"
+build_standalone "$1" infix-stage0 infix_order 17
+compare_handoffs "$work/infix-stage0/out" "$work/infix-candidate/out" infix_order
+cmp "$work/infix-stage0/out/infix_order.ll" "$work/infix-candidate/out/infix_order.ll"
+printf P >"$work/infix.expected"
+for lane in infix-candidate infix-stage0; do
+    dir="$work/$lane"
+    cmp "$work/infix.expected" "$dir/stdout"
+    rc=0
+    "$dir/out/infix_order" skip >"$dir/skip.stdout" || rc=$?
+    [[ $rc == 17 && ! -s "$dir/skip.stdout" ]] || { echo "$lane did not skip the write" >&2; exit 1; }
+done
+echo "expression-parse: seven infix levels, matching AST and LLVM; one P or no write, both returned 17"
+
+build_standalone "$2" postfix-candidate postfix_chain 17 "${postfix_markers[@]}"
+build_standalone "$1" postfix-stage0 postfix_chain 17
+compare_handoffs "$work/postfix-stage0/out" "$work/postfix-candidate/out" postfix_chain
+cmp "$work/postfix-stage0/out/postfix_chain.ll" "$work/postfix-candidate/out/postfix_chain.ll"
+grep -Fq 'load_at(fetch(data, n)?.refine(n)?.cells, position(n)).add(3).add(' "$work/postfix-stage0/out/postfix_chain.ast.txt"
+printf FRI >"$work/postfix.ok"
+printf F >"$work/postfix.err"
+printf FR >"$work/postfix.inner-err"
+for lane in postfix-candidate postfix-stage0; do
+    dir="$work/$lane"
+    cmp "$work/postfix.ok" "$dir/stdout"
+    rc=0
+    "$dir/out/postfix_chain" fail >"$dir/failure.stdout" || rc=$?
+    [[ $rc == 29 ]] || { echo "$lane failed to propagate Err(29): $rc" >&2; exit 1; }
+    cmp "$work/postfix.err" "$dir/failure.stdout"
+    rc=0
+    "$dir/out/postfix_chain" fail inner >"$dir/inner.stdout" || rc=$?
+    [[ $rc == 19 ]] || { echo "$lane failed to propagate Err(19): $rc" >&2; exit 1; }
+    cmp "$work/postfix.inner-err" "$dir/inner.stdout"
+done
+echo "expression-parse: postfix AST and LLVM identical; FRI returned 17, F returned 29 and FR returned 19 without indexing"
+
+build_standalone "$2" fields-candidate literal_fields 47 "${literal_field_markers[@]}"
+build_standalone "$1" fields-stage0 literal_fields 47
+compare_handoffs "$work/fields-stage0/out" "$work/fields-candidate/out" literal_fields
+cmp "$work/fields-stage0/out/literal_fields.ll" "$work/fields-candidate/out/literal_fields.ll"
+grep -Fq 'Pair { second: mark(text_handle("B"), 7), first: mark(text_handle("A"), 4) }' "$work/fields-stage0/out/literal_fields.ast.txt"
+# Only compile adds the CPU target contract, so compare dump-yir to dump-yir.
+for action in dump-ast dump-nir dump-yir bindings; do
+    "$1" "$action" "$work/literal_fields.ns" >"$work/fields-stage0/$action"
+    "$2" "$action" "$work/literal_fields.ns" >"$work/fields-candidate/$action"
+    cmp "$work/fields-stage0/$action" "$work/fields-candidate/$action"
+done
+grep -Fxq 'package: official.cffi' "$work/fields-stage0/bindings"
+grep -Fxq 'package: official.cpu' "$work/fields-stage0/bindings"
+printf BA >"$work/fields.expected"
+for lane in fields-candidate fields-stage0; do
+    dir="$work/$lane"
+    cmp "$dir/dump-ast" "$dir/out/literal_fields.ast.txt"
+    cmp "$dir/dump-nir" "$dir/out/literal_fields.nir.txt"
+    cmp "$work/fields.expected" "$dir/stdout"
+    rc=0
+    "$dir/out/literal_fields" skip >"$dir/skip.stdout" || rc=$?
+    [[ $rc -eq 13 && ! -s "$dir/skip.stdout" ]] || { echo "unexpected literal field effects on skip" >&2; exit 1; }
+done
+echo "expression-parse: literal fields match AST and LLVM; BA returned 47, skip returned 13 without evaluating fields"
+
+# shellcheck source=bootstrap/declaration-fields.sh
+source "$root/scripts/bootstrap/declaration-fields.sh"
+check_declaration_fields "$1" "$2"
+# shellcheck source=bootstrap/type-lists.sh
+source "$root/scripts/bootstrap/type-lists.sh"
+check_type_lists "$1" "$2"
+# shellcheck source=bootstrap/signature-lists.sh
+source "$root/scripts/bootstrap/signature-lists.sh"
+check_signature_lists "$1" "$2"
+# shellcheck source=bootstrap/type-reference.sh
+source "$root/scripts/bootstrap/type-reference.sh"
+check_type_references "$1" "$2"
+# shellcheck source=bootstrap/enum-variants.sh
+source "$root/scripts/bootstrap/enum-variants.sh"
+check_enum_variants "$1" "$2"
 
 build_standalone "$2" names-candidate names 13 "${name_markers[@]}"
 build_standalone "$1" names-stage0 names 13
@@ -431,12 +583,25 @@ compare_showcase_pair() {
     require_native "$dir"
     grep -Fxq "$quote_marker" "$dir/log" || { echo "no native quote scan in showcase build" >&2; exit 1; }
     grep -Fxq "$single_comparison" "$dir/log" || { echo "no native comparison recognized in showcase build" >&2; exit 1; }
-    for expected in "$equal_marker" "$unequal_marker" "$and_marker" "$or_marker"; do
+    for expected in "$equal_marker" "$unequal_marker" "$and_marker" "$or_marker" \
+            "${infix_markers[@]}" "${showcase_postfix_markers[@]}" \
+            'declaration-parse: selected nuis/declaration_field_step_v1 type' \
+            'declaration-parse: selected nuis/declaration_field_step_v1 comma' \
+            "$enum_variant_marker name" "$enum_variant_marker unit" \
+            "$enum_variant_marker comma" "$enum_variant_marker finish" \
+            "${function_param_markers[@]}" \
+            'type-parse: selected nuis/generic_parameter_step_v1 bound' \
+            'type-parse: selected nuis/type_list_step_v1 arguments type' \
+            'type-parse: selected nuis/type_list_step_v1 tuple finish' \
+            "$type_reference_marker ref" "$type_reference_marker name" \
+            "$type_reference_marker arguments" "$type_reference_marker tuple" "$type_reference_marker finish" \
+            'expression-parse: selected nuis/literal_field_step_v1 value' \
+            'expression-parse: selected nuis/literal_field_step_v1 comma'; do
         grep -Fxq "$expected" "$dir/log" || { echo "missing in showcase build: $expected" >&2; exit 1; }
     done
     "$1" verify-build-manifest "$dir/out/nuis.build.manifest.toml" >/dev/null
     build_showcase "$1" "$reference" "$3" "${6:-}"
-    if grep -Eq '^(token-(scan|decode|handoff)|(expression|statement)-parse):' "$reference/log"; then
+    if grep -Eq '^(token-(scan|decode|handoff)|(expression|statement|declaration|type)-parse):' "$reference/log"; then
         echo "showcase stage0 unexpectedly used Nuis frontend components" >&2; exit 1
     fi
     "$1" verify-build-manifest "$reference/out/nuis.build.manifest.toml" >/dev/null

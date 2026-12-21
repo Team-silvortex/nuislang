@@ -1,9 +1,4 @@
-use std::{
-    fs,
-    path::PathBuf,
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, process::Command};
 
 use ed25519_dalek::SigningKey;
 use nuis_artifact::{
@@ -35,27 +30,22 @@ use nuis_artifact::{
     COMPILER_STAGE_SEMANTIC_DIFFERENTIAL_FILE, COMPILER_STAGE_TRANSFORMATION_FILE,
 };
 
+#[path = "compiler_structural_projection_candidate/driver.rs"]
+mod driver;
 #[path = "compiler_structural_projection_candidate/generation_three_successor.rs"]
 mod generation_three_successor;
 #[path = "compiler_structural_projection_candidate/reproducibility_v2.rs"]
 mod reproducibility_v2;
 
-fn temp_dir() -> PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock should follow the Unix epoch")
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("nuis_projection_candidate_{nonce}"));
-    fs::create_dir_all(&dir).expect("create structural projection candidate output directory");
-    dir
-}
+use driver::Driver;
 
 #[test]
 fn pure_nuis_candidate_produces_an_attested_equivalent_stage1_component() {
     let project = "../../examples/projects/tooling/bootstrap_structural_projection_candidate";
-    let output_dir = temp_dir();
+    let driver = Driver::new();
+    let output_dir = &driver.output;
     let output_dir_text = output_dir.display().to_string();
-    let build = run_nuis(&["bootstrap-candidate-build", project, &output_dir_text]);
+    let build = driver.run(&["bootstrap-candidate-build", project, &output_dir_text]);
     assert!(
         build.status.success(),
         "candidate component build failed\nstdout:\n{}\nstderr:\n{}",
@@ -370,7 +360,7 @@ fn pure_nuis_candidate_produces_an_attested_equivalent_stage1_component() {
         .to_string()
         .contains("adapter length or SHA-256 mismatch"));
     let tampered_report_path = output_dir.join("tampered-differential.toml");
-    let tampered_diff = run_nuis(&[
+    let tampered_diff = driver.run(&[
         "bootstrap-diff",
         &stage0_record_path.display().to_string(),
         &candidate_record_path.display().to_string(),
@@ -397,7 +387,7 @@ fn pure_nuis_candidate_produces_an_attested_equivalent_stage1_component() {
 
     let wrong_provider_output = output_dir.join("wrong-provider-result");
     let wrong_provider_capability = output_dir.join("wrong-provider-capability.toml");
-    let wrong_provider = run_nuis(&[
+    let wrong_provider = driver.run(&[
         "bootstrap-candidate-compile-capability",
         &output_dir.display().to_string(),
         &candidate_dir
@@ -416,10 +406,10 @@ fn pure_nuis_candidate_produces_an_attested_equivalent_stage1_component() {
 
     let capability_build = output_dir.join("candidate-compile-result");
     let capability_path = output_dir.join("candidate-compile-capability.toml");
-    let capability = run_nuis(&[
+    let capability = driver.run(&[
         "bootstrap-candidate-compile-capability",
         &output_dir.display().to_string(),
-        env!("CARGO_BIN_EXE_nuis"),
+        driver.image.to_str().unwrap(),
         project,
         &capability_build.display().to_string(),
         &capability_path.display().to_string(),
@@ -448,16 +438,15 @@ fn pure_nuis_candidate_produces_an_attested_equivalent_stage1_component() {
         rebuilt.reproducible_build_sha256,
         stage0.reproducible_build_sha256
     );
-
-    fs::remove_dir_all(output_dir).expect("remove candidate component output");
 }
 
 #[test]
 fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     let project = "../../examples/projects/tooling/bootstrap_structural_projection_candidate";
-    let output_dir = temp_dir();
+    let driver = Driver::new();
+    let output_dir = &driver.output;
     let output_dir_text = output_dir.display().to_string();
-    let build = run_nuis(&["bootstrap-reproducibility", project, &output_dir_text]);
+    let build = driver.run(&["bootstrap-reproducibility", project, &output_dir_text]);
     assert!(
         build.status.success(),
         "clean candidate builds failed\nstdout:\n{}\nstderr:\n{}",
@@ -473,7 +462,7 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     let aggregate = read_compiler_component_reproducibility(&aggregate_path, &roots)
         .expect("verify clean-build aggregate");
     let aggregate_v2_path = reproducibility_v2::assert_bound_selected_representations(
-        &output_dir,
+        output_dir,
         &output_dir_text,
         &aggregate_path,
         &roots,
@@ -514,8 +503,9 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     let aggregate_text = aggregate_path.display().to_string();
     let attestation_path = output_dir.join(COMPILER_COMPONENT_ATTESTATION_FILE);
     let attestation_text = attestation_path.display().to_string();
-    let signed = run_nuis_with_env(
-        &[
+    let signed = driver
+        .command()
+        .args([
             "bootstrap-attest-reproducibility",
             &aggregate_text,
             &first_root_text,
@@ -524,10 +514,10 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
             "linux-builder-1",
             "linux-amd64-cleanroom",
             &attestation_text,
-        ],
-        "NUIS_COMPILER_ATTESTER_SIGNING_KEY_HEX",
-        &signing_key_hex,
-    );
+        ])
+        .env("NUIS_COMPILER_ATTESTER_SIGNING_KEY_HEX", &signing_key_hex)
+        .output()
+        .expect("sign reproducibility attestation");
     assert!(
         signed.status.success(),
         "attestation signing failed\nstdout:\n{}\nstderr:\n{}",
@@ -556,7 +546,7 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     let registry_path = output_dir.join("attester-registry.toml");
     fs::write(&registry_path, registry_source).expect("write attester registry");
     let registry_text = registry_path.display().to_string();
-    let verified = run_nuis(&[
+    let verified = driver.run(&[
         "bootstrap-verify-reproducibility-attestation",
         &aggregate_text,
         &attestation_text,
@@ -617,7 +607,8 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     let authorization_challenge = "d".repeat(64);
     let transition_challenge = "e".repeat(64);
 
-    let authorization = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let authorization = driver
+        .command()
         .arg("bootstrap-authorize-component-replacement")
         .arg(&aggregate_path)
         .arg(&attestation_path)
@@ -636,7 +627,8 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
         .expect("authorize clean-build candidate");
     assert_success(&authorization, "clean-build component authorization");
 
-    let activation = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let activation = driver
+        .command()
         .arg("bootstrap-activate-component")
         .arg(&aggregate_path)
         .arg(&attestation_path)
@@ -652,7 +644,8 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
         .expect("activate clean-build candidate");
     assert_success(&activation, "clean-build component activation");
 
-    let rollback = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let rollback = driver
+        .command()
         .arg("bootstrap-rollback-component")
         .arg(&aggregate_path)
         .arg(&attestation_path)
@@ -684,10 +677,11 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     let candidate_image = candidate_dir.join(&candidate_component.native_binary_file);
     let preselection_build = output_dir.join("preselection-capability-build");
     let preselection_capability = output_dir.join("preselection-capability.toml");
-    let capability = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let capability = driver
+        .command()
         .arg("bootstrap-candidate-compile-capability")
         .arg(selected_root)
-        .arg(env!("CARGO_BIN_EXE_nuis"))
+        .arg(&driver.image)
         .arg(project)
         .arg(&preselection_build)
         .arg(&preselection_capability)
@@ -697,7 +691,8 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     let preselection_path = output_dir.join("candidate-preselection.toml");
     let preselection_challenge = "f".repeat(64);
     let transition_before = fs::read(&transition_path).expect("snapshot generation two");
-    let preselection = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let preselection = driver
+        .command()
         .arg("bootstrap-preselect-candidate")
         .arg(&aggregate_path)
         .arg(&attestation_path)
@@ -744,11 +739,12 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
         fs::read_to_string(&preselection_path).expect("read candidate preselection source");
     assert!(!preselection_source.contains(&output_dir_text));
     generation_three_successor::assert_signed_direct_successor(
-        &output_dir,
+        &driver,
         selected_root,
         &output_dir_text,
     );
-    let dispatch = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let dispatch = driver
+        .command()
         .arg("bootstrap-dispatch-component")
         .arg(&aggregate_path)
         .arg(&attestation_path)
@@ -763,7 +759,7 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
         .arg(&transition_path)
         .arg(&transition_challenge)
         .arg(&stage0_record)
-        .arg(env!("CARGO_BIN_EXE_nuis"))
+        .arg(&driver.image)
         .arg(&candidate_record)
         .arg(&candidate_image)
         .arg(&dispatch_path)
@@ -787,7 +783,7 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     );
     let receipt_source = fs::read_to_string(&dispatch_path).expect("read dispatch receipt");
     assert!(!receipt_source.contains(&output_dir_text));
-    assert!(!fs::read_dir(&output_dir)
+    assert!(!fs::read_dir(output_dir)
         .expect("scan dispatch output")
         .filter_map(Result::ok)
         .any(|entry| entry
@@ -797,7 +793,8 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
 
     let compile_output = output_dir.join("selected-current-build");
     let compile_dispatch_path = output_dir.join(COMPILER_COMPONENT_COMPILE_DISPATCH_FILE);
-    let compile_dispatch = Command::new(env!("CARGO_BIN_EXE_nuis"))
+    let compile_dispatch = driver
+        .command()
         .arg("bootstrap-dispatch-compile")
         .arg(&aggregate_path)
         .arg(&attestation_path)
@@ -812,7 +809,7 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
         .arg(&transition_path)
         .arg(&transition_challenge)
         .arg(&stage0_record)
-        .arg(env!("CARGO_BIN_EXE_nuis"))
+        .arg(&driver.image)
         .arg(&candidate_record)
         .arg(&candidate_image)
         .arg(project)
@@ -848,7 +845,7 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     let compile_receipt_source =
         fs::read_to_string(&compile_dispatch_path).expect("read compile dispatch receipt");
     assert!(!compile_receipt_source.contains(&output_dir_text));
-    assert!(!fs::read_dir(&output_dir)
+    assert!(!fs::read_dir(output_dir)
         .expect("scan compile dispatch output")
         .filter_map(Result::ok)
         .any(|entry| entry
@@ -856,7 +853,7 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
             .to_string_lossy()
             .starts_with(".nuis-stage-driver-")));
 
-    let replay = run_nuis(&[
+    let replay = driver.run(&[
         "bootstrap-verify-reproducibility-attestation",
         &aggregate_text,
         &attestation_text,
@@ -867,7 +864,7 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     assert!(!replay.status.success());
     assert!(String::from_utf8_lossy(&replay.stderr).contains("verifier request"));
 
-    let rerun = run_nuis(&["bootstrap-reproducibility", project, &output_dir_text]);
+    let rerun = driver.run(&["bootstrap-reproducibility", project, &output_dir_text]);
     assert!(!rerun.status.success());
     assert!(String::from_utf8_lossy(&rerun.stderr).contains("must be empty"));
 
@@ -889,15 +886,6 @@ fn two_uncached_clean_candidates_bind_one_reproducibility_aggregate() {
     assert!(error
         .to_string()
         .contains("native binary length or SHA-256 mismatch"));
-
-    fs::remove_dir_all(output_dir).expect("remove reproducibility output");
-}
-
-fn run_nuis(args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_nuis"))
-        .args(args)
-        .output()
-        .unwrap_or_else(|error| panic!("failed to run nuis {args:?}: {error}"))
 }
 
 fn assert_success(output: &std::process::Output, context: &str) {
@@ -910,20 +898,13 @@ fn assert_success(output: &std::process::Output, context: &str) {
     );
 }
 
-fn run_nuis_with_env(args: &[&str], key: &str, value: &str) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_nuis"))
-        .args(args)
-        .env(key, value)
-        .output()
-        .unwrap_or_else(|error| panic!("failed to run nuis {args:?}: {error}"))
-}
-
 #[test]
 fn pure_nuis_candidate_consumes_structural_ast_and_nir_records() {
     let project = "../../examples/projects/tooling/bootstrap_structural_projection_candidate";
-    let output_dir = temp_dir();
+    let driver = Driver::new();
+    let output_dir = &driver.output;
     let output_dir_text = output_dir.display().to_string();
-    let build = run_nuis(&["bootstrap-candidate-probe", project, &output_dir_text]);
+    let build = driver.run(&["bootstrap-candidate-probe", project, &output_dir_text]);
     assert!(
         build.status.success(),
         "candidate build failed\nstdout:\n{}\nstderr:\n{}",
@@ -993,6 +974,4 @@ fn pure_nuis_candidate_consumes_structural_ast_and_nir_records() {
     assert!(error
         .to_string()
         .contains("native binary length or SHA-256 mismatch"));
-
-    fs::remove_dir_all(output_dir).expect("remove structural projection candidate output");
 }

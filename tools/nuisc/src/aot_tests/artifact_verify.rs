@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn runtime_relocation_rejects_incomplete_build_lock_metadata() {
+    let (dir, _) = write_minimal_cpu_artifact("incomplete_lock");
+    let original = parse_nuis_compiled_artifact(&dir.join("nuis.compiled.artifact")).unwrap();
+    for key in ["galaxy_resolution_lock", "galaxy_resolution_sha256"] {
+        let mut artifact = original.clone();
+        artifact
+            .build_manifest_source
+            .push_str(&format!("\n[project]\n{key} = \"unpaired\"\n"));
+        artifact.build_manifest_bytes = artifact.build_manifest_source.len();
+        let error = render_relocated_unpacked_build_manifest(
+            &artifact,
+            &dir,
+            &dir.join("nuis.executable.envelope.toml"),
+            &dir.join("nuis.compiled.artifact"),
+            &dir.join(&artifact.binary_name),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("galaxy_resolution_lock and galaxy_resolution_sha256"),
+            "{error}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn verify_compiled_artifact_rejects_binary_name_with_path_traversal() {
     let (dir, _manifest) = write_minimal_cpu_artifact("artifact_binary_name_traversal");
     let artifact_path = dir.join("nuis.compiled.artifact");
