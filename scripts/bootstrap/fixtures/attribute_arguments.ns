@@ -1,0 +1,19 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  /// Scale the argument count.
+  @doc("Keep commas, equals = and parentheses ().")
+  @export(name = "nuis_attribute_score")
+  @noinline()
+  pub fn score(n: i64) -> i64 {
+    return n * 13 + 5;
+  }
+
+  @test(timeout_ms = 37, "score, sample", ignored, should_fail = false)
+  fn sample() -> i64 { return score(1); }
+
+  @benchmark("score", warmup_iters = 2, measure_iters = 3, timeout_ms = 64, clock_domain = "global", clock_policy = "bridge")
+  fn measure() -> i64 { return score(2); }
+
+  fn main() -> i64 { return score(host_argv_count()); }
+}

@@ -1,0 +1,19 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  enum Packet { Number(i64) }
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let mut sum: i64 = 0;
+    match n {
+      _ => {
+        let n: i64 = n + 6;
+        sum = n;
+        match n { _ => { let n: i64 = n + 10; sum = sum + n; } }
+        sum = sum + n;
+      }
+    }
+    let p: Packet = Packet.Number(n + 30);
+    match p { Packet.Number(n) => { sum = sum + n; } }
+    return sum + n;
+  }
+}

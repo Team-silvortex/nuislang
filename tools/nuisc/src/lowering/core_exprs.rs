@@ -4,6 +4,9 @@ use super::*;
 
 #[path = "core_exprs_scalars.rs"]
 mod core_exprs_scalars;
+#[path = "core_exprs_variants.rs"]
+mod variants;
+pub(super) use variants::skips_variant_chain;
 
 #[cfg(test)]
 #[path = "core_exprs_logical_tests.rs"]
@@ -394,10 +397,16 @@ fn lower_binary(
     // Guarded outlining must handle any non-total RHS before this eager value
     // path. Falling back here must not turn a skipped read/call into a trap.
     if matches!(op, NirBinaryOp::And | NirBinaryOp::Or) && !eager_logical_rhs(rhs) {
-        return Err(format!(
-            "short-circuit RHS requires guarded lowering; eager evaluation is not permitted (function={})",
-            state.call_stack.last().map(String::as_str).unwrap_or("<entry>")
-        ));
+        if variants::skips_payload(*op, lhs, state, bindings) {
+            // Keep the actual tag as the selector for guarded bindings.
+            return lower_expr(lhs, state, bindings);
+        }
+        if !variants::ready_rhs(rhs, state, bindings) {
+            return Err(format!(
+                "short-circuit RHS requires guarded lowering; eager evaluation is not permitted (function={})",
+                state.call_stack.last().map(String::as_str).unwrap_or("<entry>")
+            ));
+        }
     }
     let lhs_name = lower_expr(lhs, state, bindings)?;
     let rhs_name = lower_expr(rhs, state, bindings)?;
@@ -436,6 +445,10 @@ fn lower_binary(
 }
 
 pub(super) fn eager_logical_rhs(expr: &NirExpr) -> bool {
+    logical_rhs_with_variants(expr, |_| false)
+}
+
+fn logical_rhs_with_variants(expr: &NirExpr, proven: impl Fn(&NirExpr) -> bool) -> bool {
     let mut pending = vec![expr];
     let mut count = 0;
     while let Some(expr) = pending.pop() {
@@ -449,6 +462,7 @@ pub(super) fn eager_logical_rhs(expr: &NirExpr) -> bool {
             | NirExpr::F32(_)
             | NirExpr::F64(_)
             | NirExpr::Var(_) => {}
+            _ if proven(expr) => {}
             NirExpr::Binary { op, lhs, rhs }
                 if !matches!(op, NirBinaryOp::Div | NirBinaryOp::Rem) =>
             {

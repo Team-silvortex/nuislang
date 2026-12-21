@@ -244,6 +244,9 @@ pub(in crate::lowering) fn lower_if_stmt(
         return Ok(None);
     }
     let condition_name = lower_expr(condition, state, bindings)?;
+    if core_exprs::skips_variant_chain(condition, else_body, state, bindings) {
+        return lower_inline_stmts(then_body, state, bindings, const_bindings);
+    }
     if let Some(exit) = nested_match_exit(condition, then_body, else_body, state, bindings) {
         let no = lower_expr(&NirExpr::Bool(false), state, bindings)?;
         let yes = lower_expr(&NirExpr::Bool(true), state, bindings)?;

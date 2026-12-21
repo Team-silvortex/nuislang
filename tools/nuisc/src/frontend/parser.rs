@@ -16,6 +16,12 @@ mod assignment_op;
 mod comparison_op;
 #[path = "parser_name_suffix.rs"]
 mod name_suffix;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_attribute_arguments.rs"]
+mod parser_attribute_arguments;
+#[cfg(test)]
+#[path = "parser_attribute_arguments_tests.rs"]
+mod parser_attribute_arguments_tests;
 #[path = "parser_attributes.rs"]
 mod parser_attributes;
 #[path = "parser_blocks.rs"]
@@ -60,8 +66,20 @@ mod parser_literal_fields;
 mod parser_literal_fields_tests;
 #[path = "parser_logical_op.rs"]
 mod parser_logical_op;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_match_arms.rs"]
+mod parser_match_arms;
+#[cfg(test)]
+#[path = "parser_match_arms_tests.rs"]
+mod parser_match_arms_tests;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_match_pattern_native.rs"]
+mod parser_match_pattern_native;
 #[path = "parser_match_patterns.rs"]
 mod parser_match_patterns;
+#[cfg(test)]
+#[path = "parser_match_patterns_tests.rs"]
+mod parser_match_patterns_tests;
 #[cfg(nuis_token_hex_native)]
 #[path = "parser_postfix.rs"]
 mod parser_postfix;

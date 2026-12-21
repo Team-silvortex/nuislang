@@ -528,4 +528,272 @@ pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
             "variant Named {",
         ],
     },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-arguments",
+        path: "tools/nuisc/components/attribute_arguments.ns",
+        required_patterns: &[
+            "fn attribute_argument_step_v1(",
+            "if previous == label { return named; }",
+            "if previous == 0 && token == 41 { return empty; }",
+            "if token == -2 && following == 61 { return label; }",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-registration",
+        path: "tools/nuisc/build.rs",
+        required_patterns: &["(\"attribute_arguments\", \"nuis_fn_attribute_argument_step_v1\")"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-selection",
+        path: "tools/nuisc/src/frontend/parser_attributes.rs",
+        required_patterns: &[
+            "self.parse_attribute_arg_list()?",
+            "fn parse_reference_attribute_arg_list(",
+            "#[cfg(any(not(nuis_token_hex_native), test))]",
+            "fn parse_attribute_value(",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-adapter",
+        path: "tools/nuisc/src/frontend/parser_attribute_arguments.rs",
+        required_patterns: &[
+            "nuis_fn_attribute_argument_step_v1(",
+            "invalid native attribute argument transition",
+            "value: self.parse_attribute_value()?",
+            "only_one_attribute_argument_reply_is_valid_and_closers_are_terminal",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-tests",
+        path: "tools/nuisc/src/frontend/parser_attribute_arguments_tests.rs",
+        required_patterns: &[
+            "attribute_arguments_preserve_labels_values_and_adjacent_docs",
+            "attribute_argument_errors_keep_the_value_or_closer_cursor",
+            "wide_attribute_argument_lists_iterate_without_consuming_the_next_attribute",
+            "candidate_attribute_arguments_match_seed_ast_error_and_cursor",
+            "assert_eq!(cases, 12_000);",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-manufacture",
+        path: "scripts/check-frontend-generations.sh",
+        required_patterns: &[
+            "scripts/bootstrap/attribute-arguments.sh",
+            "attribute_argument_markers[@]",
+            "missing attribute argument action while manufacturing",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-gate",
+        path: "scripts/check-token-hex-bootstrap.sh",
+        required_patterns: &[
+            "scripts/bootstrap/attribute-arguments.sh",
+            "check_attribute_arguments \"$1\" \"$2\"",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-differential",
+        path: "scripts/bootstrap/attribute-arguments.sh",
+        required_patterns: &[
+            "label positional named comma empty finish",
+            "check_attribute_argument_diagnostics ",
+            "attribute_arguments 18 31 44",
+            "attribute_arguments_shim.c",
+            "score, sample",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-attribute-fixture",
+        path: "scripts/bootstrap/fixtures/attribute_arguments.ns",
+        required_patterns: &[
+            "@export(name = \"nuis_attribute_score\")",
+            "@noinline()",
+            "@test(timeout_ms = 37, \"score, sample\", ignored, should_fail = false)",
+            "clock_policy = \"bridge\"",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-arms",
+        path: "tools/nuisc/components/match_arms.ns",
+        required_patterns: &[
+            "fn match_arm_step_v1(",
+            "if previous == pattern && token == -2 { return guard; }",
+            "let body: i64 = match match_arm_step_v1(",
+            "match body {",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-registration",
+        path: "tools/nuisc/build.rs",
+        required_patterns: &["(\"match_arms\", \"nuis_fn_match_arm_step_v1\")"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-selection",
+        path: "tools/nuisc/src/frontend/parser_statements.rs",
+        required_patterns: &[
+            "self.parse_match_arms(allow_tail_expr_in_arm)?",
+            "fn parse_reference_match_arms(",
+            "#[cfg(any(not(nuis_token_hex_native), test))]",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-adapter",
+        path: "tools/nuisc/src/frontend/parser_match_arms.rs",
+        required_patterns: &[
+            "nuis_fn_match_arm_step_v1(",
+            "invalid native match arm transition",
+            "guard: guard.take()",
+            "native_arm_actions_cannot_resume_or_switch_block_grammar",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-tests",
+        path: "tools/nuisc/src/frontend/parser_match_arms_tests.rs",
+        required_patterns: &[
+            "match_arms_keep_guards_local_and_leave_the_closing_brace",
+            "statement_dump_preserves_guarded_and_unguarded_empty_arms_in_order",
+            "match_arms_respect_the_callers_block_grammar_and_empty_lists",
+            "malformed_match_arms_report_the_offending_reader_and_stop_at_the_same_token",
+            "long_match_lists_keep_pattern_and_guard_state_per_arm",
+            "candidate_match_arms_match_seed_ast_error_and_cursor",
+            "assert_eq!(cases, 12_800);",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-manufacture",
+        path: "scripts/check-frontend-generations.sh",
+        required_patterns: &[
+            "scripts/bootstrap/match-arms.sh",
+            "match_arm_markers[@]",
+            "missing match arm action while manufacturing",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-gate",
+        path: "scripts/check-token-hex-bootstrap.sh",
+        required_patterns: &[
+            "scripts/bootstrap/match-arms.sh",
+            "check_match_arms \"$1\" \"$2\"",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-differential",
+        path: "scripts/bootstrap/match-arms.sh",
+        required_patterns: &[
+            "pattern guard arrow statement expression comma finish",
+            "check_match_arm_diagnostics ",
+            "match_arms 14 27 50",
+            "arm 1..=3 if (bonus < 10) {}",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-fixture",
+        path: "scripts/bootstrap/fixtures/match_arms.ns",
+        required_patterns: &[
+            "let bonus: i64 = match n",
+            "2 => { match n { 2 => { 7 } _ => { 99 } } }",
+            "1..=3 if bonus < 10 => {}",
+            "return n * 10 + bonus;",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-fallthrough",
+        path: "tools/nuisc/src/lowering/body_linear.rs",
+        required_patterns: &[
+            "can_join_scalar_returns(condition, tail, else_body, state, bindings)",
+            "scalar_fallthrough_never_speculates_reads_calls_or_checked_arithmetic",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-match-patterns",
+        path: "tools/nuisc/components/match_patterns.ns",
+        required_patterns: &[
+            "fn match_pattern_step_v1(",
+            "fn match_alternative_v1(",
+            "if token == 124 && next != 124",
+            "if forbidden { return pending_error; }",
+            "Packet { tag: 1 | 2, value: bound, ready: true }",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-pattern-registration",
+        path: "tools/nuisc/build.rs",
+        required_patterns: &["nuis_fn_match_pattern_step_v1,nuis_fn_match_alternative_v1"],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-pattern-reference",
+        path: "tools/nuisc/src/frontend/parser_match_patterns.rs",
+        required_patterns: &[
+            "#[cfg(any(not(nuis_token_hex_native), test))]",
+            "fn parse_reference_match_pattern(",
+            "fn parse_reference_field_pattern(",
+            "self.parse_reference_type_ref()?",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-pattern-adapter",
+        path: "tools/nuisc/src/frontend/parser_match_pattern_native.rs",
+        required_patterns: &[
+            "self.parse_native_pattern(Position::Arm)",
+            "self.parse_native_pattern(Position::Field)",
+            "Alternative::More | Alternative::PendingError",
+            "Alternative::Reject",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-pattern-protocol",
+        path: "tools/nuisc/src/frontend/parser_match_pattern_steps.rs",
+        required_patterns: &[
+            "invalid native match pattern transition",
+            "each_pattern_window_has_one_admissible_native_reply",
+            "only_a_single_pipe_can_continue_a_live_alternative_list",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-pattern-variant-proof",
+        path: "tools/nuisc/src/lowering/core_exprs_variants.rs",
+        required_patterns: &[
+            "constructed_variant(base, state, bindings)",
+            "known_tag(head, state, bindings) == Some(false)",
+            "fn skips_payload(",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-pattern-tests",
+        path: "tools/nuisc/src/frontend/parser_match_patterns_tests.rs",
+        required_patterns: &[
+            "candidate_patterns_match_seed_ast_diagnostic_and_cursor",
+            "conditional_let_callers_consume_one_pattern_and_own_their_diagnostics",
+            "assert_eq!(cases, 16_384);",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-pattern-manufacture",
+        path: "scripts/check-frontend-generations.sh",
+        required_patterns: &[
+            "match_pattern_markers[@]",
+            "missing match pattern action while manufacturing",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-pattern-gate",
+        path: "scripts/check-token-hex-bootstrap.sh",
+        required_patterns: &[
+            "scripts/bootstrap/match-patterns.sh",
+            "check_match_patterns \"$1\" \"$2\"",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-pattern-differential",
+        path: "scripts/bootstrap/match-patterns.sh",
+        required_patterns: &[
+            "check_match_pattern_diagnostics ",
+            "match_patterns 24 25 43",
+            "match_wildcards 21 42 88",
+            "match_variants 41 42 43",
+            "match_payloads 41 42 70",
+            "match_single_field 41 42 9",
+            "match_scope 63 68 73",
+        ],
+    },
 ];

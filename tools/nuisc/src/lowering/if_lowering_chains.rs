@@ -305,6 +305,9 @@ pub(super) fn lower_return_if_chain(
             else_body,
         }] => {
             let condition_name = lower_expr(condition, state, bindings)?;
+            if core_exprs::skips_variant_chain(condition, else_body, state, bindings) {
+                return lower_return_if_chain(then_body, state, bindings);
+            }
             let Some(lhs) = lower_return_if_chain(then_body, state, bindings)? else {
                 return Ok(None);
             };
@@ -565,6 +568,9 @@ pub(super) fn lower_binding_if_chain(
             else_body,
         }] => {
             let condition_name = lower_expr(condition, state, bindings)?;
+            if core_exprs::skips_variant_chain(condition, else_body, state, bindings) {
+                return lower_binding_if_chain(then_body, state, bindings, pure_helpers);
+            }
             let Some((lhs_name, lhs_value)) =
                 lower_binding_if_chain(then_body, state, bindings, pure_helpers)?
             else {

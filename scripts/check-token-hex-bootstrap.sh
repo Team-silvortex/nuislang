@@ -500,6 +500,15 @@ check_type_references "$1" "$2"
 # shellcheck source=bootstrap/enum-variants.sh
 source "$root/scripts/bootstrap/enum-variants.sh"
 check_enum_variants "$1" "$2"
+# shellcheck source=bootstrap/attribute-arguments.sh
+source "$root/scripts/bootstrap/attribute-arguments.sh"
+check_attribute_arguments "$1" "$2"
+# shellcheck source=bootstrap/match-arms.sh
+source "$root/scripts/bootstrap/match-arms.sh"
+check_match_arms "$1" "$2"
+# shellcheck source=bootstrap/match-patterns.sh
+source "$root/scripts/bootstrap/match-patterns.sh"
+check_match_patterns "$1" "$2"
 
 build_standalone "$2" names-candidate names 13 "${name_markers[@]}"
 build_standalone "$1" names-stage0 names 13

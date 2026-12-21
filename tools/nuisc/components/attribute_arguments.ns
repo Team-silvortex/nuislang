@@ -1,0 +1,39 @@
+/// Called after '(' and after each action. A word is -2; non-symbols
+/// other than words, including EOF, are -1. Only '=' needs lookahead.
+mod cpu Main {
+  @export(name = "nuis_attribute_argument_step_v1")
+  fn attribute_argument_step_v1(previous: i64, token: i64, following: i64) -> i64 {
+    const label: i64 = 1;
+    const positional: i64 = 2;
+    const named: i64 = 3;
+    const comma: i64 = 4;
+    const empty: i64 = 5;
+    const finish: i64 = 6;
+
+    if previous == label { return named; }
+    if previous == positional || previous == named {
+      if token == 44 { return comma; }
+      return finish;
+    }
+    if previous != 0 && previous != comma { return -1; }
+    // A comma commits to another value. Only the first ')' means empty.
+    if previous == 0 && token == 41 { return empty; }
+    if token == -2 && following == 61 { return label; }
+    return positional;
+  }
+
+  @test("attribute list", ignored, timeout_ms = 25, should_fail = false)
+  fn check_arguments() -> i64 {
+    if attribute_argument_step_v1(0, 41, -1) != 5 { return 1; }
+    if attribute_argument_step_v1(0, -2, 61) != 1 { return 2; }
+    if attribute_argument_step_v1(1, -2, 61) != 3 { return 3; }
+    if attribute_argument_step_v1(3, 44, -2) != 4 { return 4; }
+    if attribute_argument_step_v1(4, 41, -1) != 2 { return 5; }
+    if attribute_argument_step_v1(2, 41, -1) != 6 { return 6; }
+    if attribute_argument_step_v1(6, 44, -1) != -1 { return 7; }
+    return 0;
+  }
+
+  @noinline()
+  fn main() -> i64 { return check_arguments(); }
+}
