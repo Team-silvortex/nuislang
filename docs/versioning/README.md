@@ -13,7 +13,7 @@ below and the [repository cleanup policy](../repo-cleanup-candidates.md) instead
 ### Current Line
 
 Development is on `gamma-0.0.*`. Use the [dated snapshot](nuis-gamma-0.0.0-snapshot.md)
-for the development entry and its Git base, the [validation checklist](nuis-gamma-0.0.0-release-checklist.md)
+for the source commit and its parent, the [validation checklist](nuis-gamma-0.0.0-release-checklist.md)
 to reproduce the checks, and the [mainline map](../current-mainline-map.md) for
 current priorities. The `.0` filename identifies a series, not a release.
 
@@ -25,10 +25,10 @@ task. Cargo/protocol versions remain independent from project releases.
 ### Beta to Gamma
 
 The [final Beta checkpoint](nuis-beta-0.20.0-snapshot.md#beta-0209) closes
-`beta-0.20.*`. The first Gamma development entry is `gamma-0.0.1`.
-Its [snapshot](nuis-gamma-0.0.0-snapshot.md) separates changes in the checkout
-from the previous source checkpoint. See the [snapshot rule](nuis-minor-snapshot-rule.md)
-before assigning a commit or updating public release notes.
+`beta-0.20.*`. The [first Gamma checkpoint](nuis-gamma-0.0.0-snapshot.md#gamma-001)
+records the next source commit. Its [developer preview notes](../../site/gamma-0.0.1.html)
+link to that exact tree. Follow the [snapshot rule](nuis-minor-snapshot-rule.md)
+when recording the next patch.
 
 Gamma continues [application-led development](nuis-beta-0.11-application-led-mainline.md)
 with ns-nova and incremental compiler ownership transfer. The version change

@@ -7,7 +7,7 @@ machine-readable v2 source is
 Completed stage2-equivalent compiler ownership remains a later
 `gamma-0.5.*` through `gamma-0.10.*` closure window.
 
-The [Gamma development entry](../versioning/nuis-gamma-0.0.0-snapshot.md)
+The [first Gamma checkpoint](../versioning/nuis-gamma-0.0.0-snapshot.md#gamma-001)
 continues the [application-led mainline](../versioning/nuis-beta-0.11-application-led-mainline.md).
 The [two-generation gate](nuis-bootstrap-token-hex.md#seed-the-next-generation)
 rebuilds selected frontend components with the preceding compiler. Both

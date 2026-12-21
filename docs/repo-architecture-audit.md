@@ -2,8 +2,8 @@
 
 ## 2026-12-21 Gamma Entry
 
-The [Gamma development snapshot](versioning/nuis-gamma-0.0.0-snapshot.md)
-starts from the final Beta commit, not a fabricated Gamma commit. This
+The [Gamma snapshot](versioning/nuis-gamma-0.0.0-snapshot.md)
+records the first Gamma source commit and its final Beta parent. This
 pass separates active state from history; it does not transfer compiler
 ownership. The [workspace check](../scripts/check-workspace-architecture.py)
 reports 30 packages, six registered domain crates and 83 normal/build edges.

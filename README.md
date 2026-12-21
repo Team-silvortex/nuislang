@@ -30,11 +30,11 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 
 ## Current Line
 
-The repository is on `gamma-0.0.*` for development. Git history is authoritative;
+The repository is on `gamma-0.0.*`. Git history is authoritative;
 Cargo packages and protocol versions are independent. See the
 [Gamma snapshot](docs/versioning/nuis-gamma-0.0.0-snapshot.md),
 [validation checklist](docs/versioning/nuis-gamma-0.0.0-release-checklist.md) and
-[final Beta release notes](site/beta-0.20.9.html).
+[Gamma release notes](site/gamma-0.0.1.html).
 
 The mainline is **ns-nova application-led development**. The formal staged self-hosting migration line
 moves compiler modules to Nuis as they become independently testable.

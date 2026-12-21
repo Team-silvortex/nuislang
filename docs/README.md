@@ -8,8 +8,8 @@ tensor and focused reference contracts when they disagree.
 
 ## Read This First
 
-The current development series is `gamma-0.0.*`. The dated snapshot distinguishes
-the development entry from its committed base. Git history is authoritative.
+The current development series is `gamma-0.0.*`. The dated snapshot records
+the source commit and its Beta parent. Git history is authoritative.
 
 1. [Current mainline map](current-mainline-map.md)
 2. [Current snapshot](versioning/nuis-gamma-0.0.0-snapshot.md)

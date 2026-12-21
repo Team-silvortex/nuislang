@@ -1,19 +1,19 @@
-# Nuis gamma-0.0 Development Snapshot
+# Nuis gamma-0.0 Git Snapshot
 
 Audit date: 2026-12-21. The filename identifies the minor line, not a patch.
 
-Development entry: `gamma-0.0.1` (unreleased).
-
 | Identity | Git commit | Commit date |
 | --- | --- | --- |
-| Latest committed patch at this audit, beta-0.20.9 | `04169ec6` | 2026-12-21 |
+| Previous minor tip, beta-0.20.9 | `04169ec6` | 2026-12-21 |
+| Latest committed patch at this audit, gamma-0.0.1 | `239f81b4` | 2026-12-21 |
 
-The [final Beta checkpoint](nuis-beta-0.20.0-snapshot.md#beta-0209)
-and [public notes](../../site/beta-0.20.9.html) describe the committed
-baseline. The work below is in the development checkout. It is not part of
-that commit. See the [checklist](nuis-gamma-0.0.0-release-checklist.md)
-for reproduction and the [snapshot rule](nuis-minor-snapshot-rule.md#opening-a-line-before-its-first-commit)
-for the first version commit.
+## gamma-0.0.1
+
+The [first Gamma source commit](https://github.com/Team-silvortex/nuislang/commit/239f81b48e8d47a7374c043a8a2115d0ddeeccf9)
+follows the [final Beta checkpoint](nuis-beta-0.20.0-snapshot.md#beta-0209)
+directly. See the [developer preview notes](../../site/gamma-0.0.1.html)
+for examples and the [checklist](nuis-gamma-0.0.0-release-checklist.md)
+to reproduce the checks. This is a source checkpoint, not a binary release.
 
 ## What changes in Gamma
 
@@ -57,7 +57,7 @@ first presented frame while draining the later draw on close. This is
 local evidence, not a Linux, Windows or other-device result.
 
 The [counted return test](../../tools/nuisc/tests/control_flow_syntax_native/counted_returns.rs)
-failed at `04169ec6` and at Gamma entry (75/76 native control-flow tests).
+failed at `04169ec6` and before the Gamma fix (75/76 native control-flow tests).
 All three compilers returned 12. The [invariance analysis](../reference/nuis-native-scalar-loop-snapshots-v1.md#typed-literal-origins)
 had omitted the induction write, so YIR rebuilt `index` from the initial
 record. After the fix, AST and NIR are unchanged and YIR carries both

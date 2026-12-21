@@ -108,8 +108,13 @@ on a host with the required local IPC and device access. A sandbox unable
 to bind a Unix socket is not a provider refusal. Verify real execution
 and compare the list of failures with the focused commands.
 
-Before recording a release, verify the actual Git identity, link the
-tested source, update the [dated snapshot](nuis-gamma-0.0.0-snapshot.md)
-and [public notes](../../site/README.md) together, and rerun the checks.
+Verify the source commit separately from later documentation commits:
+
+```sh
+git log --first-parent --format='%h %cs %s' --grep='^gamma-0\.0\.[0-9][0-9]*$' -1
+```
+
+Link the tested source, update the [dated snapshot](nuis-gamma-0.0.0-snapshot.md)
+and [public notes](../../site/gamma-0.0.1.html) together, and rerun the checks.
 A development series, a Git commit, a tag and a published binary are
 different events.

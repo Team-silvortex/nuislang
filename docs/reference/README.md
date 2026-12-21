@@ -13,7 +13,7 @@ a copied patch number in every index.
 | Question | Start With |
 | --- | --- |
 | What can I run and what remains open? | [Mainline map](../current-mainline-map.md) |
-| What is new since the last committed version? | [Dated snapshot](../versioning/nuis-gamma-0.0.0-snapshot.md) |
+| What changed in this source checkpoint? | [Dated snapshot](../versioning/nuis-gamma-0.0.0-snapshot.md) |
 | Which checks should I choose? | [Operating checklist](../versioning/nuis-gamma-0.0.0-release-checklist.md) |
 | Which parser decisions are implemented in Nuis? | [Components](nuis-bootstrap-frontend-components.md) and [generation check](nuis-bootstrap-token-hex.md#seed-the-next-generation) |
 | How do I check a compiler against a real application? | [Window and batch](nuis-bootstrap-showcase-window.md) and [Shader bindings and delivery](nuis-bootstrap-showcase-bindings.md) |
