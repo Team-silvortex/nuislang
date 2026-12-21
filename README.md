@@ -31,7 +31,7 @@ architecture commitment, not a claim of an implemented CAS or resident collector
 ## Current Line
 
 The repository is on `beta-0.20.*`. Git history is authoritative; Cargo and protocol versions are independent.
-See the [release notes](site/beta-0.20.7.html), [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
+See the [release notes](site/beta-0.20.8.html), [dated snapshot](docs/versioning/nuis-beta-0.20.0-snapshot.md),
 [validation checklist](docs/versioning/nuis-beta-0.20.0-release-checklist.md) and [versioning index](docs/versioning/README.md).
 Run `bash scripts/check-mock-device.sh` for the [three-device NSB pipeline](examples/device_window_pipeline.ns),
 [ordered delivery](docs/reference/nustar-capability-split-boundary.md#continuous-frames) and [explicit Buffer return](docs/reference/nustar-capability-split-boundary.md#explicit-buffer-return).

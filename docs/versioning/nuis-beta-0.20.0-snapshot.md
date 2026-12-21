@@ -1,6 +1,6 @@
 # Nuis beta-0.20 Git Snapshot
 
-Audit date: 2026-12-20. The filename tracks the minor entry.
+Audit date: 2026-12-21. The filename tracks the minor entry.
 
 | Identity | Git commit | Commit date |
 | --- | --- | --- |
@@ -12,13 +12,38 @@ Audit date: 2026-12-20. The filename tracks the minor entry.
 | Patch, beta-0.20.4 | `40b865b0` | 2026-12-13 |
 | Patch, beta-0.20.5 | `ec2cc493` | 2026-12-16 |
 | Patch, beta-0.20.6 | `44c4d934` | 2026-12-16 |
-| Latest committed patch at this audit, beta-0.20.7 | `f06da94d` | 2026-12-20 |
+| Patch, beta-0.20.7 | `f06da94d` | 2026-12-20 |
+| Latest committed patch at this audit, beta-0.20.8 | `745856d4` | 2026-12-21 |
 
 Resolve release commits from Git, not the branch tip or Cargo package versions:
 
 ```sh
 git log main --first-parent --format='%h %as %s' --grep='^beta-0\.20\.[0-9][0-9]*$'
 ```
+
+## beta-0.20.8
+
+The [release notes](../../site/beta-0.20.8.html) point to
+[`745856d4`](https://github.com/Team-silvortex/nuislang/commit/745856d49c13bade0d331f2070835da6b81d735e).
+The seeded [frontend](../reference/nuis-bootstrap-frontend-components.md)
+grew from nine to sixteen Nuis components. They now direct expression chains,
+field lists, signatures, type references and enum variants. Rust still owns
+the cursor, AST storage, type checking and lowering.
+
+The [candidate build](../reference/nuis-compiler-candidate-production.md#rebuilding-the-entry-handoff)
+regenerates project NIR and YIR instead of copying them. It checks source,
+tokens, AST, NIR and YIR against stage0 before publication. Stage0 still
+supplies the reference and native artifacts. A [relocated standalone image](../reference/nuis-binary-format-protocol.md#3-compiled-artifact)
+no longer points to build-only indexes or a missing Galaxy lock.
+
+On Apple Silicon, [two generations](../../scripts/check-frontend-generations.sh)
+matched stage0 on all sixteen components' handoffs and LLVM output. The
+[enum gate](../../scripts/bootstrap/enum-variants.sh) checked 36 diagnostics
+and native exit codes 17, 63 and 87. The live ns-nova image and window checks
+matched Metal pixels and drained a late second draw without displaying it.
+The broader second-generation compiler library run had 3,969 passes,
+15 known failures (13 async lowering and two loop diagnostics) and 12
+ignored tests. The same failures reproduced on stage0 and generation one.
 
 ## beta-0.20.7
 

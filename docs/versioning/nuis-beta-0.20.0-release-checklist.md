@@ -25,28 +25,34 @@ cargo test --locked -p nuis-artifact --lib file_publication
 cargo test --locked -p nsdb --lib provider_runtime_result_stream
 ```
 
-For beta-0.20.7, use the [integrated source](https://github.com/Team-silvortex/nuislang/tree/b730682061666f26782cf33049ff16ed17dac686)
-including the tensor correction. Install `jq` and `ar`; make LLVM `opt` and
+For beta-0.20.8, use the [source checkpoint](https://github.com/Team-silvortex/nuislang/tree/745856d49c13bade0d331f2070835da6b81d735e).
+Install `jq` and `ar`; make LLVM `opt` and
 `clang` available on PATH or set [`NUISC_LLVM_BIN`](../reference/nuis-bootstrap-token-hex.md#reproduce-or-roll-back)
-to their shared directory. Check generic specialization, project handoff drift and
+to their shared directory. Check the project handoff, artifact relocation and
 [two frontend generations](../reference/nuis-bootstrap-token-hex.md#seed-the-next-generation):
 
 ```sh
-cargo test --locked -p nuisc --lib -- frontend:: pipeline_tests:: --test-threads=1
-cargo test --locked -p nuis --bin nuis candidate_entry_
+cargo test --locked -p nuisc --lib -- frontend:: pipeline_tests:: \
+  runtime_relocation_rejects_incomplete_build_lock_metadata tests_guard_return_postfix --test-threads=1
+cargo test --locked -p nuisc --test checkpoint_inspection -- --test-threads=1
+cargo test --locked -p nuis --bin nuis -- candidate_entry_ materialize_documented_declarations \
+  materialize_bound_declarations --test-threads=1
 cargo test --locked -p nuis --test compiler_structural_projection_candidate \
   pure_nuis_candidate_produces_an_attested_equivalent_stage1_component -- --exact
 bash scripts/check-frontend-generations.sh
 ```
 
 The project test checks an attested stage1 component, not a replacement
-compiler. Both seed runs must produce identical handoff files and LLVM for all nine
-components. Check each resulting compiler against the frozen Rust stage0.
-This compares frontend work, not independently generated backends.
+compiler. The [candidate](../reference/nuis-compiler-candidate-production.md#rebuilding-the-entry-handoff)
+must reject drift in the regenerated payloads before publication, including a
+different YIR with matching NIR. Both seed runs must produce identical handoff
+files and LLVM for all sixteen components. Compare each compiler with stage0.
+For [enum variants](../reference/nuis-bootstrap-frontend-components.md#enum-variants),
+check all 36 diagnostics and native exits 17, 63 and 87.
 
 On Apple Silicon with WindowServer and Metal, use
-`bash scripts/check-frontend-generations.sh --showcase-window-live` instead
-to include the [window checks](../reference/nuis-development-tensor-mainline.md#desktop-reproduction).
+`bash scripts/check-frontend-generations.sh --showcase-image-live --showcase-window-live`
+instead to include the [image and window checks](../reference/nuis-development-tensor-mainline.md#desktop-reproduction).
 Compare pixels and slot returns across redraws and close. A drained frame
 must not replace the last visible frame.
 
