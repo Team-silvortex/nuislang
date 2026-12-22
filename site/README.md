@@ -4,8 +4,8 @@
 
 Visit the [developer preview](https://team-silvortex.github.io/nuislang/)
 or open [index.html](index.html) in a local browser. The version badge links
-to the [gamma-0.0.1 notes](gamma-0.0.1.html) for the first Gamma
-[source checkpoint](../docs/versioning/nuis-gamma-0.0.0-snapshot.md#gamma-001).
+to the [gamma-0.0.0 notes](gamma-0.0.0.html) for the first Gamma
+[source checkpoint](../docs/versioning/nuis-gamma-0.0.0-snapshot.md#gamma-000).
 
 Earlier notes: [beta-0.20.9](beta-0.20.9.html),
 [beta-0.20.8](beta-0.20.8.html), [beta-0.20.7](beta-0.20.7.html),

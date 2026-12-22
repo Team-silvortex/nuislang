@@ -272,7 +272,7 @@ class RepositoryHygiene(unittest.TestCase):
                                         "short current routers should not repeat exact phase patches")
 
     def test_snapshot_does_not_promote_an_unreleased_patch(self):
-        marker = "Development entry: `gamma-0.0.1` (unreleased)."
+        marker = "Development entry: `gamma-0.0.0` (unreleased)."
         release = ("Audit date: 2026-12-21.\n"
                    "| Latest committed patch at this audit, beta-0.20.9 | `04169ec6` | 2026-12-21 |\n")
         self.check_snapshot_identity("beta-0.20", release)
@@ -280,7 +280,7 @@ class RepositoryHygiene(unittest.TestCase):
             ("gamma-0.0", release),
             ("gamma-0.0", release + marker),
             ("beta-0.20", release + marker),
-            ("gamma-0.0", release.replace("beta-0.20.9", "gamma-0.0.1") + marker),
+            ("gamma-0.0", release.replace("beta-0.20.9", "gamma-0.0.0") + marker),
             ("beta-0.20", release + release),
         ):
             with self.subTest(series=series, invalid=invalid), self.assertRaises(AssertionError):

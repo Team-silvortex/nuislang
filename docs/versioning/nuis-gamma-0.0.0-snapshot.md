@@ -1,17 +1,21 @@
 # Nuis gamma-0.0 Git Snapshot
 
-Audit date: 2026-12-21. The filename identifies the minor line, not a patch.
+Audit date: 2026-12-22. The filename identifies the minor line.
 
 | Identity | Git commit | Commit date |
 | --- | --- | --- |
 | Previous minor tip, beta-0.20.9 | `04169ec6` | 2026-12-21 |
-| Latest committed patch at this audit, gamma-0.0.1 | `239f81b4` | 2026-12-21 |
+| Latest committed patch at this audit, gamma-0.0.0 | `239f81b4` | 2026-12-21 |
 
-## gamma-0.0.1
+## gamma-0.0.0
 
-The [first Gamma source commit](https://github.com/Team-silvortex/nuislang/commit/239f81b48e8d47a7374c043a8a2115d0ddeeccf9)
-follows the [final Beta checkpoint](nuis-beta-0.20.0-snapshot.md#beta-0209)
-directly. See the [developer preview notes](../../site/gamma-0.0.1.html)
+Gamma starts at patch zero after the [final Beta checkpoint](nuis-beta-0.20.0-snapshot.md#beta-0209).
+The [original source](https://github.com/Team-silvortex/nuislang/commit/239f81b48e8d47a7374c043a8a2115d0ddeeccf9)
+was tested on 2026-12-21. Its commit subject and the notes in `cb6e75a6`
+were one patch ahead. The numbering correction does not change compiler
+behavior or consume the next patch.
+
+See the [developer preview notes](../../site/gamma-0.0.0.html)
 for examples and the [checklist](nuis-gamma-0.0.0-release-checklist.md)
 to reproduce the checks. This is a source checkpoint, not a binary release.
 

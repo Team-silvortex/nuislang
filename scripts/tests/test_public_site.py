@@ -75,6 +75,9 @@ class PublicSite(unittest.TestCase):
         release = Path(page).stem
         series = release.rsplit(".", 1)[0]
         notes = (ROOT / "site" / page).read_text(encoding="utf-8")
+        self.assertIn(f"<title>Nuis {release} | Release notes</title>", notes)
+        self.assertIn(f"<h1>Nuis <em>{release}</em></h1>", notes)
+        self.assertIn(f'href="{page}" aria-current="page"', notes)
         snapshot = ROOT / "docs/versioning" / f"nuis-{series}.0-snapshot.md"
         identity = re.search(rf", {re.escape(release)} \| `([0-9a-f]+)`",
                              snapshot.read_text(encoding="utf-8"))

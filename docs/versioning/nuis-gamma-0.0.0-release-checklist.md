@@ -1,6 +1,6 @@
 # Nuis gamma-0.0 Validation Checklist
 
-Check the [development snapshot](nuis-gamma-0.0.0-snapshot.md) first.
+Check the [dated snapshot](nuis-gamma-0.0.0-snapshot.md) first.
 Run from the repository root. Paths to a seed, LLVM and scratch storage
 belong to the invoking environment, never to a tracked checkout.
 
@@ -115,6 +115,6 @@ git log --first-parent --format='%h %cs %s' --grep='^gamma-0\.0\.[0-9][0-9]*$' -
 ```
 
 Link the tested source, update the [dated snapshot](nuis-gamma-0.0.0-snapshot.md)
-and [public notes](../../site/gamma-0.0.1.html) together, and rerun the checks.
+and [public notes](../../site/gamma-0.0.0.html) together, and rerun the checks.
 A development series, a Git commit, a tag and a published binary are
 different events.

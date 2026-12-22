@@ -235,7 +235,7 @@ fn self_hosting_phase_roadmap_is_protocolized_without_claiming_completion() {
     assert!(cell.evidence.contains("beta-0.10.*"));
     assert!(cell.evidence.contains("c496bb67"));
     assert!(cell.evidence.contains("stage0-to-stage1-migration/active"));
-    assert!(cell.evidence.contains("beta-0.20.9 -> gamma-0.0.1"));
+    assert!(cell.evidence.contains("beta-0.20.9 -> gamma-0.0.0"));
     assert!(cell.evidence.contains("final Beta baseline 04169ec6"));
     assert!(cell
         .evidence

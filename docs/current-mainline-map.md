@@ -7,7 +7,7 @@ Use code/tests and the live development tensor to resolve implementation claims.
 
 The current `gamma-0.0.*` priority is ns-nova application-led development.
 Git history is authoritative; the [dated snapshot](versioning/nuis-gamma-0.0.0-snapshot.md)
-records the Gamma source commit and its final Beta parent.
+records the Gamma source commit and the final Beta baseline.
 The [validation checklist](versioning/nuis-gamma-0.0.0-release-checklist.md) gives
 operating gates; the [proof index](reference/nuis-native-session-proof-index.md)
 catalogues detailed native-session receipts without duplicating them here.
