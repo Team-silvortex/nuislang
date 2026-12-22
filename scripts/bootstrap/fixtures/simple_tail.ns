@@ -1,0 +1,18 @@
+mod cffi Main {
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  async fn value() -> i64 {
+    host_stdout_write(text_handle("T"));
+    return 31;
+  }
+
+  async fn relay() -> i64 {
+    return await value() + 1;
+  }
+
+  async fn main() -> i64 {
+    host_stdout_write(text_handle("B"));
+    // This is a tail value, not an await statement.
+    await relay() + 2
+  }
+}

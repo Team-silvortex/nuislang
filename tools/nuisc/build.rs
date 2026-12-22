@@ -107,6 +107,19 @@ fn main() {
         ("destructure_fields", "nuis_fn_destructure_field_step_v1"),
         ("local_heads", "nuis_fn_local_head_step_v1"),
         ("blocks", "nuis_fn_block_step_v1"),
+        ("statement_entry", "nuis_fn_statement_entry_v1"),
+        ("primary", "nuis_fn_primary_step_v1,nuis_fn_primary_paren_v1"),
+        ("module_items", "nuis_fn_module_item_step_v1"),
+        (
+            "control_flow",
+            "nuis_fn_control_statement_step_v1,nuis_fn_if_expression_step_v1",
+        ),
+        ("simple_statements", "nuis_fn_simple_statement_step_v1"),
+        ("link_statements", "nuis_fn_link_statement_step_v1"),
+        (
+            "assignment_statements",
+            "nuis_fn_assignment_statement_step_v1",
+        ),
         ("quoted_string", "nuis_fn_quoted_string_span_v1"),
         ("string_unescape", "nuis_fn_string_unescape_v1"),
     ] {

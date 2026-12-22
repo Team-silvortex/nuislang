@@ -1,0 +1,79 @@
+/// Route control statements and the separate, value-producing if grammar.
+/// Words: -2 if, -3 while, -4 loop, -5 let, -6 else; -1 otherwise.
+mod cpu Main {
+  // Statement heads include the keyword. A chain restarts at the next 'if'.
+  @export(name = "nuis_control_statement_step_v1")
+  fn control_statement_step_v1(previous: i64, token: i64, next: i64) -> i64 {
+    const other: i64 = 1;
+    const plain_if: i64 = 2;
+    const bound_if: i64 = 3;
+    const plain_while: i64 = 4;
+    const bound_while: i64 = 5;
+    const unbounded: i64 = 6;
+    const finish: i64 = 7;
+    const else_block: i64 = 8;
+    const else_if: i64 = 9;
+
+    if previous == plain_if || previous == bound_if {
+      if token != -6 { return finish; }
+      if next == -2 { return else_if; }
+      return else_block;
+    }
+    if previous != 0 && previous != else_if { return -1; }
+    if token == -2 {
+      if next == -5 { return bound_if; }
+      return plain_if;
+    }
+    if previous == else_if { return -1; }
+    if token == -3 {
+      if next == -5 { return bound_while; }
+      return plain_while;
+    }
+    if token == -4 { return unbounded; }
+    return other;
+  }
+
+  // The value reader has already consumed 'if'. It must always find an
+  // alternative; absence reports the kind of the innermost pending head.
+  @export(name = "nuis_if_expression_step_v1")
+  fn if_expression_step_v1(previous: i64, token: i64, next: i64) -> i64 {
+    const condition: i64 = 1;
+    const binding: i64 = 2;
+    const else_block: i64 = 3;
+    const else_if: i64 = 4;
+    const missing_else: i64 = 5;
+    const missing_let_else: i64 = 6;
+
+    if previous == 0 || previous == else_if {
+      if token == -5 { return binding; }
+      return condition;
+    }
+    if previous != condition && previous != binding { return -1; }
+    if token == -6 {
+      if next == -2 { return else_if; }
+      return else_block;
+    }
+    if previous == binding { return missing_let_else; }
+    return missing_else;
+  }
+
+  fn main() -> i64 {
+    let head = control_statement_step_v1(0, -2, -5);
+    if let 0 = head { return 4; }
+    if let 3 = head {
+      if control_statement_step_v1(head, -6, -2) != 9 { return 1; }
+    } else if head == 2 {
+      return 2;
+    } else {
+      return 3;
+    }
+    let mut n = 0;
+    while n < 2 { n += 1; }
+    while let 2 = n { break; }
+    loop { break; }
+    let expected: i64 = if head == 2 { 1 } else if let 3 = head {
+      if_expression_step_v1(4, -5, -1)
+    } else { 0 };
+    return n - expected;
+  }
+}

@@ -1,0 +1,57 @@
+/// Read a link head, optional type boundary, direction and terminator.
+/// Tokens: -2 link, -3 output, -4 input, -5 marker, ASCII punctuation,
+/// -1 otherwise. The caller reads one name, type or payload on request.
+mod cpu Main {
+  @export(name = "nuis_link_statement_step_v1")
+  fn link_statement_step_v1(previous: i64, token: i64) -> i64 {
+    const other = 1;
+    const name = 2;
+    const annotation = 3;
+    const assign = 4;
+    const send = 5;
+    const receive = 6;
+    const mark = 7;
+    const finish = 8;
+    const missing_equal = 9;
+    const missing_direction = 10;
+    const missing_semicolon = 11;
+
+    if previous == 0 {
+      if token == -2 { return name; }
+      return other;
+    }
+    if previous == name || previous == annotation {
+      if previous == name && token == 58 { return annotation; }
+      if token == 61 { return assign; }
+      return missing_equal;
+    }
+    if previous == assign {
+      if token == -3 { return send; }
+      if token == -4 { return receive; }
+      if token == -5 { return mark; }
+      return missing_direction;
+    }
+    if previous == send || previous == receive || previous == mark {
+      if token == 59 { return finish; }
+      return missing_semicolon;
+    }
+    return -1;
+  }
+
+  // The next seed must parse the link syntax, not just the exported leaf.
+  fn route() {
+    link ready: Marker = marker "link_ready";
+    link pipe = output 5 + 2;
+    link received: i64 = input pipe;
+  }
+
+  fn main() -> i64 {
+    let name = link_statement_step_v1(0, -2);
+    let annotation = link_statement_step_v1(name, 58);
+    if annotation != 3 { return 1; }
+    if link_statement_step_v1(annotation, 58) != 9 { return 2; }
+    if link_statement_step_v1(4, -4) != 6 { return 3; }
+    if link_statement_step_v1(7, 59) != 8 { return 4; }
+    return 0;
+  }
+}

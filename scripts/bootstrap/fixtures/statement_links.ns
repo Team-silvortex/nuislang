@@ -1,0 +1,17 @@
+mod cpu Main {
+  fn main() {
+    const seed = 5;
+    let mut value = seed;
+    value += 3;
+    link ready: Marker = marker "statement_entry";
+    link pipe: Pipe<i64> = output value * 2;
+    link received: i64 = input pipe;
+    if received == 16 { print(value); } else { print(0); }
+    let bonus: i64 = if received > 10 { 3 } else { 9 };
+    match received {
+      16 => { print(received + bonus); }
+      _ => { print(0); }
+    }
+    return;
+  }
+}

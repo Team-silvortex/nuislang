@@ -2,6 +2,11 @@
 # Manufacture two generations in a single Cargo target tree, keeping the seeds
 # immutable and all evidence private to this run.
 set -euo pipefail
+parser_tests=0
+if [[ ${1:-} == --parser-tests ]]; then
+    parser_tests=1
+    shift
+fi
 for gate in "$@"; do
     case "$gate" in
         --showcase-window|--showcase-window-live|--showcase-window-reject-live|\
@@ -9,7 +14,7 @@ for gate in "$@"; do
         --showcase-image|--showcase-image-live) ;;
         *)
             echo "unknown frontend generation check: $gate" >&2
-            echo "usage: bash scripts/check-frontend-generations.sh [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live] ..." >&2
+            echo "usage: bash scripts/check-frontend-generations.sh [--parser-tests] [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live] ..." >&2
             exit 2
             ;;
     esac
@@ -65,10 +70,24 @@ source "$root/scripts/bootstrap/match-arms.sh"
 source "$root/scripts/bootstrap/match-patterns.sh"
 # shellcheck source=bootstrap/destructure-fields.sh
 source "$root/scripts/bootstrap/destructure-fields.sh"
+# shellcheck source=bootstrap/statement-entry.sh
+source "$root/scripts/bootstrap/statement-entry.sh"
+# shellcheck source=bootstrap/primary.sh
+source "$root/scripts/bootstrap/primary.sh"
+# shellcheck source=bootstrap/module-items.sh
+source "$root/scripts/bootstrap/module-items.sh"
 # shellcheck source=bootstrap/local-heads.sh
 source "$root/scripts/bootstrap/local-heads.sh"
 # shellcheck source=bootstrap/blocks.sh
 source "$root/scripts/bootstrap/blocks.sh"
+# shellcheck source=bootstrap/control-flow.sh
+source "$root/scripts/bootstrap/control-flow.sh"
+# shellcheck source=bootstrap/simple-statements.sh
+source "$root/scripts/bootstrap/simple-statements.sh"
+# shellcheck source=bootstrap/link-statements.sh
+source "$root/scripts/bootstrap/link-statements.sh"
+# shellcheck source=bootstrap/assignment-statements.sh
+source "$root/scripts/bootstrap/assignment-statements.sh"
 count=0
 for source in tools/nuisc/components/*.ns; do
     name=$(basename "$source" .ns)
@@ -82,7 +101,9 @@ for source in tools/nuisc/components/*.ns; do
         echo "stage0 unexpectedly used Nuis frontend components for $name" >&2
         exit 1
     fi
-    for marker in 'token-scan: selected nuis/ascii_identifier_span_v1' \
+    check_no_unselected_readers "$native/log"
+    for marker in "$module_item_marker header" "$module_item_marker close" "$module_item_marker function" \
+        'token-scan: selected nuis/ascii_identifier_span_v1' \
         'token-scan: selected nuis/ascii_symbol_v1 symbol' \
         'token-scan: selected nuis/ascii_symbol_v1 arrow' \
         'token-handoff: verified nuis/token_record_chunk_v1 header' \
@@ -204,6 +225,27 @@ for source in tools/nuisc/components/*.ns; do
             }
         done
     fi
+    if [[ $name == module_items ]]; then
+        for marker in "${module_item_seed[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing module member decision while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == primary ]]; then
+        for marker in "${primary_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing primary decision while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == statement_entry ]]; then
+        for marker in "${statement_entry_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing statement entry while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
     if [[ $name == local_heads ]]; then
         for marker in "${local_head_markers[@]}"; do
             grep -Fxq "$marker" "$native/log" || {
@@ -215,6 +257,34 @@ for source in tools/nuisc/components/*.ns; do
         for marker in "${block_step_markers[@]}"; do
             grep -Fxq "$marker" "$native/log" || {
                 echo "missing block action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == control_flow ]]; then
+        for marker in "${control_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing control flow action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == simple_statements ]]; then
+        for marker in "${simple_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing simple statement action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == link_statements ]]; then
+        for marker in "${link_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing link action while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == assignment_statements ]]; then
+        for marker in "${assignment_statement_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing assignment action while manufacturing $name: $marker" >&2; exit 1;
             }
         done
     fi
@@ -256,4 +326,75 @@ for gen in gen1 gen2; do
 done
 bash scripts/bootstrap/check-entry-snapshot.sh \
     "$work/stage0/nuisc" "$work/gen1/nuisc" "$work/gen2/nuisc"
+bash scripts/bootstrap/check-link-execution.sh \
+    "$work/stage0/nuisc" "$work/gen1/nuisc" "$work/gen2/nuisc"
+
+# Rebuild the test harness with the same frozen predecessor, not its
+# single-use capture wrapper. Never count a missing test as a passing lane.
+check_parser_tests() {
+    local lane=$1 log="$work/$1/parser-tests.log" test
+    local prefix='test frontend::parser::'
+    echo "frontend-generations: $lane parser tests"
+    if ! cargo test --locked -j1 -p nuisc --lib frontend::parser:: -- \
+        --test-threads=1 --format pretty --color never >"$log" 2>&1; then
+        cat "$log" >&2
+        return 1
+    fi
+    for test in parser_control_tests::if_value_requires_else_for_the_last_head_only \
+        parser_module_items_tests::mixed_members_keep_metadata_visibility_and_abi \
+        parser_module_items_tests::preamble_and_body_end_at_their_own_boundaries \
+        parser_module_items_tests::rejected_prefixes_leave_the_diagnostic_at_the_original_token \
+        parser_module_items_tests::preview_does_not_consume_or_recurse_through_attributes \
+        parser_primary_tests::groups_tuples_and_name_suffixes_keep_distinct_boundaries \
+        parser_primary_tests::mixed_values_keep_the_lambdas_and_control_tails_in_their_own_nodes \
+        parser_primary_tests::primary_errors_consume_only_the_offending_token \
+        parser_primary_tests::tuple_width_is_not_expression_depth \
+        parser_statement_entry_tests::mixed_entries_preserve_statement_and_value_trees \
+        parser_statement_entry_tests::block_tails_win_before_statement_entry \
+        parser_statement_entry_tests::rejected_entries_leave_the_original_cursor_and_no_partial_binding \
+        parser_assignment_statements_tests::assignment_effects_fixture_preserves_the_tail_and_both_rewinds \
+        parser_assignment_statements_tests::indexed_updates_capture_receiver_then_index_once_per_statement \
+        parser_assignment_statements_tests::index_bindings_stay_inside_their_block_and_never_escape_a_failed_probe \
+        parser_assignment_statements_tests::incomplete_probes_restore_the_checkpoint_but_committed_writes_never_retry \
+        parser_assignment_statements_tests::full_expression_and_print_diagnostics_keep_delimiter_priority \
+        parser_link_statements_tests::link_roundtrip_is_the_same_tree_as_explicit_data_calls \
+        parser_link_statements_tests::link_errors_consume_bad_delimiters_but_not_unknown_directions \
+        parser_simple_statements_tests::executable_loop_keeps_each_exit_in_its_own_guard \
+        parser_simple_statements_tests::executable_awaits_keep_statement_and_value_positions \
+        parser_simple_statements_tests::await_statement_takes_the_whole_operand_but_tail_await_is_unary; do
+        grep -Fxq "$prefix$test ... ok" "$log" || {
+            echo "$lane: missing parser test: $test" >&2; return 1;
+        }
+    done
+    for test in parser_control_tests::candidate_control_matches_recursive_seed_tree_errors_and_cursor \
+        parser_module_items_tests::candidate_module_items_match_seed_selection_ast_error_and_cursor \
+        parser_module_items_native::tests::replies_cannot_skip_prefixes_close_early_or_redirect_members \
+        parser_primary_tests::candidate_primaries_match_the_seed_ast_diagnostic_and_cursor \
+        parser_primary_native::tests::head_replies_cannot_change_a_token_or_truncate_a_name \
+        parser_primary_native::tests::paren_replies_cannot_drop_an_element_or_reopen_a_finished_group \
+        parser_statement_entry_tests::candidate_entry_matches_seed_across_block_modes_and_probes \
+        parser_statement_entry_native::tests::replies_cannot_redirect_keywords_or_truncate_identifiers \
+        parser_assignment_statements_tests::candidate_assignments_match_reference_for_targets_errors_and_cursors \
+        parser_assignment_statements_native::tests::replies_cannot_commit_failed_probes_or_change_the_write_kind \
+        parser_control_tests::candidate_if_values_match_recursive_seed_at_expression_boundaries \
+        parser_control_tests::long_statement_chain_reads_and_folds_without_recursive_dispatch \
+        parser_control_tests::long_if_value_chain_keeps_only_one_function_return \
+        parser_link_statements_tests::candidate_links_match_seed_at_each_statement_boundary \
+        parser_link_statements_native::tests::replies_cannot_change_direction_or_skip_a_boundary \
+        parser_simple_statements_tests::candidate_simple_statements_match_seed_in_all_block_modes \
+        parser_simple_statements_native::tests::replies_cannot_skip_operands_or_consume_an_unrelated_token; do
+        if grep -Fxq "$prefix$test ... ok" "$log"; then
+            [[ $lane != stage0 ]] || { echo "stage0 ran a native-only test: $test" >&2; return 1; }
+        elif [[ $lane != stage0 ]]; then
+            echo "$lane: missing native parser test: $test" >&2
+            return 1
+        fi
+    done
+    grep '^test result: ok\.' "$log"
+}
+if [[ $parser_tests == 1 ]]; then
+    check_parser_tests stage0
+    NUISC_TOKEN_HEX_STAGE0="$work/stage0/nuisc" check_parser_tests gen1
+    NUISC_TOKEN_HEX_STAGE0="$work/gen1/nuisc" check_parser_tests gen2
+fi
 echo "frontend-generations: verified $count components and both candidates; restoring default compiler"

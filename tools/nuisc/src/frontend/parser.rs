@@ -17,6 +17,12 @@ mod comparison_op;
 #[path = "parser_name_suffix.rs"]
 mod name_suffix;
 #[cfg(nuis_token_hex_native)]
+#[path = "parser_assignment_statements_native.rs"]
+mod parser_assignment_statements_native;
+#[cfg(test)]
+#[path = "parser_assignment_statements_tests.rs"]
+mod parser_assignment_statements_tests;
+#[cfg(nuis_token_hex_native)]
 #[path = "parser_attribute_arguments.rs"]
 mod parser_attribute_arguments;
 #[cfg(test)]
@@ -35,6 +41,15 @@ mod parser_blocks_tests;
 #[cfg(test)]
 #[path = "parser_condition_arguments_tests.rs"]
 mod parser_condition_arguments_tests;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_control_native.rs"]
+mod parser_control_native;
+#[cfg(test)]
+#[path = "parser_control_tests.rs"]
+mod parser_control_tests;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_control_value_native.rs"]
+mod parser_control_value_native;
 #[cfg(nuis_token_hex_native)]
 #[path = "parser_declaration_fields.rs"]
 mod parser_declaration_fields;
@@ -71,6 +86,12 @@ mod parser_infix_stack;
 #[path = "parser_items.rs"]
 mod parser_items;
 #[cfg(nuis_token_hex_native)]
+#[path = "parser_link_statements_native.rs"]
+mod parser_link_statements_native;
+#[cfg(test)]
+#[path = "parser_link_statements_tests.rs"]
+mod parser_link_statements_tests;
+#[cfg(nuis_token_hex_native)]
 #[path = "parser_literal_fields.rs"]
 mod parser_literal_fields;
 #[cfg(test)]
@@ -101,17 +122,41 @@ mod parser_match_patterns;
 #[path = "parser_match_patterns_tests.rs"]
 mod parser_match_patterns_tests;
 #[cfg(nuis_token_hex_native)]
+#[path = "parser_module_items_native.rs"]
+mod parser_module_items_native;
+#[cfg(test)]
+#[path = "parser_module_items_tests.rs"]
+mod parser_module_items_tests;
+#[cfg(nuis_token_hex_native)]
 #[path = "parser_postfix.rs"]
 mod parser_postfix;
 #[cfg(test)]
 #[path = "parser_postfix_tests.rs"]
 mod parser_postfix_tests;
 #[cfg(nuis_token_hex_native)]
+#[path = "parser_primary_native.rs"]
+mod parser_primary_native;
+#[cfg(test)]
+#[path = "parser_primary_tests.rs"]
+mod parser_primary_tests;
+#[cfg(nuis_token_hex_native)]
 #[path = "parser_signature_lists.rs"]
 mod parser_signature_lists;
 #[cfg(test)]
 #[path = "parser_signature_lists_tests.rs"]
 mod parser_signature_lists_tests;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_simple_statements_native.rs"]
+mod parser_simple_statements_native;
+#[cfg(test)]
+#[path = "parser_simple_statements_tests.rs"]
+mod parser_simple_statements_tests;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_statement_entry_native.rs"]
+mod parser_statement_entry_native;
+#[cfg(test)]
+#[path = "parser_statement_entry_tests.rs"]
+mod parser_statement_entry_tests;
 #[path = "parser_statements.rs"]
 mod parser_statements;
 #[path = "parser_test_metadata.rs"]
@@ -135,6 +180,27 @@ mod parser_types;
 #[path = "parser_unary_op.rs"]
 mod unary_op;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i64)]
+enum ModuleSite {
+    Preamble = 0,
+    Body = 1,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModuleMember {
+    End,
+    NestedModule,
+    Extern,
+    Struct,
+    Enum,
+    Trait,
+    Impl,
+    Const,
+    Type,
+    Function,
+}
+
 pub struct Parser {
     tokens: Vec<Token>,
     cursor: usize,
@@ -142,6 +208,9 @@ pub struct Parser {
     expression_depth: usize,
     #[cfg(all(nuis_token_hex_native, test))]
     reference_blocks: bool,
+    // Keep nested statement decisions on the same oracle during differential tests.
+    #[cfg(all(nuis_token_hex_native, test))]
+    reference_control: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +232,8 @@ impl Parser {
             expression_depth: 0,
             #[cfg(all(nuis_token_hex_native, test))]
             reference_blocks: false,
+            #[cfg(all(nuis_token_hex_native, test))]
+            reference_control: false,
         }
     }
 
@@ -189,20 +260,8 @@ impl Parser {
             uses.push(self.parse_use_decl()?);
         }
         attributes.extend(self.consume_module_leading_doc_comments()?);
-        while self.peek_item_keyword_after_attributes("extern") {
-            let (visibility, attributes) = self.parse_visibility_and_attribute_list()?;
-            if !attributes.is_empty() {
-                return Err(
-                    "module-level extern declarations currently only support `pub` before `extern`"
-                        .to_owned(),
-                );
-            }
-            let abi = self.parse_extern_abi()?;
-            if self.peek_word("interface") {
-                extern_interfaces.push(self.parse_extern_interface(visibility, abi)?);
-            } else {
-                externs.push(self.parse_extern_function_with_abi(visibility, abi, None)?);
-            }
+        while self.module_member(ModuleSite::Preamble)? == ModuleMember::Extern {
+            self.parse_module_extern(&mut externs, &mut extern_interfaces)?;
         }
         attributes.extend(self.consume_module_leading_doc_comments()?);
         self.expect_word("mod")?;
@@ -217,40 +276,20 @@ impl Parser {
         let mut consts = Vec::new();
         let mut type_aliases = Vec::new();
         let mut functions = Vec::new();
-        while !self.peek_symbol('}') {
-            if self.peek_word("mod") {
-                return Err(
+        loop {
+            match self.module_member(ModuleSite::Body)? {
+                ModuleMember::End => break,
+                ModuleMember::NestedModule => return Err(
                     "nested mod definitions are not allowed in module bodies; define nested modules at top-level for now".to_owned(),
-                );
-            }
-            if self.peek_item_keyword_after_attributes("extern") {
-                let (visibility, attributes) = self.parse_visibility_and_attribute_list()?;
-                if !attributes.is_empty() {
-                    return Err(
-                        "module-level extern declarations currently only support `pub` before `extern`"
-                            .to_owned(),
-                    );
-                }
-                let abi = self.parse_extern_abi()?;
-                if self.peek_word("interface") {
-                    extern_interfaces.push(self.parse_extern_interface(visibility, abi)?);
-                } else {
-                    externs.push(self.parse_extern_function_with_abi(visibility, abi, None)?);
-                }
-            } else if self.peek_item_keyword_after_attributes("struct") {
-                structs.push(self.parse_struct_def()?);
-            } else if self.peek_item_keyword_after_attributes("enum") {
-                enums.push(self.parse_enum_def()?);
-            } else if self.peek_item_keyword_after_attributes("trait") {
-                traits.push(self.parse_trait_def()?);
-            } else if self.peek_item_keyword_after_attributes("impl") {
-                impls.push(self.parse_impl_def()?);
-            } else if self.peek_item_keyword_after_attributes("const") {
-                consts.push(self.parse_const_item()?);
-            } else if self.peek_item_keyword_after_attributes("type") {
-                type_aliases.push(self.parse_type_alias_item()?);
-            } else {
-                functions.push(self.parse_function()?);
+                ),
+                ModuleMember::Extern => self.parse_module_extern(&mut externs, &mut extern_interfaces)?,
+                ModuleMember::Struct => structs.push(self.parse_struct_def()?),
+                ModuleMember::Enum => enums.push(self.parse_enum_def()?),
+                ModuleMember::Trait => traits.push(self.parse_trait_def()?),
+                ModuleMember::Impl => impls.push(self.parse_impl_def()?),
+                ModuleMember::Const => consts.push(self.parse_const_item()?),
+                ModuleMember::Type => type_aliases.push(self.parse_type_alias_item()?),
+                ModuleMember::Function => functions.push(self.parse_function()?),
             }
         }
 
@@ -271,6 +310,43 @@ impl Parser {
             impls,
             functions,
         })
+    }
+
+    #[cfg(not(nuis_token_hex_native))]
+    fn module_member(&self, site: ModuleSite) -> Result<ModuleMember, String> {
+        Ok(self.reference_module_member(site))
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    fn reference_module_member(&self, site: ModuleSite) -> ModuleMember {
+        use ModuleMember::*;
+        if site == ModuleSite::Body {
+            if self.peek_symbol('}') {
+                return End;
+            }
+            if self.peek_word("mod") {
+                return NestedModule;
+            }
+        }
+        if self.peek_item_keyword_after_attributes("extern") {
+            return Extern;
+        }
+        if site == ModuleSite::Preamble {
+            return End;
+        }
+        for (keyword, member) in [
+            ("struct", Struct),
+            ("enum", Enum),
+            ("trait", Trait),
+            ("impl", Impl),
+            ("const", Const),
+            ("type", Type),
+        ] {
+            if self.peek_item_keyword_after_attributes(keyword) {
+                return member;
+            }
+        }
+        Function
     }
 
     fn parse_use_decl(&mut self) -> Result<nuis_semantics::model::AstUse, String> {

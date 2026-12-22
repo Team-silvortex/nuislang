@@ -1,0 +1,57 @@
+/// Route a statement head, its optional return value and the final ';'.
+/// Tokens: -2 return, -3 break, -4 continue, -5 await, 59 ';', -1 otherwise.
+mod cpu Main {
+  @export(name = "nuis_simple_statement_step_v1")
+  fn simple_statement_step_v1(previous: i64, token: i64) -> i64 {
+    const other = 1;
+    const return_head = 2;
+    const stop = 3;
+    const skip = 4;
+    const await_value = 5;
+    const empty_return = 6;
+    const return_value = 7;
+    const finish = 8;
+    const missing_semicolon = 9;
+
+    if previous == 0 {
+      if token == -2 { return return_head; }
+      if token == -3 { return stop; }
+      if token == -4 { return skip; }
+      if token == -5 { return await_value; }
+      return other;
+    }
+    // Only a semicolon can omit a return operand. EOF still needs a value.
+    if previous == return_head {
+      if token == 59 { return empty_return; }
+      return return_value;
+    }
+    if previous == stop || previous == skip || previous == await_value || previous == return_value {
+      if token == 59 { return finish; }
+      return missing_semicolon;
+    }
+    return -1;
+  }
+
+  async fn signal() -> i64 {
+    return simple_statement_step_v1(2, -1);
+  }
+
+  // Exercise both statements when this source is read by the next seed.
+  async fn discard() {
+    await signal();
+    return;
+  }
+
+  fn main() -> i64 {
+    let mut index = 0;
+    while index < 3 {
+      index += 1;
+      if index == 1 { continue; }
+      break;
+    }
+    if simple_statement_step_v1(0, -2) != index { return 1; }
+    if simple_statement_step_v1(index, 59) != 6 { return 2; }
+    if simple_statement_step_v1(5, -1) != 9 { return 3; }
+    return 0;
+  }
+}

@@ -164,15 +164,6 @@ pub(crate) fn substitute_ast_type_alias_target(
     })
 }
 
-pub(crate) fn const_type_bindings(
-    values: &BTreeMap<String, ModuleConstValue>,
-) -> BTreeMap<String, NirTypeRef> {
-    values
-        .iter()
-        .map(|(name, constant)| (name.clone(), constant.ty.clone()))
-        .collect()
-}
-
 pub(crate) fn ast_const_type_env(
     values: &BTreeMap<String, ModuleConstValue>,
 ) -> BTreeMap<String, AstTypeRef> {
@@ -197,6 +188,8 @@ pub(crate) fn lower_module_const_items(
     };
     let mut lowered_items = Vec::new();
     let mut local_consts = BTreeMap::new();
+    // Earlier constants are values to inline, not lexical bindings that shadow them.
+    let bindings = BTreeMap::new();
     for constant in &module.consts {
         let expected = constant
             .ty
@@ -206,13 +199,12 @@ pub(crate) fn lower_module_const_items(
         if let Some(expected) = &expected {
             validate_type_ref(expected)?;
         }
-        let type_bindings = const_type_bindings(&available_consts);
         let lowered_value = with_current_type_aliases(type_aliases, || {
             lower_expr_with_async(ExprWithAsyncInput {
                 expr: &constant.value,
                 current_domain: &module.domain,
                 current_function_is_async: false,
-                bindings: &type_bindings,
+                bindings: &bindings,
                 module_consts: &available_consts,
                 signatures,
                 struct_table,
@@ -220,8 +212,7 @@ pub(crate) fn lower_module_const_items(
                 allow_async_calls: false,
             })
         })?;
-        let inferred =
-            infer_nir_expr_type(&lowered_value, &type_bindings, signatures, struct_table);
+        let inferred = infer_nir_expr_type(&lowered_value, &bindings, signatures, struct_table);
         let final_type = resolve_declared_or_inferred(&constant.name, expected, inferred)?;
         let lowered = ModuleConstValue {
             is_shader_literal: shader_literals.contains_key(constant.name.as_str()),

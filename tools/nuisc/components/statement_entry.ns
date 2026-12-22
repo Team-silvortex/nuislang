@@ -1,0 +1,63 @@
+/// Select one reader after the block has ruled out a tail value.
+/// A complete ASCII word occupies the low bytes of an i64, first byte
+/// first. Zero denotes a non-word or a word longer than eight bytes.
+mod cpu Main {
+  @export(name = "nuis_statement_entry_v1")
+  fn statement_entry_v1(word: i64) -> i64 {
+    const local = 1;
+    const data_link = 2;
+    const control = 3;
+    const match_statement = 4;
+    const simple = 5;
+    const nested_module = 6;
+    const assignment_or_expression = 7;
+
+    // Little-endian encodings of complete words, not prefix hashes.
+    const kw_let = 7628140;
+    const kw_const = 500152823651;
+    const kw_link = 1802398060;
+    const kw_if = 26217;
+    const kw_while = 435610544247;
+    const kw_loop = 1886351212;
+    const kw_match = 448345170285;
+    const kw_return = 121437875889522;
+    const kw_break = 461195539042;
+    const kw_continue = 7310870969309884259;
+    const kw_await = 499984201569;
+    const kw_mod = 6582125;
+
+    if word < 0 { return -1; }
+    if word == kw_let || word == kw_const { return local; }
+    if word == kw_link { return data_link; }
+    if word == kw_if || word == kw_while || word == kw_loop { return control; }
+    if word == kw_match { return match_statement; }
+    if word == kw_return || word == kw_break { return simple; }
+    if word == kw_continue || word == kw_await { return simple; }
+    if word == kw_mod { return nested_module; }
+    // Only the postfix probe can distinguish assignment from an expression.
+    return assignment_or_expression;
+  }
+
+  // Exercise all successful paths when the next seed reads this file.
+  fn relay() {
+    link pipe = output 7;
+    link value: i64 = input pipe;
+    match value {
+      7 => { print(value); }
+      _ => { print(0); }
+    }
+    return;
+  }
+
+  fn main() -> i64 {
+    let mut sum = statement_entry_v1(7628140);
+    sum += statement_entry_v1(1802398060);
+    sum += statement_entry_v1(26217);
+    sum += statement_entry_v1(448345170285);
+    sum += statement_entry_v1(7310870969309884259);
+    sum += statement_entry_v1(6582125);
+    sum += statement_entry_v1(0);
+    if sum != 28 { return 1; }
+    return 0;
+  }
+}

@@ -1,7 +1,7 @@
 # The component also exercises its own declarations when gen1 builds gen2.
 local_head_marker='statement-parse: selected nuis/local_head_step_v1'
 local_head_markers=()
-for action in other let mut const inferred-pattern typed-pattern annotation initializer; do
+for action in let mut const inferred-pattern typed-pattern annotation initializer; do
     local_head_markers+=("$local_head_marker $action")
 done
 
@@ -119,11 +119,11 @@ check_local_heads() {
         '  }' \
         '  fn main() -> i64 { return read(Option.None); }' \
         '}' >"$work/no-locals.ns"
-    check_scanners "$2" "$work/no-locals.ns" "$local_head_marker other" \
+    check_scanners "$2" "$work/no-locals.ns" "$statement_entry_marker control" "$statement_entry_marker simple" \
         'statement-parse: selected nuis/match_pattern_step_v1 payload'
-    [[ $(grep -Fc "$local_head_marker " "$work/check.log") == 1 ]] || {
+    if grep -Fq "$local_head_marker " "$work/check.log"; then
         echo "module const or conditional let reached the local declaration reader" >&2; return 1;
-    }
+    fi
 
     check_list_program "$1" "$2" local_heads 14 22 30 "${local_head_markers[@]}"
     base="$work/local_heads-stage0/out"

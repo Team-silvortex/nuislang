@@ -1,13 +1,27 @@
 use crate::dev_tensor_drift::DevTensorDriftCheckSpec;
 
+#[path = "dev_tensor_drift_data_bootstrap_assignments.rs"]
+mod bootstrap_assignments;
 #[path = "dev_tensor_drift_data_bootstrap_blocks.rs"]
 mod bootstrap_blocks;
+#[path = "dev_tensor_drift_data_bootstrap_control.rs"]
+mod bootstrap_control;
 #[path = "dev_tensor_drift_data_bootstrap_destructure.rs"]
 mod bootstrap_destructure;
 #[path = "dev_tensor_drift_data_bootstrap_frontend.rs"]
 mod bootstrap_frontend;
+#[path = "dev_tensor_drift_data_bootstrap_links.rs"]
+mod bootstrap_links;
 #[path = "dev_tensor_drift_data_bootstrap_local_heads.rs"]
 mod bootstrap_local_heads;
+#[path = "dev_tensor_drift_data_bootstrap_module_items.rs"]
+mod bootstrap_module_items;
+#[path = "dev_tensor_drift_data_bootstrap_primary.rs"]
+mod bootstrap_primary;
+#[path = "dev_tensor_drift_data_bootstrap_simple.rs"]
+mod bootstrap_simple;
+#[path = "dev_tensor_drift_data_bootstrap_statement_entry.rs"]
+mod bootstrap_statement_entry;
 #[path = "dev_tensor_drift_data_core.rs"]
 mod core;
 #[path = "dev_tensor_drift_data_gamma.rs"]
@@ -80,6 +94,13 @@ pub(crate) fn dev_tensor_drift_checks() -> impl Iterator<Item = &'static DevTens
         .chain(bootstrap_destructure::CHECKS.iter())
         .chain(bootstrap_local_heads::CHECKS.iter())
         .chain(bootstrap_blocks::CHECKS.iter())
+        .chain(bootstrap_control::CHECKS.iter())
+        .chain(bootstrap_simple::CHECKS.iter())
+        .chain(bootstrap_links::CHECKS.iter())
+        .chain(bootstrap_assignments::CHECKS.iter())
+        .chain(bootstrap_statement_entry::CHECKS.iter())
+        .chain(bootstrap_primary::CHECKS.iter())
+        .chain(bootstrap_module_items::CHECKS.iter())
         .chain(runtime_current::DEV_TENSOR_RUNTIME_CURRENT_DRIFT_CHECKS.iter())
         .chain(runtime_bootstrap_reproducibility::DEV_TENSOR_RUNTIME_BOOTSTRAP_REPRODUCIBILITY_DRIFT_CHECKS.iter())
         .chain(runtime_bootstrap_evidence::DEV_TENSOR_RUNTIME_BOOTSTRAP_EVIDENCE_DRIFT_CHECKS.iter())

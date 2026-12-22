@@ -93,7 +93,7 @@ pub(super) fn lower_call_expr_with_async(input: CallLoweringInput<'_>) -> Result
         current_domain,
         current_function_is_async,
         bindings,
-        _module_consts: module_consts,
+        module_consts,
         signatures,
         struct_table,
         allow_async_calls,

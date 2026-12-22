@@ -2,6 +2,9 @@
 
 The native callback reads its grid and binding slots from the public constants
 in [PixelMagicImageSurface](../../../../stdlib/pixelmagic/lib/image_surface.ns).
+The [callback](main.ns) sends a packet window through `link ... = output`
+and receives it with `link ... = input`. A second pair returns the frame
+window before Nuis decides whether to present it.
 By default it binds the received packet at fragment slot 2 and an immutable
 snapshot of 768 packed pixels at slot 3.
 PixelMagic's Nuis `fill_checkerboard` borrows the callback's buffer and writes

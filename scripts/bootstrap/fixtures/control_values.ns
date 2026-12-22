@@ -1,0 +1,23 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  struct Packet { kind: i64, value: i64 }
+
+  fn main() -> i64 {
+    let n = host_argv_count();
+    let packet = Packet { kind: n, value: n * 10 };
+    let score: i64 = if n == 1 {
+      11
+    } else if let Packet { kind: 2, value: amount } = packet {
+      amount + 4
+    } else {
+      n + 40
+    };
+    if let 11 = score {
+      score + 1
+    } else if score == 24 {
+      score + 2
+    } else {
+      score + 3
+    }
+  }
+}

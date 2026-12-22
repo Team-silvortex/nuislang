@@ -1,0 +1,26 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  struct Packet { kind: i64, value: i64 }
+
+  fn main() -> i64 {
+    let n = host_argv_count();
+    let packet = Packet { kind: n, value: n * 10 };
+    // A statement-only block keeps this chain out of the tail-expression reader.
+    if n <= 4 {
+      if n == 1 {
+        if let Packet { kind: 1, value: payload } = packet {
+          return payload + 1;
+        } else {
+          return 90;
+        }
+      } else /* gap */ if let Packet { kind: 2, value: payload } = packet {
+        return payload + 4;
+      } else if n > 3 {
+        return 80;
+      } else {
+        return n + 40;
+      }
+    }
+    return 99;
+  }
+}

@@ -1,0 +1,12 @@
+mod cpu Main {
+  fn main() {
+    // Exercise explicit and inferred annotations for each link direction.
+    link start: Marker = marker "link_start";
+    link pipe: Pipe<i64> = output 3 + 4 * 5;
+    link value = input pipe;
+    link next = marker "link_next";
+    link out = output (value + 2) * 2;
+    link result: i64 = input out;
+    print(result + 1);
+  }
+}

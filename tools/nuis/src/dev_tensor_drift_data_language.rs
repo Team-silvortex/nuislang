@@ -33,7 +33,7 @@ pub(crate) const DEV_TENSOR_LANGUAGE_DRIFT_CHECKS: &[DevTensorDriftCheckSpec] = 
         required_patterns: &[
             "parse_while_let_stmt_after_keyword",
             "`while let _ = ...` is irrefutable",
-            "body: vec![AstStmt::Break]",
+            "binding_arms(pattern, matched_body, vec![AstStmt::Break])",
         ],
     },
     DevTensorDriftCheckSpec {

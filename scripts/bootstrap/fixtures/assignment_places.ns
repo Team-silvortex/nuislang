@@ -1,0 +1,39 @@
+mod cffi Main {
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  @noinline fn base(buf: ref Buffer) -> ref Buffer {
+    host_stdout_write(text_handle("B"));
+    let previous = buf[5];
+    buf[5] = previous + 1;
+    return buf;
+  }
+  @noinline fn start() -> i64 {
+    host_stdout_write(text_handle("S"));
+    return 2;
+  }
+  @noinline fn slot() -> i64 {
+    host_stdout_write(text_handle("I"));
+    return 1;
+  }
+  @noinline fn rhs(n: i64) -> i64 {
+    host_stdout_write(text_handle("V"));
+    return n;
+  }
+
+  fn main() -> i64 {
+    let buf: ref Buffer = alloc_buffer(6, 19);
+    base(buf)[slot()] += rhs(7);
+    slice(buf, start(), 3)[slot()] -= rhs(3);
+    let view: Slice<i64> = slice(buf, 2, 3);
+    view[slot()] *= rhs(5);
+    view[slot()] /= rhs(4);
+    view[slot()] %= rhs(7);
+    // These two calls are explicit: the compiler must not merge them.
+    buf[slot()] = buf[slot()] + rhs(1);
+    if buf[1] != 27 { return 101; }
+    if buf[3] != 6 { return 102; }
+    if buf[2] != 19 { return 103; }
+    if buf[5] != 20 { return 104; }
+    return 0;
+  }
+}

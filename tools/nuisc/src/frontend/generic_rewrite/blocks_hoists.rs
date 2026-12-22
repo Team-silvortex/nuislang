@@ -113,6 +113,7 @@ pub(super) fn rewrite_generic_stmt_with_hoists(
                     },
                 )?]);
             }
+            let rewritten_context = super::super::indexed_update::local_context(context, name);
             let (mut hoisted, rewritten_args) =
                 hoist_direct_result_wrapper_args(DirectResultWrapperHoistInput {
                     callee,
@@ -120,7 +121,7 @@ pub(super) fn rewrite_generic_stmt_with_hoists(
                     args,
                     expected: ty.as_ref(),
                     temp_prefix: name,
-                    context: &format!("{context} local `{name}`"),
+                    context: &rewritten_context,
                     env,
                     visible_type_aliases,
                     generic_templates,
@@ -140,7 +141,6 @@ pub(super) fn rewrite_generic_stmt_with_hoists(
                 generic_args: generic_args.clone(),
                 args: rewritten_args,
             };
-            let rewritten_context = format!("{context} local `{name}`");
             let rewritten_value = rewrite_generic_calls_in_expr(GenericExprRewriteInput {
                 expr: &rewritten_call_expr,
                 context: &rewritten_context,

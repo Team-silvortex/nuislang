@@ -1,0 +1,25 @@
+mod cffi Main {
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+  @noinline fn slot(buf: ref Buffer) -> i64 {
+    host_stdout_write(text_handle("I"));
+    buf[0] += 1;
+    return buf[0];
+  }
+  @noinline fn payload(buf: ref Buffer) -> i64 {
+    host_stdout_write(text_handle("V"));
+    // Updating the selected element exposes a late load of the old value.
+    buf[1] = 90;
+    buf[3] += 1;
+    return 7;
+  }
+  fn main() -> i64 {
+    let buf: ref Buffer = alloc_buffer(4, 0);
+    buf[1] = 10;
+    buf[2] = 40;
+    buf[slot(buf)] += payload(buf);
+    if buf[0] != 1 { return 101; }
+    if buf[3] != 1 { return 102; }
+    if buf[2] != 40 { return 103; }
+    return buf[1];
+  }
+}

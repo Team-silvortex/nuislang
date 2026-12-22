@@ -1,0 +1,16 @@
+mod cffi Main {
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  async fn signal() -> i64 {
+    host_stdout_write(text_handle("A"));
+    return 7;
+  }
+
+  async fn main() {
+    host_stdout_write(text_handle("B"));
+    await signal();
+    await host_stdout_write(text_handle("C")) + 3;
+    return /* empty */ ;
+    host_stdout_write(text_handle("X"));
+  }
+}

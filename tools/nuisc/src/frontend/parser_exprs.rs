@@ -240,51 +240,27 @@ impl Parser {
         Ok(args)
     }
 
+    #[cfg(not(nuis_token_hex_native))]
     pub(super) fn parse_primary(&mut self) -> Result<AstExpr, String> {
+        self.parse_reference_primary()
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_reference_primary(&mut self) -> Result<AstExpr, String> {
         match self.next() {
-            Some(Token::Symbol('|')) => {
-                let params = self.parse_param_list('|')?;
-                self.expect_symbol('|')?;
-                let return_type = self.parse_optional_return_type()?;
-                let body = self.parse_block_with_tail_expr()?;
-                Ok(AstExpr::Lambda {
-                    params,
-                    return_type,
-                    body,
-                })
-            }
+            Some(Token::Symbol('|')) => self.parse_lambda_after_pipe(),
             Some(Token::Word(word)) if word == "if" => self.parse_if_expr_after_keyword(),
             Some(Token::Word(word)) if word == "match" => {
-                self.cursor = self.cursor.saturating_sub(1);
-                let (value, arms) = self.parse_match_expr_parts(true)?;
-                Ok(AstExpr::Match {
-                    value: Box::new(value),
-                    arms,
-                })
+                self.cursor -= 1;
+                self.parse_match_value()
             }
-            Some(Token::Word(word)) if word == "instantiate" => {
-                let domain = self.expect_ident()?;
-                let unit = self.expect_ident()?;
-                Ok(AstExpr::Instantiate { domain, unit })
-            }
+            Some(Token::Word(word)) if word == "instantiate" => self.parse_instance_value(),
             Some(Token::Word(word)) if word == "true" => Ok(AstExpr::Bool(true)),
             Some(Token::Word(word)) if word == "false" => Ok(AstExpr::Bool(false)),
             Some(Token::String(text)) => Ok(AstExpr::Text(text)),
             Some(Token::Integer(value)) => Ok(AstExpr::Int(value)),
             Some(Token::Float(value)) => Ok(AstExpr::Float(value)),
-            Some(Token::Word(name)) => match self.parse_name_suffix(NameSite::Primary)? {
-                NameSuffix::Call(generic_args) => {
-                    let args = self.parse_call_arguments()?;
-                    Ok(AstExpr::Call { callee: name, generic_args, args })
-                }
-                NameSuffix::Literal(type_args) => {
-                    self.expect_symbol('{')?;
-                    let fields = self.parse_struct_field_list()?;
-                    self.expect_symbol('}')?;
-                    Ok(AstExpr::StructLiteral { type_name: name, type_args, fields })
-                }
-                NameSuffix::Bare => Ok(AstExpr::Var(name)),
-            },
+            Some(Token::Word(name)) => self.parse_primary_name(name),
             Some(Token::Symbol('(')) => {
                 let expr = self.parse_expr()?;
                 if self.peek_symbol(',') {
@@ -294,15 +270,72 @@ impl Parser {
                     Ok(expr)
                 }
             }
-            Some(other) => Err(format!(
-                "minimal nuisc frontend expected instantiate, string, integer, identifier, or grouped expression, found {}",
-                describe_token(&other)
-            )),
-            None => Err("minimal nuisc frontend expected value, found end of input".to_owned()),
+            other => Err(Self::expected_primary(other.as_ref())),
         }
     }
 
-    fn parse_if_expr_after_keyword(&mut self) -> Result<AstExpr, String> {
+    pub(super) fn expected_primary(token: Option<&Token>) -> String {
+        match token {
+            Some(other) => format!(
+                "minimal nuisc frontend expected instantiate, string, integer, identifier, or grouped expression, found {}",
+                describe_token(other)
+            ),
+            None => "minimal nuisc frontend expected value, found end of input".to_owned(),
+        }
+    }
+
+    pub(super) fn parse_lambda_after_pipe(&mut self) -> Result<AstExpr, String> {
+        let params = self.parse_param_list('|')?;
+        self.expect_symbol('|')?;
+        let return_type = self.parse_optional_return_type()?;
+        let body = self.parse_block_with_tail_expr()?;
+        Ok(AstExpr::Lambda {
+            params,
+            return_type,
+            body,
+        })
+    }
+
+    pub(super) fn parse_match_value(&mut self) -> Result<AstExpr, String> {
+        let (value, arms) = self.parse_match_expr_parts(true)?;
+        Ok(AstExpr::Match {
+            value: Box::new(value),
+            arms,
+        })
+    }
+
+    pub(super) fn parse_instance_value(&mut self) -> Result<AstExpr, String> {
+        let domain = self.expect_ident()?;
+        let unit = self.expect_ident()?;
+        Ok(AstExpr::Instantiate { domain, unit })
+    }
+
+    pub(super) fn parse_primary_name(&mut self, name: String) -> Result<AstExpr, String> {
+        match self.parse_name_suffix(NameSite::Primary)? {
+            NameSuffix::Call(generic_args) => {
+                let args = self.parse_call_arguments()?;
+                Ok(AstExpr::Call {
+                    callee: name,
+                    generic_args,
+                    args,
+                })
+            }
+            NameSuffix::Literal(type_args) => {
+                self.expect_symbol('{')?;
+                let fields = self.parse_struct_field_list()?;
+                self.expect_symbol('}')?;
+                Ok(AstExpr::StructLiteral {
+                    type_name: name,
+                    type_args,
+                    fields,
+                })
+            }
+            NameSuffix::Bare => Ok(AstExpr::Var(name)),
+        }
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn parse_if_expr_after_keyword(&mut self) -> Result<AstExpr, String> {
         if self.peek_word("let") {
             return self.parse_if_let_expr_after_keyword();
         }
@@ -325,14 +358,13 @@ impl Parser {
         })
     }
 
+    pub(super) fn parse_if_value_binding(&mut self) -> Result<(AstMatchPattern, AstExpr), String> {
+        self.parse_control_binding("`if let _ = ...` is irrefutable; use the value directly")
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
     fn parse_if_let_expr_after_keyword(&mut self) -> Result<AstExpr, String> {
-        self.expect_word("let")?;
-        let pattern = self.parse_match_pattern()?;
-        if matches!(pattern, AstMatchPattern::Wildcard) {
-            return Err("`if let _ = ...` is irrefutable; use the value directly".to_owned());
-        }
-        self.expect_symbol('=')?;
-        let value = self.parse_match_scrutinee_expr()?;
+        let (pattern, value) = self.parse_if_value_binding()?;
         let then_body = self.parse_control_expr_block()?;
         if !self.peek_word("else") {
             return Err("`if let` expression currently requires `else`".to_owned());
@@ -395,6 +427,7 @@ impl Parser {
         Ok(args)
     }
 
+    #[cfg(any(not(nuis_token_hex_native), test))]
     fn parse_tuple_expr_from_first(&mut self, first: AstExpr) -> Result<AstExpr, String> {
         let mut fields = vec![("0".to_owned(), first)];
         let mut field_index = 1usize;

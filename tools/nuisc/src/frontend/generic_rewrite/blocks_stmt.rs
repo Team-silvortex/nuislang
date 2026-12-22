@@ -64,7 +64,7 @@ pub(super) fn rewrite_generic_calls_in_stmt(
             value,
             mutable,
         } => {
-            let value_context = format!("{context} local `{name}`");
+            let value_context = super::super::indexed_update::local_context(context, name);
             let rewritten_value = rewrite_generic_calls_in_expr(GenericExprRewriteInput {
                 expr: value,
                 context: &value_context,

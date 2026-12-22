@@ -94,72 +94,45 @@ fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<Vec<NirStmt>, S
             name, ty, value, ..
         } => {
             let source_name = source_binding_name(name);
+            let declared = ty
+                .as_ref()
+                .map(|ty| lower_type_ref_with_aliases(ty, type_aliases))
+                .transpose()?;
+            if let Some(ty) = &declared {
+                validate_type_ref(ty)?;
+            }
+            let index_hint = super::indexed_update::index_hint(name);
+            let expected = declared.as_ref().or(index_hint.as_ref());
+            let bind = |value| AstStmt::Let {
+                mutable: false,
+                name: name.clone(),
+                ty: ty.clone(),
+                value,
+            };
             if let super::AstExpr::If {
                 condition,
                 then_body,
                 else_body,
             } = value
             {
-                let expected = ty
-                    .as_ref()
-                    .map(|ty| lower_type_ref_with_aliases(ty, type_aliases))
-                    .transpose()?;
-                if let Some(expected_ty) = expected.as_ref() {
-                    validate_type_ref(expected_ty)?;
-                }
-                let final_type = expected.clone().ok_or_else(|| {
+                let final_type = expected.ok_or_else(|| {
                     format!(
                         "`if` expression let binding `{source_name}` currently requires an explicit type annotation"
                     )
                 })?;
-                let lowered =
-                    lower_if_expr!(condition, then_body, else_body, &|value| AstStmt::Let {
-                        mutable: false,
-                        name: name.clone(),
-                        ty: Some(ty.clone().unwrap_or_else(|| AstTypeRef {
-                            name: final_type.name.clone(),
-                            generic_args: Vec::new(),
-                            is_ref: final_type.is_ref,
-                            is_optional: final_type.is_optional,
-                        })),
-                        value,
-                    })?;
-                bindings.insert(name.clone(), final_type);
+                let lowered = lower_if_expr!(condition, then_body, else_body, &bind)?;
+                bindings.insert(name.clone(), final_type.clone());
                 return Ok(lowered);
             }
             if let super::AstExpr::Match { value, arms } = value {
-                let expected = ty
-                    .as_ref()
-                    .map(|ty| lower_type_ref_with_aliases(ty, type_aliases))
-                    .transpose()?;
-                if let Some(expected_ty) = expected.as_ref() {
-                    validate_type_ref(expected_ty)?;
-                }
-                let final_type = expected.clone().ok_or_else(|| {
+                let final_type = expected.ok_or_else(|| {
                     format!(
                         "`match` expression let binding `{source_name}` currently requires an explicit type annotation"
                     )
                 })?;
-                let lowered = lower_match_expr!(value, arms, &|value| AstStmt::Let {
-                    mutable: false,
-                    name: name.clone(),
-                    ty: Some(ty.clone().unwrap_or_else(|| AstTypeRef {
-                        name: final_type.name.clone(),
-                        generic_args: Vec::new(),
-                        is_ref: final_type.is_ref,
-                        is_optional: final_type.is_optional,
-                    })),
-                    value,
-                })?;
-                bindings.insert(name.clone(), final_type);
+                let lowered = lower_match_expr!(value, arms, &bind)?;
+                bindings.insert(name.clone(), final_type.clone());
                 return Ok(lowered);
-            }
-            let expected = ty
-                .as_ref()
-                .map(|ty| lower_type_ref_with_aliases(ty, type_aliases))
-                .transpose()?;
-            if let Some(expected_ty) = expected.as_ref() {
-                validate_type_ref(expected_ty)?;
             }
             let lowered = lower_expr_with_async(ExprWithAsyncInput {
                 expr: value,
@@ -169,11 +142,11 @@ fn lower_stmt_with_async(input: StmtLoweringInput<'_>) -> Result<Vec<NirStmt>, S
                 module_consts,
                 signatures,
                 struct_table,
-                expected: expected.as_ref(),
+                expected,
                 allow_async_calls: false,
             })?;
             let inferred = infer_nir_expr_type(&lowered, bindings, signatures, struct_table);
-            let final_type = resolve_declared_or_inferred(source_name, expected, inferred)?;
+            let final_type = resolve_declared_or_inferred(source_name, declared, inferred)?;
             bindings.insert(name.clone(), final_type.clone());
             NirStmt::Let {
                 name: name.clone(),

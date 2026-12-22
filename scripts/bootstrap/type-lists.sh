@@ -54,41 +54,6 @@ check_type_list_diagnostics() {
     echo "type-parse: 28 matching diagnostics including bound, tuple, separator and probe errors"
 }
 
-check_list_program() {
-    local type_stage0=$1 type_candidate=$2 stem=$3 lane dir argc rc compiler stage
-    local expected=("$4" "$5" "$6")
-    local args=(x y)
-    shift 6
-    cp "$root/scripts/bootstrap/fixtures/$stem.ns" "$work/$stem.ns"
-    check_scanners "$type_candidate" "$work/$stem.ns" "$@"
-    build_standalone "$type_candidate" "$stem-candidate" "$stem" "${expected[0]}" "$@"
-    build_standalone "$type_stage0" "$stem-stage0" "$stem" "${expected[0]}"
-    local base="$work/$stem-stage0/out" native="$work/$stem-candidate/out"
-    compare_handoffs "$base" "$native" "$stem"
-    cmp "$base/$stem.ll" "$native/$stem.ll"
-    cmp "$base/nuis.doc-index.json" "$native/nuis.doc-index.json"
-    for lane in stage0 candidate; do
-        dir="$work/$stem-$lane"
-        compiler=$type_stage0
-        if [[ $lane == candidate ]]; then compiler=$type_candidate; fi
-        for stage in ast nir; do
-            "$compiler" "dump-$stage" "$work/$stem.ns" >"$dir/dump-$stage" 2>"$dir/$stage.log" || {
-                cat "$dir/$stage.log" >&2; return 1
-            }
-            cmp "$dir/dump-$stage" "$dir/out/$stem.$stage.txt"
-        done
-        [[ ! -s "$dir/stdout" ]] || { echo "$stem: unexpected stdout" >&2; return 1; }
-        for argc in 1 2; do
-            rc=0
-            "$dir/out/$stem" "${args[@]:0:argc}" >"$dir/args.stdout" || rc=$?
-            [[ $rc -eq ${expected[argc]} && ! -s "$dir/args.stdout" ]] || {
-                echo "$stem $lane: wrong result for $argc arguments: $rc" >&2; return 1
-            }
-        done
-    done
-    echo "type-parse: $stem matched AST, NIR, docs and LLVM; exits ${expected[0]}, ${expected[1]}, ${expected[2]}"
-}
-
 check_type_lists() {
     check_type_list_diagnostics "$1" "$2"
     # No tuple type annotation here: the enum payload itself must use the component.

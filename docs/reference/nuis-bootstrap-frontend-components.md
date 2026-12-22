@@ -95,8 +95,9 @@ no match, including `==` and `!=`. Tags 1 through 6 select `=`, `+=`, `-=`,
 `*=`, `/=` and `%=` in order. Rust checks the full spelling before advancing,
 including the second token when the leaf selects a single `=`. The parser
 uses the same selection after a full expression, so `x + 1 = 3;` reaches
-the original invalid-target diagnostic through the native leaf. Rust still
-checks the target and expands compound assignment. The
+the original invalid-target diagnostic through the native leaf. The
+[statement component](#assignments-and-expression-statements) decides whether
+to commit that lookahead. Rust checks the target and expands the write. The
 `statement-parse` trace distinguishes this selection from expression
 lookahead. The two leaves share one seed compilation.
 
@@ -152,6 +153,50 @@ the type argument while `lo < n && n < hi` retains two comparisons.
 The host rejects a reply inconsistent with the token, phase or context.
 Rust owns the cursor, AST construction and expression depth limit. The
 default build retains the Rust decision rule.
+
+## Primary expressions
+
+The seeded compiler asks [`primary.ns`](../../tools/nuisc/components/primary.ns)
+to select the head of every primary **before** consuming it. This is separate
+from [statement entry](#statement-entry): in `return if ready { x } else { y };`
+the statement reader selects `return`, and the primary selects a value `if`.
+[Postfix chains](#postfix-chains) operate on the result.
+
+| Input | Decision and handoff |
+| --- | --- |
+| Integer, float, text, `true`, `false` | Use the original payload or boolean value. A quoted keyword remains text. |
+| Other names | Keep the variable or run the [name suffix probe](#deciding-what-follows-a-name). A condition still protects its block's opening brace. |
+| `\|` | Read the lambda parameters, optional return type and body. A parenthesized lambda can be called immediately. |
+| `(` | Read one expression, then let `primary_paren_v1` decide whether this is a group or a tuple. |
+| `if`, `match` | Use the [value readers](#control-flow). The `if` reader starts after the keyword; the `match` reader consumes its own keyword. |
+| `instantiate` | Read the domain and unit as identifiers. |
+
+`primary_step_v1` sees the token category or symbol and two little-endian
+words for an ASCII spelling of up to 16 bytes. A longer, non-ASCII or
+NUL-containing word cannot match a keyword by prefix. The
+[host adapter](../../tools/nuisc/src/frontend/parser_primary_native.rs) checks
+the reply against the original token. It never retries a rejected transition
+with the Rust selector. A syntax error consumes the unexpected token, but
+not EOF. Rust still owns the cursor, recursive calls, AST storage and errors.
+
+Unlike [tuple types](#generic-and-tuple-lists), `()` is not a value.
+`(x)` returns the first expression unchanged. Only a comma commits to
+a tuple: `(x,)` has one numbered field, and `(x, y)` and `(x, y,)` have two.
+The parser never rewinds to re-read the first element. Extra siblings do
+not use extra nesting depth; a missing closer still diagnoses the actual
+token or EOF.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_primary_tests.rs)
+cover a 4,097-element tuple and compare 25,600 combinations per candidate:
+40 starts, 20 continuations, four entry sites, two literal contexts and
+four nesting depths. They check the AST or error, cursor and restored
+context. The [CLI check](../../scripts/bootstrap/primary.sh) compares 30
+diagnostics and [one executable](../../scripts/bootstrap/fixtures/primary_values.ns)
+with two lifted lambdas, tuple destructuring and conditional values.
+With zero, one or two extra arguments it writes exactly `A`, `B` or `C` and
+returns 45, 78 or 111. It selects precomputed text handles and writes once
+after the match. This does not establish lowering for effectful calls inside
+asymmetric nested value branches.
 
 ## Postfix chains
 
@@ -310,7 +355,8 @@ in a [name probe](#deciding-what-follows-a-name) can rewind to a comparison;
 an invalid component reply cannot. Each element re-enters the
 [type reference component](#type-references), as do bounds and
 [typed parameters](#signature-lists).
-Rust retains tuple expressions, patterns and bound checking. The reference
+[Tuple values](#primary-expressions) use a separate decision. Rust retains
+pattern assembly and bound checking. The reference
 loops are built only for stage0 and tests.
 
 The [unit tests](../../tools/nuisc/src/frontend/parser_type_lists_tests.rs)
@@ -658,7 +704,7 @@ Rust owns the cursor, AST storage and type checking.
 
 The [differential tests](../../tools/nuisc/src/frontend/parser_local_heads_tests.rs)
 compare the head or error, cursor and parser mode on 12,800 inputs per
-candidate. Generation one must trace all eight successful actions while
+candidate. Generation one must trace the seven selected-head actions while
 building this component for generation two. The [CLI check](../../scripts/bootstrap/local-heads.sh)
 compares 40 diagnostics, checks the missing-`=` action and isolates
 conditional bindings and module constants. It compares cold handoffs,
@@ -733,6 +779,333 @@ and [ordinary-entry test](../../tools/nuisc/tests/control_flow_syntax_native/cou
 share the [same source](../../tools/nuisc/tests/control_flow_syntax_native/counted_return_entry.ns).
 Each cold build must return 14 (`value = 12`, `index = 2`); the ordinary
 test also checks the zero-trip fallback of 8. No parser rule changed.
+
+## Control flow
+
+The [23rd component](../../tools/nuisc/components/control_flow.ns) makes
+two separate decisions. The statement reader starts **at** a keyword;
+the expression reader starts **after** the primary reader consumed `if`.
+Both take a previous action and two token classes, not a cursor or AST
+pointer. Rust validates each reply before consuming the indicated tokens.
+An invalid reply is a compiler error, not a request to switch parsers.
+
+| Reader | Head | After the body |
+| --- | --- | --- |
+| [Statement](../../tools/nuisc/src/frontend/parser_control_native.rs) | Ordinary or pattern-bound `if` and `while`, `loop`, or leave the token for another reader | Only an `if` can take an alternative. Stop without consuming the next statement, take an `else` block, or continue at `else if`. |
+| [Value](../../tools/nuisc/src/frontend/parser_control_value_native.rs) | Condition or `let` pattern | Require `else`. A missing alternative diagnoses the **last** head, which may be `if let` even when the chain began with `if`. |
+
+```nuis
+if ready { return 1; } else if let 2 = n { return 2; }
+let score = if ready { 1 } else if let 2 = n { 2 } else { 3 };
+```
+
+The first line may fall through. The second must produce a value. If the
+[block reader](#block-bodies) probes the first line as a possible value,
+the missing `else` lets it rewind to the original statement. The same
+failure inside the initializer is final. A successful function tail is
+never replayed as a statement. Generation one must exercise eight statement
+and six value actions while reading this component for generation two,
+including both missing-alternative actions on speculative probes.
+
+In a candidate, chains are read left to right and folded right to left.
+A statement continuation nests one statement; a value continuation nests
+one `Expr`, not a function return. Bindings still produce a two-arm match
+with no guard. For `while let` the match stays inside the loop and its
+wildcard arm breaks. Rust retains the cursor, subexpression and pattern
+readers, block calls, diagnostics and AST construction. The recursive
+[statement](../../tools/nuisc/src/frontend/parser_statements.rs) and
+[expression](../../tools/nuisc/src/frontend/parser_exprs.rs) dispatch paths
+are only compiled for stage0 or tests.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_control_tests.rs)
+compare AST or error, cursor, struct-literal mode and depth on 10,240
+statement and 5,760 expression inputs per candidate. Two 4,097-head
+cases enter through the function block: a failed probe followed by an
+ordinary return and a successful implicit return. They check the parser,
+not the depth supported by recursive AST destruction or lowering.
+
+The [CLI gate](../../scripts/bootstrap/control-flow.sh) compares 36 statement
+and 12 expression diagnostics byte for byte, then checks cold handoffs,
+AST/NIR dumps, docs, LLVM IR and independently expected native exits.
+
+| Fixture | Exits in order, starting with no extra arguments | What is observable |
+| --- | --- | --- |
+| [Branches](../../scripts/bootstrap/fixtures/control_branches.ns) | 11, 24, 43, 80, 99 | Nested binding, chained field binding, final block, last condition and outer fallthrough |
+| [Loops](../../scripts/bootstrap/fixtures/control_loops.ns) | 11, 23, 36 | Ordinary count, changing enum payload, initial mismatch and unconditional loop exit |
+| [Values](../../scripts/bootstrap/fixtures/control_values.ns) | 12, 26, 46 | Conditional initializer and implicit return; no statement route on either chain |
+
+**Lowering boundary.** The branch fixture uses an outer statement block
+and a complete inner chain. In the pre-migration compiler, an inner
+irrefutable record binding with a return followed by another return can
+produce `then=[let,return,return]; else=[if]`. A partially returning mixed
+chain with a later shared return can produce `then=[return]; else=[if]`.
+Those shapes were rejected by the [shared lowerer](../../tools/nuisc/src/lowering/if_lowering.rs);
+successful parsing alone does not admit them.
+
+## Simple statements
+
+The [24th component](../../tools/nuisc/components/simple_statements.ns)
+dispatches `return`, `break`, `continue` and statement-position `await`.
+It sees only the previous action and the current token class. Its direct
+probe leaves unrelated tokens in place; [statement entry](#statement-entry)
+does not call this reader at all for those tokens.
+
+| Head | What the component requests |
+| --- | --- |
+| `return` | An immediate `;` completes an empty return. Anything else, including EOF, requires a full expression followed by `;`. |
+| `break`, `continue` | Require `;` immediately. Do not read an expression or a label. |
+| `await` | Always read a full expression and require `;`. An empty operand is an expression error. |
+
+The [block reader](#block-bodies) still probes a leading `await` as an
+expression in a function or value-producing branch. These parse differently:
+
+```nuis
+await next() + 1;        // statement: await (next() + 1)
+return await next() + 1; // return: (await next()) + 1
+```
+
+With no semicolon, a final `await next() + 1` is the function's implicit
+return or the branch's value. Neither form calls the statement dispatcher
+for that `await`. With a semicolon the probe rewinds, so the statement
+reader sees the original keyword. The [native adapter](../../tools/nuisc/src/frontend/parser_simple_statements_native.rs)
+checks each reply before advancing, calls the host expression reader and
+constructs the AST. An invalid reply is not a fallback. A missing
+terminator uses the [seed's diagnostic](../../tools/nuisc/src/frontend/parser_tokens.rs)
+including consumption of the offending token. Checking async context,
+loop legality and return types is outside this component.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_simple_statements_tests.rs)
+compare 23,040 inputs per candidate against the Rust reference, checking
+AST or error, cursor, literal mode and expression depth. They cover direct
+dispatch, general statements and all three block kinds. For the three
+programs below they also compare the full module trees: `dump-ast` abbreviates
+nested branches to `if ...` and cannot show which guard owns each loop exit.
+All three compilers must put `continue` under `i == 2` and `break` under
+`i == 4`, and distinguish statement awaits from awaited values. The
+[CLI check](../../scripts/bootstrap/simple-statements.sh) compares 36 full
+diagnostics and runs native binaries with independent output expectations:
+
+| Source | Expected behavior |
+| --- | --- |
+| [Loop](../../scripts/bootstrap/fixtures/simple_loop.ns) | With 0, 1 and 2 extra arguments the limits are 1, 3 and 5. Skip index 2 and stop at 4 before the final addition. Exits: 12, 27, 32. |
+| [Statement and empty return](../../scripts/bootstrap/fixtures/simple_await.ns) | Write `B`, await an async call writing `A`, then await a whole expression writing `C`. The write of `X` after `return;` stays in the AST but must not execute. Output `BAC`, exit 0. |
+| [Explicit and implicit return](../../scripts/bootstrap/fixtures/simple_tail.ns) | Two expression awaits add 1 and 2 to 31. Output `BT`, exit 34. Neither candidate log may contain an await-statement action. |
+
+## Link statements
+
+The [25th component](../../tools/nuisc/components/link_statements.ns) recognizes
+`link name [: Type] = direction expression;`. The direction is exactly
+`output`, `input` or `marker`, not a new globally reserved word.
+
+```nuis
+link start: Marker = marker "link_start";
+link pipe: Pipe<i64> = output 3 + 4 * 5;
+link value = input pipe;
+```
+
+These statements produce the same immutable bindings as
+`let start: Marker = data_marker("link_start");`,
+`let pipe: Pipe<i64> = data_output_pipe(3 + 4 * 5);` and
+`let value = data_input_pipe(pipe);`. The last binding has no annotation
+in the AST; type checking infers `i64` in NIR. The operator takes the **whole**
+expression up to the semicolon. The parser does not infer a channel type,
+require a literal marker or decide whether a payload can cross domains.
+
+The component chooses the name, optional colon, assignment, direction and
+terminator in order. The [host adapter](../../tools/nuisc/src/frontend/parser_link_statements_native.rs)
+checks each action against the current token before advancing. It invokes
+the existing identifier, type and expression readers and allocates the AST.
+An unrelated head consumes nothing. After a name, a second annotation is
+not legal. A bad `=` or `;` consumes the offending token as in stage0;
+an unknown direction remains unread. Invalid component replies fail rather
+than retrying with the Rust reference.
+
+Only the scalar step function is called by the parser. The uncalled
+`route` function makes the next seed parse all three directions while it
+builds the component; it does not open pipes during parsing. This opt-in
+build does not extend the [v8 authoring subset](nuis-bootstrap-language-subset.md).
+`bootstrap-check` still rejects the private export, the probe's `Marker`
+type and its Data calls.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_link_statements_tests.rs)
+compare the full module to explicit calls and check 34,560 combinations per
+candidate at the link, statement and three block entry points. The
+[CLI comparison](../../scripts/bootstrap/link-statements.sh) also checks
+46 diagnostics, including downstream Data validation.
+
+| Execution path | Independent expectation |
+| --- | --- |
+| [Scalar graph](../../scripts/bootstrap/fixtures/link_roundtrip.ns) via `yir-run` | Resolve both markers. Send and receive 23, then 50, then print 51 once. |
+| [Two simulated devices](../../examples/device_chain.ns) via `build-device` and `nuis-host-runner` | After removing the build input, the same NSB computes `11 - 7 * sample + 3`. Inputs 0, 6 and -2 return 14, -28 and 28. The first Data commit precedes the second device submission. |
+| [Strict packet callback](../../examples/projects/domains/ns_nova_packet_storage/main.ns) on Metal | A typed packet window reaches the shader and a frame window returns through separate link pairs. [Check](../../tools/nuis/tests/strict_packet_draw.rs) upload bytes, draw and presentation order, pixels and final state. |
+
+The [execution check](../../scripts/bootstrap/check-link-execution.sh) runs
+the first two paths without a GPU. A successful `native-cpu-llvm` build
+alone is not evidence of a Data transfer: that slice can defer the Data
+nodes and cannot directly return a value produced by them. The strict
+session and device routes have their own dispatch and completion contracts.
+
+## Assignments and expression statements
+
+The [26th component](../../tools/nuisc/components/assignment_statements.ns)
+chooses how to finish a statement selected by [statement entry](#statement-entry).
+It receives the probe outcome, the width already checked by
+[`assignment_op_v1`](../../tools/nuisc/components/equality_op.ns)
+(0 absent, 1 plain, 2 compound), and the shape of the expression. Tokens
+and AST pointers do not cross this boundary.
+
+| Observation | Decision |
+| --- | --- |
+| Postfix probe failed, for example at `!false;` | Restore the statement start and parse a full expression. The speculative error is not the diagnostic. |
+| Postfix parsed but no assignment follows, as in `f(n);` or `x == y;` | Rewind the parsed prefix to the same checkpoint. Even `x = /* gap */ = y;` stays an equality. |
+| Plain or compound assignment follows the postfix | Commit the operator, read one RHS and require `;`. An index has distinct store and update actions. Errors after commitment never retry the statement. |
+| A complete expression meets a lone `=`, as in `x + 1 = y;` | Read the RHS and terminator before reporting an invalid target. Never promote a compound operator at this site. |
+| Other complete expressions | Calls and values remain expression statements. Only a direct `print(...);` becomes a print statement; check its generic arguments and arity after the semicolon. |
+
+This checkpoint is inside the [block reader](#block-bodies). A final
+`buf[i]` without a semicolon can still be a function return or a branch
+value. The [adapter](../../tools/nuisc/src/frontend/parser_assignment_statements_native.rs)
+rejects inconsistent actions before consuming an operator. Rust still owns
+the cursor, recursive parsing, target validation and AST construction.
+
+**Indexed compound assignment.** For `buf[slot(n)] += payload(n);`,
+evaluate the receiver and index in that order, load the original element,
+evaluate the RHS, then write once to the same location. The shared
+[place capture](../../tools/nuisc/src/frontend/indexed_update.rs) binds
+nontrivial receivers and indices to private immutable locals at the
+statement site, only after the RHS and terminator parse successfully.
+Both the load and store reuse those bindings. This is not common expression
+elimination: two index calls written explicitly must still run twice.
+
+The [assignment fixture](../../scripts/bootstrap/fixtures/assignment_effects.ns)
+marks the plain and compound writes with `A` and `C`. Each must emit `IV`
+(index, then RHS). After the print, `!gate(n);` and `n == bump(n);` must
+emit `G` and `B` once after their respective rewinds. Require exactly
+`AIVCIV123\nGBZ` (one LF, no trailing newline) and exits **30, 38, 18**.
+
+The [writeback probe](../../scripts/bootstrap/fixtures/assignment_writeback.ns)
+advances the index on each call and overwrites the chosen cell during the
+RHS. Require `IV` and **17** (10 + 7), not 97, with the next cell untouched.
+The [place probe](../../scripts/bootstrap/fixtures/assignment_places.ns)
+covers a borrowed receiver, a computed slice offset, all five operators
+and an explicit pair of calls. Require `BIVSIVIVIVIVIIV` and **0**.
+
+The [parser matrix](../../tools/nuisc/src/frontend/parser_assignment_statements_tests.rs)
+checks 60,480 combinations per candidate: 24 targets, 14 operator spellings,
+six continuations, five parser entries, both struct-literal modes and depths
+0, 31 and 32. Compare the AST or error, final cursor and parser flags. The
+[CLI check](../../scripts/bootstrap/assignment-statements.sh) separately
+compares 69 rejections and all three cold builds against stage0.
+
+## Statement entry
+
+Once the [block reader](#block-bodies) has ruled out a tail value, the
+[27th component](../../tools/nuisc/components/statement_entry.ns) selects
+one reader. A failed or non-final tail probe first restores the statement
+start. A successful tail such as `match n { _ => { 3 } }` never enters
+this dispatcher. The same `match` before another statement does.
+
+| Complete first token | Action |
+| --- | --- |
+| `let`, `const` | [Local declaration](#local-declaration-heads), including destructuring |
+| `link` | [Data link](#link-statements) |
+| `if`, `while`, `loop` | [Control statement](#control-flow), including conditional bindings |
+| `match` | Read a scrutinee and [statement arms](#match-arms) |
+| `return`, `break`, `continue`, `await` | [Simple statement](#simple-statements) |
+| `mod` | Reject a nested module at the original cursor |
+| Anything else, including EOF | [Assignment or expression](#assignments-and-expression-statements); the postfix probe still owns its own checkpoint |
+
+The [adapter](../../tools/nuisc/src/frontend/parser_statement_entry_native.rs)
+packs a complete ASCII word of at most eight bytes into a little-endian
+`i64`. Other tokens and longer names pass zero, never a truncated keyword:
+`continueX` is not `continue`. No token is consumed by selection. The host
+checks the reply against the original token before calling the selected
+reader. A bad tag or a reader that declines its selected head is an error,
+not a second attempt. Rust retains the cursor, child calls, diagnostics
+and AST storage. The [stage0 chain](../../tools/nuisc/src/frontend/parser_statements.rs)
+is compiled only for the seed and differential tests.
+
+Generation one must exercise the six successful routes while compiling
+this component for generation two. Its uncalled `relay` supplies real
+`link` and `match` syntax without requiring Data during compilation.
+The independent local, control, link and simple readers retain their
+`other` replies for direct probes. Those replies are forbidden during
+component manufacture and in the candidate application checks.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_statement_entry_tests.rs)
+compare full trees or errors, final cursors and parser modes on 21,504
+inputs per candidate: 28 heads, 32 suffixes, direct entry plus three
+block kinds, two literal modes and three depth settings. The
+[CLI comparison](../../scripts/bootstrap/statement-entry.sh) checks 20
+rejections, a value-only tail and two independent execution oracles:
+
+* The [native fixture](../../scripts/bootstrap/fixtures/statement_entry.ns)
+  writes `MA` exactly once and exits 9, 25 or 40 with zero, one or two
+  extra arguments. A value `match` and a statement `match` coexist.
+* The [mixed graph](../../scripts/bootstrap/fixtures/statement_links.ns)
+  must visit all six routes during `check`, `dump-ast`, `dump-nir` and
+  `dump-yir`. [Run its YIR](../../scripts/bootstrap/check-link-execution.sh)
+  to check marker `statement_entry`, one send and receive of 16, then
+  the two prints 8 and 19. CPU-only compilation is not evidence of Data effects.
+
+## Module member dispatch
+
+[`module_items.ns`](../../tools/nuisc/components/module_items.ns) selects one
+reader at the **original** cursor. In a candidate build, the
+[adapter](../../tools/nuisc/src/frontend/parser_module_items_native.rs)
+walks a declaration prefix once for dispatch, rather than starting over
+for each possible keyword. The selected reader consumes the prefix and
+validates the declaration. The Rust reference selector is compiled only
+for stage0 and tests.
+
+| Site | Action |
+| --- | --- |
+| Before the module header | Select a leading `extern` or stop before the header. A failed probe never consumes a module doc comment, `pub` or `@`. |
+| Inside the module | Select `extern`, `struct`, `enum`, `trait`, `impl`, `const` or `type`. The function reader handles `fn`, `async`, `test(...)`, `benchmark(...)` and malformed starts. |
+| Bare body boundary | Only an unprefixed `}` closes the body. Only a bare `mod` gets the nested module diagnostic. A stray prefix still needs its own error. |
+
+The input to `module_item_step_v1` is the site, prefix state (bare,
+decorated or public) and an atom. A complete ASCII word fits in one
+little-endian lane; longer spellings never match by prefix. A doc comment,
+a named attribute and a right brace have distinct tags. The host finds the
+end of a named attribute by balancing parenthesis **tokens**, not string
+contents. Nuis decides whether to continue past it. Only one `pub` can be
+skipped; duplicate visibility remains visible to the declaration reader.
+No probe changes the real cursor, allocates an AST or retries a rejected
+native reply in Rust.
+
+Dispatch does not grant new attributes. Both positions use the same
+[extern reader](../../tools/nuisc/src/frontend/parser_externs.rs):
+`pub extern "c" @host_symbol("argv.count") fn count() -> i64;` is valid,
+but `@doc("...") extern` is not. Interfaces retain their ABI and method
+ownership. A prefixed `impl` still fails at its first prefix token; a
+`trait`, top-level `const` or `type` accepts only documentation attributes.
+
+The [parser suite](../../tools/nuisc/src/frontend/parser_module_items_tests.rs)
+compares 7,680 cases per candidate (24 prefixes, 40 starts, four continuations
+and two sites). It checks selection, AST or error, cursor and parser modes.
+The [CLI check](../../scripts/bootstrap/module-items.sh) requires all 14
+successful actions, 42 matching errors and seven documented items. The
+[native program](../../scripts/bootstrap/fixtures/module_items.ns) uses both
+extern sites and all member kinds. It writes `M` once and returns 52, 63
+or 74 with zero, one or two extra arguments.
+
+### Module constants in named calls
+
+[Named arguments](../../tools/nuisc/src/frontend/direct_calls.rs) use the
+caller's lexical bindings and visible module constants. With `const LIMIT = 7;`,
+the AST preserves `keep(LIMIT)` and lowering produces `keep(7)`. A parameter or
+local named `LIMIT` wins over the constant for both ordinary reads and
+arguments. A new local is not in scope in its own initializer; leaving its
+block restores the outer binding. Earlier constants in a module initializer
+are values to inline, not local variables.
+
+The component passes `BARE` directly to `module_item_step_v1`. The separate
+[native probe](../../scripts/bootstrap/fixtures/module_constants.ns) checks
+nested calls and returns 7, 3 and 5 for the module, parameter and local cases.
+The CLI check also rejects a shadowing `bool` passed to an `i64` parameter,
+an unknown argument and an extra argument. These are checks on shared
+lowering, not another Nuis parser component.
 
 ## Token handoff
 

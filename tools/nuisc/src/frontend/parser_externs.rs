@@ -1,6 +1,27 @@
 use super::*;
 
 impl Parser {
+    pub(super) fn parse_module_extern(
+        &mut self,
+        functions: &mut Vec<AstExternFunction>,
+        interfaces: &mut Vec<AstExternInterface>,
+    ) -> Result<(), String> {
+        let (visibility, attributes) = self.parse_visibility_and_attribute_list()?;
+        if !attributes.is_empty() {
+            return Err(
+                "module-level extern declarations currently only support `pub` before `extern`"
+                    .to_owned(),
+            );
+        }
+        let abi = self.parse_extern_abi()?;
+        if self.peek_word("interface") {
+            interfaces.push(self.parse_extern_interface(visibility, abi)?);
+        } else {
+            functions.push(self.parse_extern_function_with_abi(visibility, abi, None)?);
+        }
+        Ok(())
+    }
+
     pub(super) fn parse_extern_abi(&mut self) -> Result<String, String> {
         self.expect_word("extern")?;
         Ok(match self.tokens.get(self.cursor) {

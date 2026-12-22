@@ -56,6 +56,130 @@ fn helper_pub_consts_can_cross_module_but_private_ones_cannot() {
 }
 
 #[test]
+fn named_arguments_inline_visible_constants_without_exposing_private_ones() {
+    let imports = [
+        parse_nuis_ast("mod cpu Limits { const BASE = 7; pub const LIMIT: i64 = BASE; }").unwrap(),
+        parse_nuis_ast("mod shader Grid { pub const W: i64 = 7; pub const ALIAS: i64 = W; }")
+            .unwrap(),
+    ];
+    let lower = |value: &str| {
+        let entry = parse_nuis_ast(&format!(
+            "use cpu Limits; use shader Grid;
+             mod cpu Main {{
+                 fn keep(v: i64) -> i64 {{ return v; }}
+                 fn main() -> i64 {{ return keep({value}); }}
+             }}"
+        ))
+        .unwrap();
+        super::lower_project_ast_to_nir(&entry, &imports)
+    };
+    for value in ["LIMIT", "Grid.W"] {
+        let module = lower(value).unwrap();
+        let main = module.functions.iter().find(|f| f.name == "main").unwrap();
+        assert!(
+            matches!(
+                main.body.last(),
+                Some(NirStmt::Return(Some(NirExpr::Call { callee, args })))
+                    if callee == "keep" && matches!(args.as_slice(), [NirExpr::Int(7)])
+            ),
+            "{value}: {:?}",
+            main.body
+        );
+    }
+    assert!(lower("BASE").unwrap_err().contains("unknown value `BASE`"));
+    assert!(lower("Limits.BASE").is_err());
+    assert!(lower("Grid.ALIAS").is_err());
+    assert!(lower("W").is_err());
+}
+
+#[test]
+fn module_constant_is_visible_before_local_binding_and_after_branch() {
+    let module = parse_nuis_module(
+        "mod cpu Main {
+            const LIMIT = 7;
+            fn keep(v: i64) -> i64 { return v; }
+            fn select(flag: bool) -> i64 {
+                if flag {
+                    let LIMIT: i64 = keep(LIMIT);
+                    return keep(LIMIT);
+                }
+                return keep(LIMIT);
+            }
+        }",
+    )
+    .unwrap();
+    let select = module
+        .functions
+        .iter()
+        .find(|f| f.name == "select")
+        .unwrap();
+    let NirStmt::If { then_body, .. } = &select.body[0] else {
+        panic!("missing branch")
+    };
+    assert!(matches!(&then_body[0],
+        NirStmt::Let { value: NirExpr::Call { args, .. }, .. }
+            if matches!(args.as_slice(), [NirExpr::Int(7)])));
+    assert!(matches!(&then_body[1],
+        NirStmt::Return(Some(NirExpr::Call { args, .. }))
+            if matches!(args.as_slice(), [NirExpr::Var(name)] if name == "LIMIT")));
+    assert!(matches!(&select.body[1],
+        NirStmt::Return(Some(NirExpr::Call { args, .. }))
+            if matches!(args.as_slice(), [NirExpr::Int(7)])));
+}
+
+#[test]
+fn parameter_and_local_bindings_shadow_module_constants_in_value_position() {
+    let module = parse_nuis_module(
+        "mod cpu Main {
+            const LIMIT = 7;
+            fn parameter(LIMIT: bool) -> bool { return LIMIT; }
+            fn immutable() -> i64 { const LIMIT = 4; return LIMIT; }
+            fn mutable() -> i64 { let mut LIMIT = 4; LIMIT += 2; return LIMIT; }
+        }",
+    )
+    .unwrap();
+    for name in ["parameter", "immutable", "mutable"] {
+        let f = module.functions.iter().find(|f| f.name == name).unwrap();
+        assert!(
+            matches!(f.body.last(),
+                Some(NirStmt::Return(Some(NirExpr::Var(binding)))) if binding == "LIMIT"
+            ),
+            "{name}: {:?}",
+            f.body
+        );
+    }
+}
+
+#[test]
+fn named_calls_check_arity_and_shadowing_before_argument_coercion() {
+    for (body, diagnostic) in [
+        ("return keep();", "function `keep` expects 1 args, found 0"),
+        (
+            "return keep(LIMIT, 1);",
+            "function `keep` expects 1 args, found 2",
+        ),
+        (
+            "return keep(3, 2);",
+            "function `keep` expects 1 args, found 2",
+        ),
+        (
+            "let LIMIT = true; return keep(LIMIT);",
+            "function `keep` argument 1 expects `i64`, found `bool`",
+        ),
+    ] {
+        let error = parse_nuis_module(&format!(
+            "mod cpu Main {{
+                const LIMIT = 7;
+                fn keep(v: i64) -> i64 {{ return v; }}
+                fn main() -> i64 {{ {body} }}
+            }}"
+        ))
+        .unwrap_err();
+        assert!(error.contains(diagnostic), "{body}: {error}");
+    }
+}
+
+#[test]
 fn host_can_only_read_qualified_explicit_shader_literals() {
     let shader = parse_nuis_ast(
         "mod shader Grid {

@@ -92,6 +92,70 @@ pub(super) fn direct_call_return_kind(function: &NirFunction) -> Option<DirectCa
     Some(return_kind)
 }
 
+// A private place binding exposes a call previously nested in store_at.
+// Only a straight-line return of the same borrowed parameter (or its
+// local alias) can stay inline. An actual producer still needs a transfer.
+fn forwards_buffer_param(function: &NirFunction) -> bool {
+    let [prefix @ .., NirStmt::Return(Some(NirExpr::Var(result)))] = function.body.as_slice()
+    else {
+        return false;
+    };
+    let mut aliases = function
+        .params
+        .iter()
+        .filter(|p| is_owned_external_buffer_type(&p.ty))
+        .map(|p| p.name.as_str())
+        .collect::<BTreeSet<_>>();
+    if aliases.is_empty() {
+        return false;
+    }
+    for stmt in prefix {
+        let value = match stmt {
+            NirStmt::Let { name, value, .. } | NirStmt::Const { name, value, .. } => {
+                if aliases.contains(name.as_str()) {
+                    return false;
+                }
+                if matches!(value, NirExpr::Var(source) if aliases.contains(source.as_str())) {
+                    aliases.insert(name);
+                    continue;
+                }
+                value
+            }
+            NirStmt::Expr(value) | NirStmt::Print(value) => value,
+            _ => return false,
+        };
+        if !only_borrows_buffers(value, &aliases) {
+            return false;
+        }
+    }
+    aliases.contains(result.as_str())
+}
+
+// Reads and writes do not transfer the receiver. Still check every index
+// and value: an alias passed to free, move, or another call is not proven safe.
+fn only_borrows_buffers(expr: &NirExpr, aliases: &BTreeSet<&str>) -> bool {
+    let mut pending = vec![expr];
+    while let Some(expr) = pending.pop() {
+        match expr {
+            NirExpr::Var(name) if aliases.contains(name.as_str()) => return false,
+            NirExpr::BufferLen(buffer) if matches!(&**buffer, NirExpr::Var(_)) => {}
+            NirExpr::LoadAt { buffer, index } if matches!(&**buffer, NirExpr::Var(_)) => {
+                pending.push(index);
+            }
+            NirExpr::StoreAt {
+                buffer,
+                index,
+                value,
+            } if matches!(&**buffer, NirExpr::Var(_)) => {
+                pending.push(index);
+                pending.push(value);
+            }
+            _ => crate::nir_walk::walk_child_exprs(expr, &mut |child| pending.push(child)),
+        }
+    }
+    true
+}
+
 pub(in crate::lowering) fn collect_owned_external_buffer_return_helpers(
     module: &NirModule,
 ) -> BTreeSet<String> {
@@ -111,7 +175,29 @@ pub(in crate::lowering) fn collect_owned_external_buffer_return_helpers(
     else {
         return BTreeSet::new();
     };
-    let roots = super::function_called_functions(main, &main.body, &eligible);
+    let mut roots = BTreeSet::new();
+    for stmt in &main.body {
+        if let NirStmt::Let {
+            name,
+            value: NirExpr::Call { callee, args },
+            ..
+        } = stmt
+        {
+            if crate::frontend::is_update_receiver(name)
+                && eligible.contains(callee.as_str())
+                && module
+                    .functions
+                    .iter()
+                    .any(|f| f.name == *callee && forwards_buffer_param(f))
+            {
+                for arg in args {
+                    super::expr_collect_called_functions(arg, &eligible, &mut roots);
+                }
+                continue;
+            }
+        }
+        super::stmt_collect_called_functions(main, stmt, &eligible, &mut roots);
+    }
     let mut selected = roots.clone();
     for root in roots {
         let Some(function) = module
@@ -259,4 +345,45 @@ pub(super) fn owned_external_buffer_metadata_for_helper(
 
 fn is_owned_external_buffer_type(ty: &NirTypeRef) -> bool {
     ty.is_ref && !ty.is_optional && ty.generic_args.is_empty() && ty.name == "Buffer"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_captured_borrowed_parameter_skips_owned_transfer() {
+        let source = include_str!("../../../../../scripts/bootstrap/fixtures/assignment_places.ns");
+        let parse = |input: &str| crate::frontend::parse_nuis_module(input).unwrap();
+        let requires_transfer = |input: &str| {
+            collect_owned_external_buffer_return_helpers(&parse(input)).contains("base")
+        };
+        assert!(!requires_transfer(source));
+        for prefix in [
+            "let alias = buf; return alias;",
+            "print(buf[0]); return buf;",
+        ] {
+            assert!(
+                !requires_transfer(&source.replace("return buf;", prefix)),
+                "{prefix}"
+            );
+        }
+        assert!(requires_transfer(&source.replace(
+            "base(buf)[slot()]",
+            "let alias = base(buf); alias[slot()]"
+        )));
+        for replacement in [
+            "free(buf); return buf;",
+            "let alias = buf; free(alias); return buf;",
+            "let alias = buf; free(buf); return alias;",
+            "let alias = alloc_buffer(2, 0); return alias;",
+            "if false { return buf; } return buf;",
+            "return alloc_buffer(6, 0);",
+        ] {
+            assert!(
+                requires_transfer(&source.replace("return buf;", replacement)),
+                "{replacement}"
+            );
+        }
+    }
 }

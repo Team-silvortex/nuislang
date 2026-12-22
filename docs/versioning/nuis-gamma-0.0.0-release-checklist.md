@@ -41,16 +41,23 @@ uses it to build generation one, then uses generation one for generation
 two. It restores the default compiler on exit.
 
 ```sh
-bash scripts/check-frontend-generations.sh
+bash scripts/check-frontend-generations.sh --parser-tests
 ```
 
-Require 22 cold handoffs and matching LLVM for both seeds, one entry
+Require one cold handoff per component and matching LLVM for both seeds
+(22 at Gamma entry, 23 with [control flow](../reference/nuis-bootstrap-frontend-components.md#control-flow),
+24 with [simple statements](../reference/nuis-bootstrap-frontend-components.md#simple-statements),
+25 with [Data links](../reference/nuis-bootstrap-frontend-components.md#link-statements),
+26 with [assignment dispatch](../reference/nuis-bootstrap-frontend-components.md#assignments-and-expression-statements),
+27 with [statement entry](../reference/nuis-bootstrap-frontend-components.md#statement-entry),
+28 with [primary expressions](../reference/nuis-bootstrap-frontend-components.md#primary-expressions),
+29 with [module members](../reference/nuis-bootstrap-frontend-components.md#module-member-dispatch)), one entry
 read per compiler with NIR `return 23`, and the windowless CPU edit and
 undo sequence. Check all [three new components](nuis-gamma-0.0.0-snapshot.md#what-changes-in-gamma)
-on both candidates. Keep their CLI comparisons distinct from the
-parser unit tests. To run those tests, set `NUISC_TOKEN_HEX_STAGE0`
-to the [frozen predecessor](../reference/nuis-bootstrap-token-hex.md#seed-the-next-generation)
-for that invocation only. Confirm that the filters actually select tests.
+on both candidates. The optional `--parser-tests` switch runs the parser
+unit tests separately from the CLI comparisons. To reproduce a subset
+manually, set `NUISC_TOKEN_HEX_STAGE0` to the [frozen predecessor](../reference/nuis-bootstrap-token-hex.md#seed-the-next-generation)
+for that invocation only, leaving it unset for stage0.
 
 ```sh
 cargo test --locked -p nuisc --lib -- parser_destructure_tests parser_local_heads_tests parser_blocks_tests --test-threads=1
@@ -59,6 +66,60 @@ cargo test --locked -p nuisc --lib -- parser_destructure_tests parser_local_head
 At entry this selects 12 stage0 tests and 16 in each candidate, including
 three recursive parser comparisons and a wide destructuring list. Do not
 count a stage0-only run as evidence of the native parser.
+
+For control flow, the following narrower filter also works in all three
+builds. Each candidate must compare 10,240 statement and 5,760 value
+inputs to the recursive reference and run both long-chain tests.
+
+```sh
+cargo test --locked -p nuisc --lib -- parser_control_ --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_simple_statements --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_link_statements --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_assignment --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_statement_entry --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_primary --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_module_items --test-threads=1
+```
+
+For simple statements require 23,040 comparisons per candidate and 36
+matching CLI diagnostics. Verify loop exits 12/27/32 and exact stdout
+`BAC` (exit 0) and `BT` (exit 34). A successful expression await must
+not appear as a statement dispatch in the tail fixture.
+
+For `link`, require 34,560 comparisons per candidate, 46 CLI diagnostics
+and the same AST as explicit Data calls. The [execution check](../../scripts/bootstrap/check-link-execution.sh)
+must observe 23 then 50 and the final print of 51. Compare the three NSBs
+byte for byte and require 14, -28 and 28 when replaying inputs 0, 6 and -2.
+Do not substitute the CPU-only binary's exit code for Data execution.
+
+For [assignment dispatch](../../scripts/bootstrap/assignment-statements.sh),
+require 60,480 comparisons per candidate, 69 matching diagnostics and
+exact stdout `AIVCIV123\nGBZ` with exits 30/38/18. Require `IV`/17 for the
+stateful index and `BIVSIVIVIVIVIIV`/0 for the borrowed receiver, slices,
+five operators and explicit double evaluation. Check both postfix rewinds,
+the late plain assignment and the difference between assignment and equality.
+
+For [statement entry](../../scripts/bootstrap/statement-entry.sh), require all
+six successful routes while manufacturing the component, 21,504 comparisons
+per candidate and 20 matching CLI diagnostics. Reject unrelated keyword
+probes and any statement entry for the value-only tail. Require `MA` with
+exits 9/25/40 and, via `yir-run`, Data 16 followed by prints 8 then 19.
+
+For [primary expressions](../../scripts/bootstrap/primary.sh), require all
+11 successful heads and five parenthesis actions during manufacture, 25,600
+AST/error and cursor comparisons per candidate, and 30 matching CLI errors.
+Require two lifted lambdas, distinct group and singleton tuple shapes, and
+exact stdout/exit pairs `A`/45, `B`/78 and `C`/111 from each native build.
+
+For [module members](../../scripts/bootstrap/module-items.sh), require
+12 actions during manufacture and both extern sites in the mixed fixture.
+Check 7,680 selection, tree/error and cursor comparisons per candidate,
+42 matching CLI diagnostics and seven documented items. Require `M` once
+and exits 52/63/74 from the three argument counts.
+For [module constants](../../scripts/bootstrap/fixtures/module_constants.ns),
+require 7/3/5 from the same three argument counts. Check the unshadowed
+call lowers to `keep(7)` and that all compilers reject a wrong-typed local,
+an unknown name and an extra argument.
 
 Both the successful prefix followed by `=` and the failed expression probe
 must restore the item cursor. [Block fixtures](../../scripts/bootstrap/blocks.sh)

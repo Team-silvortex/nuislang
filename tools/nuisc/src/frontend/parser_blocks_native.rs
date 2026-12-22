@@ -132,7 +132,7 @@ impl Parser {
                 }
                 _ => return Err(INVALID.into()),
             }
-            body.push(self.parse_stmt()?);
+            self.parse_stmt_into(&mut body)?;
         }
         Ok(body)
     }

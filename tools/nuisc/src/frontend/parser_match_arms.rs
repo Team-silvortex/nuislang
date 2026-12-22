@@ -76,6 +76,11 @@ impl Parser {
         &mut self,
         expression: bool,
     ) -> Result<Vec<AstMatchArm>, String> {
+        #[cfg(test)]
+        if self.reference_control {
+            return self.parse_reference_match_arms(expression);
+        }
+
         use Action::*;
         let mut arms = Vec::new();
         let mut previous = None;

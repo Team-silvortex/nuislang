@@ -1,0 +1,45 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  @noinline fn slot(n: i64) -> i64 {
+    host_stdout_write(text_handle("I"));
+    return (n - 1) % 4;
+  }
+  @noinline fn payload(n: i64) -> i64 {
+    host_stdout_write(text_handle("V"));
+    return n + 7;
+  }
+
+  @noinline fn gate(n: i64) -> bool {
+    host_stdout_write(text_handle("G"));
+    return n == 2;
+  }
+  @noinline fn bump(x: i64) -> i64 {
+    host_stdout_write(text_handle("B"));
+    return x + 1;
+  }
+
+  fn main() -> i64 {
+    let n = host_argv_count();
+    let mut total = 0;
+    total = n + 4;
+    total + /* gap */ = n * 2;
+    total -= 1;
+    total *= 5;
+    total /= 2;
+    total %= 29;
+    let buf: ref Buffer = alloc_buffer(4, 0);
+    host_stdout_write(text_handle("A"));
+    buf[slot(n)] = payload(total);
+    let i = (n - 1) % 4;
+    host_stdout_write(text_handle("C"));
+    buf[slot(n)] += payload(n);
+    print(123);
+    // Postfix fails at !; equality instead rewinds a parsed prefix.
+    !gate(n);
+    n = /* gap */ = bump(n);
+    host_stdout_write(text_handle("Z"));
+    buf[i]
+  }
+}

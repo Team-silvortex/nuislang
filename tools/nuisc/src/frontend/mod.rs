@@ -21,6 +21,7 @@ mod generic_rewrite;
 mod generics;
 mod helper_scope;
 mod higher_order;
+mod indexed_update;
 mod kernel_builtins;
 mod lambda_expansion;
 mod lambda_validation;
@@ -68,6 +69,7 @@ mod tests_frontend_semantics;
 mod text_handle_rewrite;
 
 pub(crate) use annotations::resolve_std_host_symbol;
+pub(crate) use indexed_update::{is_update_capture, is_update_receiver};
 
 // Generic specialization and higher-order behavior.
 #[cfg(test)]
@@ -153,9 +155,8 @@ use self::const_assembly::assemble_module_consts;
 use self::direct_calls::{lower_direct_call_builtin_or_named_call, DirectCallBuiltinInput};
 use self::expr_lowering::{
     current_module_structs_contains, lower_expr, lower_expr_with_async,
-    lower_nested_expr_with_async, lower_nested_expr_with_async_and_consts,
-    with_current_module_structs, with_current_type_aliases, ExprWithAsyncInput,
-    NestedExprWithConstsInput,
+    lower_nested_expr_with_async_and_consts, with_current_module_structs,
+    with_current_type_aliases, ExprWithAsyncInput, NestedExprWithConstsInput,
 };
 use self::function_lowering::find_impl_method_signature;
 use self::function_lowering::{

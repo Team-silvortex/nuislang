@@ -55,7 +55,7 @@ impl Parser {
                     }
                 }
             }
-            body.push(self.parse_stmt()?);
+            self.parse_stmt_into(&mut body)?;
         }
         Ok(body)
     }

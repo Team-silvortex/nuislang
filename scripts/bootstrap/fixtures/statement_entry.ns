@@ -1,0 +1,24 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  @noinline fn mark(n: i64) -> i64 {
+    host_stdout_write(text_handle("M"));
+    return n;
+  }
+
+  fn main() -> i64 {
+    const offset = 4;
+    let n = host_argv_count();
+    let mut total = n + offset;
+    total += mark(n);
+    let bonus: i64 = match n { 1 => { 3 } _ => { 7 } };
+    host_stdout_write(text_handle("A"));
+    if n > 2 { return total + 30; }
+    match n {
+      1 => { return total + bonus; }
+      _ => {}
+    }
+    return total + bonus + 10;
+  }
+}

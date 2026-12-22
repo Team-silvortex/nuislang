@@ -69,6 +69,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 name=argv_runtime_demo
 demo="$root/examples/projects/tooling/$name"
+# shellcheck source=bootstrap/statement-entry.sh
+source "$root/scripts/bootstrap/statement-entry.sh"
 marker='token-handoff: completed nuis/token_record_chunk_v1'
 header_marker='token-handoff: verified nuis/token_record_chunk_v1 header'
 scan_marker='token-scan: selected nuis/ascii_identifier_span_v1'
@@ -141,6 +143,7 @@ cold_compile() {
 }
 
 require_native() {
+    check_no_unselected_readers "$1/log"
     grep -Fxq "$scan_marker" "$1/log" || { echo "no native identifier scan: $1" >&2; return 1; }
     grep -Fxq "$symbol_marker" "$1/log" || { echo "no native symbol scan: $1" >&2; return 1; }
     grep -Fxq "$arrow_marker" "$1/log" || { echo "no native arrow scan: $1" >&2; return 1; }
@@ -175,6 +178,7 @@ check_scanners() {
         cat "$work/check.log" >&2
         return 1
     fi
+    check_no_unselected_readers "$work/check.log"
     for expected in "$@"; do
         grep -Fxq "$expected" "$work/check.log" || { echo "missing during check: $expected" >&2; return 1; }
     done
@@ -347,41 +351,12 @@ done
 build "$2" candidate-a
 build "$2" candidate-b
 build "$1" rollback
-compare_handoffs() {
-    local file
-    for file in "$3".{source.ns,tokens.txt,ast.txt,nir.txt,yir} nuis.compiler-stage-handoff.toml; do
-        cmp "$1/$file" "$2/$file"
-    done
-}
+# shellcheck source=bootstrap/standalone.sh
+source "$root/scripts/bootstrap/standalone.sh"
 compare_handoffs "$work/rollback/out" "$work/candidate-a/out" "$name"
 compare_handoffs "$work/candidate-a/out" "$work/candidate-b/out" "$name"
 echo "token-hex: two cold native writes and one stage0 rollback; handoffs identical; three CLIs ran"
 
-# Compile the same portable source without the demo manifest's fixed CPU target.
-# A private cwd gives each standalone source build a fresh compile cache.
-build_standalone() {
-    local compiler dir="$work/$2" stem=$3 expected_rc=$4 lane=$2 scan rc=0
-    compiler=$(command -v "$1")
-    shift 4
-    [[ "$compiler" == /* ]] || compiler="$PWD/$compiler"
-    mkdir "$dir"
-    if ! (cd "$dir" && NUISC_TRACE_TOKEN_HEX=1 "$compiler" compile "$work/$stem.ns" out --packaging-mode native-cpu-llvm) >"$dir/log" 2>&1; then
-        cat "$dir/log" >&2
-        return 1
-    fi
-    grep -q '^compile_cache: miss ' "$dir/log"
-    if [[ "$lane" == *-candidate ]]; then
-        require_native "$dir"
-        for scan in "$@"; do
-            grep -Fxq "$scan" "$dir/log" || { echo "missing in $stem build: $scan" >&2; return 1; }
-        done
-    elif grep -Eq '^(token-(scan|decode|handoff)|(expression|statement|declaration|type)-parse):' "$dir/log"; then
-        echo "rollback compiler unexpectedly used a Nuis frontend component" >&2
-        return 1
-    fi
-    "$dir/out/$stem" >"$dir/stdout" || rc=$?
-    [[ $rc -eq $expected_rc ]] || { echo "$stem returned $rc, expected $expected_rc" >&2; return 1; }
-}
 # Exercise the ordinary writer on the candidate's canonical source. This
 # compares full token bytes independently of the fresh-source identity proof.
 cp "$root/tests/fixtures/bootstrap/accepted/compiler_candidate_fresh_snapshot.ns" "$work/fresh.ns"
@@ -518,6 +493,26 @@ check_local_heads "$1" "$2"
 # shellcheck source=bootstrap/blocks.sh
 source "$root/scripts/bootstrap/blocks.sh"
 check_blocks "$1" "$2"
+# shellcheck source=bootstrap/control-flow.sh
+source "$root/scripts/bootstrap/control-flow.sh"
+check_control_flow "$1" "$2"
+# shellcheck source=bootstrap/simple-statements.sh
+source "$root/scripts/bootstrap/simple-statements.sh"
+check_simple_statements "$1" "$2"
+# shellcheck source=bootstrap/link-statements.sh
+source "$root/scripts/bootstrap/link-statements.sh"
+check_link_statements "$1" "$2"
+# shellcheck source=bootstrap/assignment-statements.sh
+source "$root/scripts/bootstrap/assignment-statements.sh"
+check_assignment_statements "$1" "$2"
+check_statement_entry "$1" "$2"
+# shellcheck source=bootstrap/primary.sh
+source "$root/scripts/bootstrap/primary.sh"
+check_primaries "$1" "$2"
+# shellcheck source=bootstrap/module-items.sh
+source "$root/scripts/bootstrap/module-items.sh"
+check_module_items "$1" "$2"
+check_module_constants "$1" "$2"
 
 # Matching handoffs alone missed a shared lowering bug: the entry snapshot
 # supplied 0 instead of the advanced index 2. Run the ordinary-entry fixture.
@@ -611,7 +606,17 @@ compare_showcase_pair() {
     grep -Fxq "$quote_marker" "$dir/log" || { echo "no native quote scan in showcase build" >&2; exit 1; }
     grep -Fxq "$single_comparison" "$dir/log" || { echo "no native comparison recognized in showcase build" >&2; exit 1; }
     for expected in "$equal_marker" "$unequal_marker" "$and_marker" "$or_marker" \
-            "${infix_markers[@]}" "${showcase_postfix_markers[@]}" \
+            "${infix_markers[@]}" "${showcase_postfix_markers[@]}" "${primary_showcase[@]}" \
+            "${module_item_showcase[@]}" \
+            "$statement_entry_marker local" "$statement_entry_marker control" "$statement_entry_marker simple" \
+            "$statement_entry_marker link" "$statement_entry_marker assignment-or-expr" \
+            "$control_marker if" "$control_marker finish" "$if_value_marker condition" \
+            "$if_value_marker else-block" "$if_value_marker missing-else" \
+            "$simple_marker return" "$simple_marker return-value" "$simple_marker finish" \
+            "$link_marker name" "$link_marker annotation" "$link_marker assign" \
+            "$link_marker marker" "$link_marker finish" \
+            "$assignment_statement_marker store-index" "$assignment_statement_marker call" \
+            "$assignment_statement_marker rewind-prefix" \
             'declaration-parse: selected nuis/declaration_field_step_v1 type' \
             'declaration-parse: selected nuis/declaration_field_step_v1 comma' \
             "$enum_variant_marker name" "$enum_variant_marker unit" \

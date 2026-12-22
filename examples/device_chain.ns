@@ -16,14 +16,14 @@ use delta DeltaDevice;
 mod cpu Pipeline {
     fn apply(sample: i64) -> i64 {
         let coefficient = 7;
-        let uplink = data_output_pipe(coefficient);
-        let received = data_input_pipe(uplink);
+        link uplink: Pipe<i64> = output coefficient;
+        link received = input uplink;
         let product = scale(sample, received);
-        let downlink = data_output_pipe(product);
-        let returned = data_input_pipe(downlink);
+        link downlink = output product;
+        link returned: i64 = input downlink;
         let reflected = reflect(returned);
-        let final_pipe = data_output_pipe(reflected);
-        let adjusted = data_input_pipe(final_pipe);
+        link final_pipe: Pipe<i64> = output reflected;
+        link adjusted = input final_pipe;
         return adjusted + 3;
     }
 }

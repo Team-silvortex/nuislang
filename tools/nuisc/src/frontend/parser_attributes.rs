@@ -3,6 +3,33 @@ use super::*;
 pub(super) const DUPLICATE_PUB: &str = "duplicate `pub` visibility modifier";
 
 impl Parser {
+    // Look past one named attribute without parsing its arguments. An
+    // unterminated group runs to EOF; the selected reader owns the error.
+    pub(super) fn item_attribute_end(&self, at: usize) -> Option<usize> {
+        if !matches!(self.tokens.get(at + 1), Some(Token::Word(_))) {
+            return None;
+        }
+        let mut index = at + 2;
+        if matches!(self.tokens.get(index), Some(Token::Symbol('('))) {
+            let mut depth = 0usize;
+            while let Some(token) = self.tokens.get(index) {
+                index += 1;
+                match token {
+                    Token::Symbol('(') => depth += 1,
+                    Token::Symbol(')') => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some(index)
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
     pub(super) fn peek_item_keyword_after_attributes(&self, keyword: &str) -> bool {
         let mut index = self.cursor;
         let mut saw_pub = false;
@@ -22,29 +49,10 @@ impl Parser {
             if !matches!(self.tokens.get(index), Some(Token::Symbol('@'))) {
                 break;
             }
-            index += 1;
-            if !matches!(self.tokens.get(index), Some(Token::Word(_))) {
+            let Some(end) = self.item_attribute_end(index) else {
                 return false;
-            }
-            index += 1;
-            if !matches!(self.tokens.get(index), Some(Token::Symbol('('))) {
-                continue;
-            }
-            let mut depth = 0usize;
-            while let Some(token) = self.tokens.get(index) {
-                match token {
-                    Token::Symbol('(') => depth += 1,
-                    Token::Symbol(')') => {
-                        depth -= 1;
-                        if depth == 0 {
-                            index += 1;
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-                index += 1;
-            }
+            };
+            index = end;
         }
         matches!(self.tokens.get(index), Some(Token::Word(word)) if word == keyword)
     }

@@ -1,5 +1,21 @@
 use super::*;
 
+// Send complete spellings to scalar leaves. Never let a long word alias
+// a keyword by passing only its prefix or by treating NUL as padding.
+#[cfg(nuis_token_hex_native)]
+pub(super) fn packed_ascii<const N: usize>(word: &str) -> [i64; N] {
+    let mut parts = [0; N];
+    if word.len() > 8 * N || !word.is_ascii() || word.as_bytes().contains(&0) {
+        return parts;
+    }
+    for (part, chunk) in parts.iter_mut().zip(word.as_bytes().chunks(8)) {
+        let mut bytes = [0; 8];
+        bytes[..chunk.len()].copy_from_slice(chunk);
+        *part = i64::from_le_bytes(bytes);
+    }
+    parts
+}
+
 impl Parser {
     pub(super) fn expect_word(&mut self, expected: &str) -> Result<(), String> {
         match self.next() {

@@ -1,0 +1,81 @@
+/// Preview one module member without consuming a declaration prefix.
+/// Site: 0 before the module header, 1 inside the body.
+/// Prefix: 0 bare, 1 decorated, 2 already public.
+/// The atom is a complete little-endian ASCII word or a delimiter tag:
+/// -1 documentation, -2 named attribute, -3 right brace, 0 other.
+mod cpu Main {
+  @export(name = "nuis_module_item_step_v1")
+  fn module_item_step_v1(site: i64, prefix: i64, atom: i64) -> i64 {
+    const doc = 1;
+    const attribute = 2;
+    const public_prefix = 3;
+    const leading_extern = 4;
+    const header = 5;
+    const close = 6;
+    const nested_module = 7;
+    const body_extern = 8;
+    const structure = 9;
+    const enumeration = 10;
+    const contract = 11;
+    const implementation = 12;
+    const constant = 13;
+    const alias = 14;
+    const function = 15;
+
+    const kw_pub = 6452592;
+    const kw_mod = 6582125;
+    const kw_extern = 121437607458917;
+    const kw_struct = 127970521019507;
+    const kw_enum = 1836412517;
+    const kw_trait = 499984200308;
+    const kw_impl = 1819307369;
+    const kw_const = 500152823651;
+    const kw_type = 1701869940;
+
+    if site < 0 || site > 1 { return -1; }
+    if prefix < 0 || prefix > 2 || atom < -3 { return -1; }
+    if atom == -1 { return doc; }
+    if atom == -2 { return attribute; }
+    if atom == kw_pub && prefix != 2 { return public_prefix; }
+    if site == 0 {
+      if atom == kw_extern { return leading_extern; }
+      return header;
+    }
+
+    // A stray prefix must still reach the reader that diagnoses it.
+    if prefix == 0 {
+      if atom == -3 { return close; }
+      if atom == kw_mod { return nested_module; }
+    }
+    if atom == kw_extern { return body_extern; }
+    if atom == kw_struct { return structure; }
+    if atom == kw_enum { return enumeration; }
+    if atom == kw_trait { return contract; }
+    if atom == kw_impl { return implementation; }
+    if atom == kw_const { return constant; }
+    if atom == kw_type { return alias; }
+    // Includes async, test(...), benchmark(...) and malformed starts.
+    return function;
+  }
+
+  // Exercise all non-foreign declarations when the next seed reads us.
+  /// One observed transition.
+  pub @doc("The probe does not commit its cursor.")
+  struct Sample { tag: i64 }
+  enum Position { Leading, Body }
+  trait Entry {}
+  impl Entry for Sample {}
+  const BARE: i64 = 0;
+  type Decision = Sample;
+
+  fn main() -> i64 {
+    let check: Decision = Sample { tag: module_item_step_v1(1, BARE, 127970521019507) };
+    if check.tag != 9 { return 1; }
+    if module_item_step_v1(0, 2, 121437607458917) != 4 { return 2; }
+    if module_item_step_v1(1, 2, 121437607458917) != 8 { return 3; }
+    if module_item_step_v1(1, 0, 6582125) != 7 { return 4; }
+    if module_item_step_v1(1, 1, 6582125) != 15 { return 5; }
+    if module_item_step_v1(1, 2, 6452592) != 15 { return 6; }
+    return 0;
+  }
+}

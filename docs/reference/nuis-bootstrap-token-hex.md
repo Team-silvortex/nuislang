@@ -1,10 +1,17 @@
 # Building and comparing the seeded Nuis frontend
 
 The [frontend component guide](nuis-bootstrap-frontend-components.md)
-describes the 22 opt-in components, from source scanning and token records
+describes the 29 opt-in components, from source scanning and token records
 through [destructuring](nuis-bootstrap-frontend-components.md#destructuring-let-fields),
-[local declarations](nuis-bootstrap-frontend-components.md#local-declaration-heads)
-and [block bodies](nuis-bootstrap-frontend-components.md#block-bodies).
+[local declarations](nuis-bootstrap-frontend-components.md#local-declaration-heads),
+[block bodies](nuis-bootstrap-frontend-components.md#block-bodies),
+[control flow](nuis-bootstrap-frontend-components.md#control-flow),
+[simple statements](nuis-bootstrap-frontend-components.md#simple-statements),
+[Data links](nuis-bootstrap-frontend-components.md#link-statements),
+[assignment dispatch](nuis-bootstrap-frontend-components.md#assignments-and-expression-statements),
+[statement entry](nuis-bootstrap-frontend-components.md#statement-entry),
+[primary expressions](nuis-bootstrap-frontend-components.md#primary-expressions)
+and [module member dispatch](nuis-bootstrap-frontend-components.md#module-member-dispatch).
 Cargo still builds the Rust host. An independent reader checks the stream
 against source. Use the CPU checks for quick comparisons or
 [build two generations](#seed-the-next-generation) for migration evidence.
@@ -19,7 +26,10 @@ or [strict image registration](#strict-image-registration).
 On a native macOS or Linux build host, start at the repository root with
 compatible LLVM `opt` and `clang` on PATH (or set `NUISC_LLVM_BIN` to their
 absolute shared bin directory), and `ar` available. Cross-building the candidate is
-not supported. Use the normal Cargo target directory; no second tree is needed.
+not supported. All generations of the **same checkout** can share its
+normal Cargo target directory. Give a second checkout or archived baseline
+its own `CARGO_TARGET_DIR`. Reusing the baseline's build script can link
+an older component archive even when the selected seed is correct.
 
 To check the directory override, leave both tools off PATH for the commands
 below. The build and both checks put the selected directory first for the
@@ -103,7 +113,7 @@ of the buffer. The CPU lowerer must exit before computing the success arm,
 not select a result after both arms have run.
 
 The following checks compare successful handoffs and rejected input.
-Numbers in an exit sequence correspond to zero, one and two extra arguments.
+Each exit sequence starts with no extra arguments and adds one at a time.
 
 | Nuis decision | Check | Diagnostics | Additional oracle |
 | --- | --- | ---: | --- |
@@ -119,6 +129,14 @@ Numbers in an exit sequence correspond to zero, one and two extra arguments.
 | [Destructuring](nuis-bootstrap-frontend-components.md#destructuring-let-fields) | [Fields](../../scripts/bootstrap/destructure-fields.sh) | 27 | 18/25/32 and 21/37/53 |
 | [Local declarations](nuis-bootstrap-frontend-components.md#local-declaration-heads) | [Heads](../../scripts/bootstrap/local-heads.sh) | 40 | 14/22/30 and 36/18/21 |
 | [Blocks](nuis-bootstrap-frontend-components.md#block-bodies) | [Tails and rewinds](../../scripts/bootstrap/blocks.sh) | 52 | 13/28/41 and 16/34/50; one prefix write (`PT/PF/PT`, 9/17/9) |
+| [Control flow](nuis-bootstrap-frontend-components.md#control-flow) | [Statements and values](../../scripts/bootstrap/control-flow.sh) | 36 + 12 | Mixed branches 11/24/43/80/99, loops 11/23/36, values 12/26/46 |
+| [Simple statements](nuis-bootstrap-frontend-components.md#simple-statements) | [Exits and await](../../scripts/bootstrap/simple-statements.sh) | 36 | Skip and stop 12/27/32; empty return `BAC`/0; expression awaits `BT`/34 |
+| [Data links](nuis-bootstrap-frontend-components.md#link-statements) | [Name, annotation, direction and payload](../../scripts/bootstrap/link-statements.sh) | 46 | Explicit and inferred bindings in AST, NIR and YIR; graph and NSB execution in the generation check |
+| [Assignments](nuis-bootstrap-frontend-components.md#assignments-and-expression-statements) | [Postfix probes and expression statements](../../scripts/bootstrap/assignment-statements.sh) | 69 | `AIVCIV123\nGBZ` and exits 30/38/18; stateful index `IV`/17; borrowed receiver, slices and all five updates `BIVSIVIVIVIVIIV`/0 |
+| [Statement entry](nuis-bootstrap-frontend-components.md#statement-entry) | [One reader per statement](../../scripts/bootstrap/statement-entry.sh) | 20 | `MA` and exits 9/25/40; Data 16, then print 8 and 19 |
+| [Primary expressions](nuis-bootstrap-frontend-components.md#primary-expressions) | [Literals, names, lambdas, tuples and value branches](../../scripts/bootstrap/primary.sh) | 30 | Two lifted lambdas, grouped calls, nested tuples and stdout/exit pairs `A`/45, `B`/78, `C`/111 |
+| [Module members](nuis-bootstrap-frontend-components.md#module-member-dispatch) | [Visibility, attributes and extern placement](../../scripts/bootstrap/module-items.sh) | 42 | Seven documented items, both host bindings and `M` with exits 52/63/74 |
+| [Shared lowering](nuis-bootstrap-frontend-components.md#module-constants-in-named-calls) | [Module constants and lexical shadowing](../../scripts/bootstrap/fixtures/module_constants.ns) | 3 | Module argument, same-name parameter and local; 7/3/5 |
 
 The [name suffix probe](../../scripts/bootstrap/fixtures/name_suffix.ns) covers a generic call, a nested struct literal, a field and two comparisons.
 It requires all five parser transitions during `check` and cold `compile`,
@@ -303,6 +321,20 @@ on an Apple Silicon Mac with Metal and a desktop session, run:
 bash scripts/check-frontend-generations.sh --showcase-image-live --showcase-window-live
 ```
 
+To include parser unit tests in the CPU run, use:
+
+```sh
+bash scripts/check-frontend-generations.sh --parser-tests
+```
+
+The optional switch goes **before** any showcase flags. It runs
+`frontend::parser::` for stage0 and each candidate, using the frozen
+predecessor executable rather than its single-use receipt wrapper.
+The driver requires shared control-flow and await tests in every lane.
+It also checks that the differential, long-chain and simple-statement
+reply validation tests run only in candidates. It cannot accept an
+empty filter as proof of a native run.
+
 Each requested check runs separately for each generation with its own temporary
 projects and cold application caches. Only the compiler images are shared.
 The [entry snapshot check](../../scripts/bootstrap/check-entry-snapshot.sh)
@@ -310,6 +342,13 @@ opens a temporary project entry through a FIFO on the supported Unix hosts.
 The writer removes the path before sending the arithmetic source. All three
 compilers must still produce identical NIR returning 23; a second open fails.
 The fixture uses a pipe to expose a second read, not as a compiler dependency.
+
+The [Data execution check](../../scripts/bootstrap/check-link-execution.sh)
+builds `yir-run`, `nsld` and `nuis-host-runner` once for the three frozen
+compilers. It compares the ordered effects of a scalar round trip and the
+bytes and host results of the two-device NSB. No GPU is needed. The
+two-compiler script alone compares link syntax, diagnostics and graph dumps;
+it does not build these extra tools.
 
 With no flag, `bash scripts/check-frontend-generations.sh` runs the CPU checks
 without a window. The check freezes the default Rust stage0 and uses it to
@@ -324,8 +363,48 @@ comparisons and all six arithmetic and XOR operators. It must also shift,
 reduce a tie and reduce a tighter pending operator through `infix_step_v1`.
 Candidate 1 must use its own named call, member probe, field reduction and all four
 argument decisions in `postfix.ns`, seven actions in `literal_fields.ns`, ten in
-`declaration_fields.ns`, fourteen in `type_lists.ns`, 21 in `signature_lists.ns`, eight in `type_reference.ns`, ten in `enum_variants.ns`, six in `attribute_arguments.ns`, seven in `match_arms.ns`, 15 pattern and alternative markers in `match_patterns.ns`, nine actions in `destructure_fields.ns` and eight each in `local_heads.ns` and `blocks.ns`.
+`declaration_fields.ns`, fourteen in `type_lists.ns`, 21 in `signature_lists.ns`, eight in `type_reference.ns`, ten in `enum_variants.ns`, six in `attribute_arguments.ns`, seven in `match_arms.ns`, 15 pattern and alternative markers in `match_patterns.ns`, nine actions in `destructure_fields.ns`, seven in `local_heads.ns` and eight in `blocks.ns`.
+When compiling `control_flow.ns`, the seed must use eight statement actions
+and six expression actions. Two of the latter report a missing `else` on
+speculative probes that the block reader then rewinds to valid statements.
+The `simple_statements.ns` seed must exercise seven successful actions.
+The missing-semicolon action is checked on invalid input instead. The
+[standalone runner](../../scripts/bootstrap/standalone.sh) compares cold
+handoffs, LLVM, docs and each lane's direct AST and NIR dumps for the
+new fixtures. The strict showcase also requires a valued return and
+its terminator in the cold candidate log.
+
+The `link_statements.ns` seed requires seven successful link actions.
+Missing assignment, direction and terminator actions are checked separately
+on rejected input. The [showcase Data profile](../../examples/projects/domains/ns_nova_image_showcase/fabric_plane.ns)
+must exercise a typed `marker` during the strict image and window builds.
+The `assignment_statements.ns` seed requires nine actions, including both
+rewinds, both indexed writes, calls and print. The tenth action,
+`late-assign`, is checked on invalid targets after a full expression.
+The `statement_entry.ns` seed must use the six successful routes. No
+component may probe unrelated local, control, simple or link readers
+(their `other` traces are rejected). The nested module rejection is
+checked on invalid syntax instead. See the [statement entry contract](nuis-bootstrap-frontend-components.md#statement-entry).
+The strict showcase must also exercise a prefix rewind, call and indexed store.
+Require local, control, simple, link and assignment-or-expression entry
+traces there; value-position `match` is not a statement.
+When manufacturing [`primary.ns`](../../tools/nuisc/components/primary.ns),
+the first candidate must exercise all eleven successful heads and the five
+successful parenthesis transitions. Unexpected tokens, EOF and missing
+closers are checked on rejected inputs instead. Both strict showcase
+builds require integer, text, both booleans, name, lambda, parenthesis,
+value `if`, value `match` and grouping traces.
+Each component built by the first candidate must record the module header,
+function and close actions. [`module_items.ns`](../../tools/nuisc/components/module_items.ns)
+also exercises docs, attributes, visibility, structures, enums, traits,
+implementations, constants and type aliases. The two extern sites are
+checked in the mixed fixture, not required of a CPU-only compiler component.
+Both strict showcase builds must dispatch structures and aliases as well.
 Both strict showcase builds exercise indexing, `?`, calls, methods, fields, bounds, type lists, function parameters, type references and unit variants.
+Each cold candidate log must also show an `if` statement ending without
+an alternative, a value condition with an `else` block and the missing
+`else` from a speculative value probe. The synthetic fixtures alone
+cannot satisfy these application checks.
 All three infix decisions are required again in the strict showcase. The candidate must
 recognize both `==` and `!=` while manufacturing the equality component and
 while cold-building the selected strict showcase registration. Manufacturing

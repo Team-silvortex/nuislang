@@ -9,8 +9,9 @@ use super::call_helpers::{
     is_owned_extern_utf8_return, lower_extern_call_arg_for_param, CallArgParamCheck,
 };
 use super::{
-    ensure_ref_like, i32_type, infer_nir_expr_type, lower_expr, lower_nested_expr_with_async,
-    FunctionSignature, ModuleConstValue,
+    ensure_ref_like, i32_type, infer_nir_expr_type, lower_expr,
+    lower_nested_expr_with_async_and_consts, FunctionSignature, ModuleConstValue,
+    NestedExprWithConstsInput,
 };
 
 #[path = "direct_calls_buffer.rs"]
@@ -38,21 +39,10 @@ pub(super) struct DirectCallBuiltinInput<'a> {
     pub(super) current_domain: &'a str,
     pub(super) current_function_is_async: bool,
     pub(super) bindings: &'a BTreeMap<String, NirTypeRef>,
-    pub(super) _module_consts: &'a BTreeMap<String, ModuleConstValue>,
+    pub(super) module_consts: &'a BTreeMap<String, ModuleConstValue>,
     pub(super) signatures: &'a BTreeMap<String, FunctionSignature>,
     pub(super) struct_table: &'a BTreeMap<String, NirStructDef>,
     pub(super) allow_async_calls: bool,
-}
-
-struct NamedCallLoweringInput<'a> {
-    callee: &'a str,
-    args: &'a [AstExpr],
-    current_domain: &'a str,
-    current_function_is_async: bool,
-    bindings: &'a BTreeMap<String, NirTypeRef>,
-    signatures: &'a BTreeMap<String, FunctionSignature>,
-    struct_table: &'a BTreeMap<String, NirStructDef>,
-    allow_async_calls: bool,
 }
 
 pub(super) fn lower_direct_call_builtin_or_named_call(
@@ -62,12 +52,10 @@ pub(super) fn lower_direct_call_builtin_or_named_call(
         callee,
         args,
         current_domain,
-        current_function_is_async,
         bindings,
-        _module_consts,
         signatures,
         struct_table,
-        allow_async_calls,
+        ..
     } = input;
     let context = DirectCallLoweringContext {
         current_domain,
@@ -150,26 +138,18 @@ pub(super) fn lower_direct_call_builtin_or_named_call(
                 args: vec![lowered],
             }))
         }
-        _ => lower_named_call(NamedCallLoweringInput {
-            callee,
-            args,
-            current_domain,
-            current_function_is_async,
-            bindings,
-            signatures,
-            struct_table,
-            allow_async_calls,
-        }),
+        _ => lower_named_call(input),
     }
 }
 
-fn lower_named_call(input: NamedCallLoweringInput<'_>) -> Result<Option<NirExpr>, String> {
-    let NamedCallLoweringInput {
+fn lower_named_call(input: DirectCallBuiltinInput<'_>) -> Result<Option<NirExpr>, String> {
+    let DirectCallBuiltinInput {
         callee,
         args,
         current_domain,
         current_function_is_async,
         bindings,
+        module_consts,
         signatures,
         struct_table,
         allow_async_calls,
@@ -177,28 +157,29 @@ fn lower_named_call(input: NamedCallLoweringInput<'_>) -> Result<Option<NirExpr>
     let Some(signature) = signatures.get(callee) else {
         return Ok(None);
     };
+    if args.len() != signature.params.len() {
+        return Err(format!(
+            "function `{callee}` expects {} args, found {}",
+            signature.params.len(),
+            args.len()
+        ));
+    }
     let lowered_args = args
         .iter()
         .zip(signature.params.iter())
         .map(|(arg, expected_param)| {
-            lower_nested_expr_with_async(
-                arg,
+            lower_nested_expr_with_async_and_consts(NestedExprWithConstsInput {
+                expr: arg,
                 current_domain,
                 current_function_is_async,
                 bindings,
+                module_consts,
                 signatures,
                 struct_table,
-                Some(expected_param),
-            )
+                expected: Some(expected_param),
+            })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    if signature.params.len() != lowered_args.len() {
-        return Err(format!(
-            "function `{callee}` expects {} args, found {}",
-            signature.params.len(),
-            lowered_args.len()
-        ));
-    }
     for (index, (arg, expected_param)) in
         lowered_args.iter().zip(signature.params.iter()).enumerate()
     {

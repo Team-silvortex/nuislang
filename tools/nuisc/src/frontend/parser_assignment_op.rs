@@ -57,13 +57,22 @@ fn recognize(rest: &[Token]) -> Result<Pick, String> {
 }
 
 impl Parser {
-    pub(super) fn consume_assignment_op(&mut self) -> Result<Option<AssignmentOp>, String> {
+    // The candidate must choose whether to commit the probe before moving past the operator.
+    pub(super) fn assignment_pick(&self) -> Result<Pick, String> {
         let rest = &self.tokens[self.cursor..];
+        #[cfg(all(nuis_token_hex_native, test))]
+        if self.reference_control {
+            return Ok(reference(rest));
+        }
         #[cfg(not(nuis_token_hex_native))]
-        let pick = reference(rest);
+        return Ok(reference(rest));
         #[cfg(nuis_token_hex_native)]
-        let pick = recognize(rest)?;
-        let Some((op, width)) = pick else {
+        recognize(rest)
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    pub(super) fn consume_assignment_op(&mut self) -> Result<Option<AssignmentOp>, String> {
+        let Some((op, width)) = self.assignment_pick()? else {
             return Ok(None);
         };
         self.cursor += width;

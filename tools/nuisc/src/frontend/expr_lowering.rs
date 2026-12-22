@@ -135,28 +135,6 @@ pub(super) fn lower_expr(
     })
 }
 
-pub(super) fn lower_nested_expr_with_async(
-    expr: &AstExpr,
-    current_domain: &str,
-    current_function_is_async: bool,
-    bindings: &BTreeMap<String, NirTypeRef>,
-    signatures: &BTreeMap<String, FunctionSignature>,
-    struct_table: &BTreeMap<String, NirStructDef>,
-    expected: Option<&NirTypeRef>,
-) -> Result<NirExpr, String> {
-    lower_expr_with_async(ExprWithAsyncInput {
-        expr,
-        current_domain,
-        current_function_is_async,
-        bindings,
-        module_consts: &BTreeMap::new(),
-        signatures,
-        struct_table,
-        expected,
-        allow_async_calls: false,
-    })
-}
-
 pub(super) fn lower_nested_expr_with_async_and_consts(
     input: NestedExprWithConstsInput<'_>,
 ) -> Result<NirExpr, String> {
@@ -266,17 +244,18 @@ fn lower_expr_with_context(input: ExprLoweringInput<'_>) -> Result<NirExpr, Stri
             )
         }
         AstExpr::Var(name) => {
-            if let Some(constant) = module_consts.get(name) {
+            if bindings.contains_key(name) {
+                NirExpr::Var(name.clone())
+            } else if let Some(constant) = module_consts.get(name) {
                 constant.value.clone()
-            } else if bindings.contains_key(name)
-                || (expected.is_some_and(|ty| {
+            } else if expected.is_some_and(|ty| {
                 !ty.is_optional
                     && !ty.is_ref
                     && matches!(
                         (ty.name.as_str(), ty.generic_args.len()),
                         ("Fn1", 2) | ("Fn2", 3) | ("Fn3", 4)
                     )
-            }) && signatures.contains_key(name))
+            }) && signatures.contains_key(name)
             {
                 NirExpr::Var(name.clone())
             } else if signatures.contains_key(name) {

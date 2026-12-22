@@ -1,0 +1,32 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  enum Phase { Done, Active(i64) }
+
+  fn sum(selected: Phase) -> i64 {
+    let cursor: i64 = 0;
+    let acc: i64 = 0;
+    while let Phase.Active(payload) = selected {
+      let cursor: i64 = cursor + 1;
+      let acc: i64 = acc + payload;
+      if payload > 1 {
+        let selected: Phase = Phase.Active(payload - 1);
+      } else {
+        let selected: Phase = Phase.Done;
+      }
+      if cursor > 10 { break; }
+    }
+    return acc;
+  }
+
+  fn count(n: i64) -> i64 {
+    let mut i = 0;
+    while i < n { i += 1; }
+    return i;
+  }
+
+  fn main() -> i64 {
+    let n = host_argv_count();
+    loop { break; }
+    return count(n) * 10 + sum(Phase.Active(n)) + sum(Phase.Done);
+  }
+}

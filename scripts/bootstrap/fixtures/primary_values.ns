@@ -1,0 +1,29 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  fn main() -> i64 {
+    let unit: Instance<CpuWorker> = instantiate cpu CpuWorker;
+    let count = || -> i64 { host_argv_count() };
+    let n = count();
+    let scale: f64 = 1.25;
+    if scale + 0.75 != 2.0 { return 99; }
+    let pair: (i64, (i64,),) = (
+      (|x: i64| -> i64 { (x * 3) + 1 })(n),
+      (n + 2,)
+    );
+    let score: i64 = match pair {
+      (a, (b,)) => { a * 10 + b }
+      _ => { 0 }
+    };
+    let first: bool = if n == 1 { true } else { false };
+    let bonus: i64 = if first { 2 } else { match n { 2 => { 4 } _ => { 6 } } };
+    // Prepare handles once. Only the selected one reaches stdout.
+    let a: i64 = text_handle("A");
+    let b: i64 = text_handle("B");
+    let c: i64 = text_handle("C");
+    let label: i64 = match bonus { 2 => { a } 4 => { b } _ => { c } };
+    host_stdout_write(label);
+    return (score + bonus);
+  }
+}

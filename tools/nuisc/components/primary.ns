@@ -1,0 +1,89 @@
+/// Choose a primary before the host consumes a token. Word spellings are
+/// complete little-endian ASCII in two i64s, never truncated prefixes.
+/// Other tokens: -6 EOF, -5 word, -4 text, -3 float, -2 integer, -1 other,
+/// or the symbol's scalar value. Literal payloads stay with the parser.
+mod cpu Main {
+  @export(name = "nuis_primary_step_v1")
+  fn primary_step_v1(token: i64, lo: i64, hi: i64) -> i64 {
+    const integer = 1;
+    const decimal = 2;
+    const text = 3;
+    const yes = 4;
+    const no = 5;
+    const name = 6;
+    const lambda = 7;
+    const paren = 8;
+    const if_value = 9;
+    const match_value = 10;
+    const instance = 11;
+    const unexpected = 12;
+    const missing = 13;
+
+    if token == -5 {
+      const kw_true = 1702195828;
+      const kw_false = 435728179558;
+      const kw_if = 26217;
+      const kw_match = 448345170285;
+      const kw_instantiate_lo = 7598819836125474409;
+      const kw_instantiate_hi = 6648929;
+      if hi != 0 {
+        if lo == kw_instantiate_lo && hi == kw_instantiate_hi { return instance; }
+        return name;
+      }
+      if lo == kw_true { return yes; }
+      if lo == kw_false { return no; }
+      if lo == kw_if { return if_value; }
+      if lo == kw_match { return match_value; }
+      return name;
+    }
+    if token == -2 { return integer; }
+    if token == -3 { return decimal; }
+    if token == -4 { return text; }
+    if token == 124 { return lambda; } // |
+    if token == 40 { return paren; } // (
+    if token == -6 { return missing; }
+    if token < -6 { return -1; }
+    return unexpected;
+  }
+
+  // A first expression is mandatory. Only a comma commits to a tuple.
+  @export(name = "nuis_primary_paren_v1")
+  fn primary_paren_v1(previous: i64, symbol: i64) -> i64 {
+    const first = 0;
+    const group = 1;
+    const comma = 2;
+    const next = 3;
+    const trailing = 4;
+    const finish = 5;
+    const missing_close = 6;
+
+    if previous == comma {
+      if symbol == 41 { return trailing; }
+      return next;
+    }
+    if previous != first && previous != next { return -1; }
+    if symbol == 44 { return comma; }
+    if symbol != 41 { return missing_close; }
+    if previous == first { return group; }
+    return finish;
+  }
+
+  // The next seed must use these forms while reading this component.
+  fn sample(n: i64) -> i64 {
+    let worker: Instance<CpuWorker> = instantiate cpu CpuWorker;
+    let label = "primary";
+    let scale: f64 = 1.25;
+    let pair: (i64, (i64,)) = ((|x: i64| -> i64 { (x + 1) })(n), (n,));
+    let first: bool = if n == 1 { true } else { false };
+    let score: i64 = match pair { (a, (b,)) => { a + b } _ => { 0 } };
+    return score;
+  }
+
+  fn main() -> i64 {
+    if primary_step_v1(-5, 7598819836125474409, 6648929) != 11 { return 1; }
+    if primary_step_v1(-5, 7598819836125474409, 0) != 6 { return 2; }
+    if primary_paren_v1(0, 41) != 1 { return 3; }
+    if primary_paren_v1(2, 41) != 4 { return 4; }
+    return 0;
+  }
+}

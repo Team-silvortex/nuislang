@@ -1,0 +1,39 @@
+/// Members from the same input, before and after the module header.
+pub extern "c" @host_symbol("argv.count") fn count() -> i64;
+
+mod cffi Main {
+  /// A single input value.
+  pub @doc("Keep (text), @, pub and } inside an argument.")
+  struct Sample { value: i64 }
+
+  @doc("Which adjustment to apply.")
+  pub enum Mode { First, Later(i64) }
+
+  /// Combine two values.
+  pub trait Combine { fn combine(left: Self, right: Self) -> Self; }
+  impl Combine for i64 {
+    fn combine(left: i64, right: i64) -> i64 { return left * 10 + right; }
+  }
+
+  @doc("The fixed adjustment.")
+  pub const OFFSET: i64 = 4;
+  pub @doc("The input type.")
+  type Input = Sample;
+
+  /// Keep the bound on the function.
+  @noinline()
+  pub fn score<T: Combine>(left: T, right: T) -> T {
+    return left.combine(right);
+  }
+
+  pub extern "c" @host_symbol("stdout.write") fn write_label(label: i64) -> i64;
+
+  fn main() -> i64 {
+    let n: i64 = count();
+    let input: Input = Sample { value: n + OFFSET };
+    let mode: Mode = if n == 1 { Mode.First } else { Mode.Later(n + 1) };
+    let bonus: i64 = match mode { Mode.First => { 2 } Mode.Later(extra) => { extra } };
+    write_label(text_handle("M"));
+    return score<i64>(input.value, bonus);
+  }
+}

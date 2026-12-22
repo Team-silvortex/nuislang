@@ -38,8 +38,13 @@ Cargo packages and protocol versions are independent. See the
 
 The mainline is **ns-nova application-led development**. The formal staged self-hosting migration line
 moves compiler modules to Nuis as they become independently testable.
-The [frontend check](scripts/check-frontend-generations.sh) compares two generations of [twenty-two Nuis components](docs/reference/nuis-bootstrap-frontend-components.md) with Rust stage0.
-Nuis now routes [block tails and statement retries](docs/reference/nuis-bootstrap-frontend-components.md#block-bodies) as well as [local declarations](docs/reference/nuis-bootstrap-frontend-components.md#local-declaration-heads). Rust still stores the AST, checks types and lowers the project.
+The [frontend check](scripts/check-frontend-generations.sh) compares two generations of [29 Nuis components](docs/reference/nuis-bootstrap-frontend-components.md) with Rust stage0.
+Nuis selects [module members](docs/reference/nuis-bootstrap-frontend-components.md#module-member-dispatch) after previewing attributes and visibility.
+Inside [blocks](docs/reference/nuis-bootstrap-frontend-components.md#block-bodies), it dispatches [statements](docs/reference/nuis-bootstrap-frontend-components.md#statement-entry),
+including [Data links](docs/reference/nuis-bootstrap-frontend-components.md#link-statements) and [assignments](docs/reference/nuis-bootstrap-frontend-components.md#assignments-and-expression-statements).
+It also distinguishes `(x)` from `(x,)` when parsing [primary expressions](docs/reference/nuis-bootstrap-frontend-components.md#primary-expressions).
+The [two-device example](examples/device_chain.ns) exchanges values through Data.
+Rust still stores the AST, checks types and lowers the project.
 This is not yet a self-hosted compiler, stable public API or production-ready engine.
 
 Start with the [mainline map](docs/current-mainline-map.md), [development tensor](docs/reference/nuis-development-tensor.md),

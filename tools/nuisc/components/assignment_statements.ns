@@ -1,0 +1,59 @@
+/// Decide whether to commit a postfix target or retry as an expression.
+/// Site: 0 failed probe, 1 postfix, 2 full expression. Width: 0 none,
+/// 1 plain =, 2 compound. Shape: 0 value, 1 indexed load, 2 call, 3 print.
+mod cpu Main {
+  @export(name = "nuis_assignment_statement_step_v1")
+  fn assignment_statement_step_v1(site: i64, width: i64, shape: i64) -> i64 {
+    const rewind_error = 1;
+    const rewind_prefix = 2;
+    const assign = 3;
+    const update = 4;
+    const store_index = 5;
+    const update_index = 6;
+    const late_assign = 7;
+    const expression = 8;
+    const call = 9;
+    const emit = 10;
+
+    if site == 0 {
+      if width == 0 && shape == 0 { return rewind_error; }
+      return -1;
+    }
+    if width < 0 || width > 2 || shape < 0 || shape > 3 { return -1; }
+    if site == 1 {
+      if width == 0 { return rewind_prefix; }
+      if shape == 1 {
+        if width == 1 { return store_index; }
+        return update_index;
+      }
+      if width == 1 { return assign; }
+      return update;
+    }
+    if site != 2 { return -1; }
+    // A whole expression may still meet '='. Read its RHS and terminator
+    // before rejecting the target; a compound operator cannot enter here.
+    if width == 1 { return late_assign; }
+    if shape == 3 { return emit; }
+    if shape == 2 { return call; }
+    return expression;
+  }
+
+  // Manufacturing the next seed exercises the decisions, not just the ABI.
+  fn write(buf: ref Buffer, i: i64) {
+    buf[i] = 3;
+    buf[i] += 2;
+    print(buf[i]);
+  }
+
+  fn main() -> i64 {
+    let mut n = 0;
+    n = assignment_statement_step_v1(1, 1, 1);
+    n += assignment_statement_step_v1(1, 2, 1);
+    !false;
+    n == 11;
+    assignment_statement_step_v1(1, 0, 2);
+    if n != 11 { return 1; }
+    if assignment_statement_step_v1(2, 1, 0) != 7 { return 2; }
+    return 0;
+  }
+}

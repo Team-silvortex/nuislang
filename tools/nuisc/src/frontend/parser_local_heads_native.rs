@@ -117,6 +117,11 @@ impl Parser {
     }
 
     pub(super) fn parse_local_head(&mut self) -> Result<Option<LocalHead>, String> {
+        #[cfg(test)]
+        if self.reference_control {
+            return self.parse_reference_local_head();
+        }
+
         use Action::*;
         let start = self.local_head_step(None)?;
         let (head, end) = match start {

@@ -46,11 +46,34 @@ fixed-extent example does not close either contract.
 
 **Compiler path.** The [frontend inventory](reference/nuis-bootstrap-frontend-components.md)
 now includes [destructuring](reference/nuis-bootstrap-frontend-components.md#destructuring-let-fields),
-[local heads](reference/nuis-bootstrap-frontend-components.md#local-declaration-heads)
-and [block bodies](reference/nuis-bootstrap-frontend-components.md#block-bodies).
+[local heads](reference/nuis-bootstrap-frontend-components.md#local-declaration-heads),
+[block bodies](reference/nuis-bootstrap-frontend-components.md#block-bodies),
+[control statements and values](reference/nuis-bootstrap-frontend-components.md#control-flow),
+[simple statement dispatch](reference/nuis-bootstrap-frontend-components.md#simple-statements),
+[Data links](reference/nuis-bootstrap-frontend-components.md#link-statements),
+[assignments versus expression statements](reference/nuis-bootstrap-frontend-components.md#assignments-and-expression-statements),
+[unified statement entry](reference/nuis-bootstrap-frontend-components.md#statement-entry),
+[primary expressions](reference/nuis-bootstrap-frontend-components.md#primary-expressions)
+and [module member dispatch](reference/nuis-bootstrap-frontend-components.md#module-member-dispatch).
+The [module fixture](../scripts/bootstrap/fixtures/module_items.ns) uses
+both extern positions, public declarations, a trait implementation and
+a function with a generic bound. Require `M` once and exits 52/63/74.
+The [constant lookup probe](../scripts/bootstrap/fixtures/module_constants.ns)
+returns 7/3/5 for a direct module argument, a shadowing parameter and a local.
+The [expression check](../scripts/bootstrap/primary.sh) combines grouped
+lambda calls, nested tuples and value `if`/`match` in one program. With
+zero, one and two extra arguments, require `A`/45, `B`/78 and `C`/111.
+The [mixed statement check](../scripts/bootstrap/statement-entry.sh) requires
+`MA` with exits 9/25/40. Its companion [Data graph](../scripts/bootstrap/fixtures/statement_links.ns)
+must send and receive 16, then print 8 and 19 in order.
+The [assignment fixture](../scripts/bootstrap/fixtures/assignment_effects.ns)
+checks observable call order, indexed stores and the value returned after a rewind.
+The [link execution check](../scripts/bootstrap/check-link-execution.sh) verifies
+the Data graph and invokes a source-free NSB with three different inputs.
 Compare the default stage0 and two seeded generations. Do not confuse parser
-agreement with correct lowering: the [carried index regression](versioning/nuis-gamma-0.0.0-snapshot.md#evidence-and-remaining-work)
-is visible in all three.
+agreement with correct lowering: all three once shared the
+[carried index regression](versioning/nuis-gamma-0.0.0-snapshot.md#evidence-and-remaining-work).
+The executable must return 14, not just the same number in every lane.
 
 **Application path.** On M2, the [paired window check](reference/nuis-bootstrap-showcase-window.md#live-window-comparison)
 builds separate `native-session-aot-bundle:reload` outputs. In `--crop-filter-pair`,

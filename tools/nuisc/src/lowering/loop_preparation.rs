@@ -301,7 +301,11 @@ pub(super) fn diagnose_unstructured_while_shape(
             );
         };
         let first_binding_name = match first_stmt {
-            NirStmt::Let { name, .. } | NirStmt::Const { name, .. } => Some(name.as_str()),
+            NirStmt::Let { name, .. } | NirStmt::Const { name, .. }
+                if !crate::frontend::is_update_capture(name) =>
+            {
+                Some(name.as_str())
+            }
             _ => None,
         };
         return Some(match first_binding_name {
