@@ -5,15 +5,15 @@ Audit date: 2026-12-22. The filename identifies the minor line.
 | Identity | Git commit | Commit date |
 | --- | --- | --- |
 | Previous minor tip, beta-0.20.9 | `04169ec6` | 2026-12-21 |
-| Latest committed patch at this audit, gamma-0.0.0 | `239f81b4` | 2026-12-21 |
+| Latest committed patch at this audit, gamma-0.0.0 | `00e5ec29` | 2026-12-22 |
 
 ## gamma-0.0.0
 
 Gamma starts at patch zero after the [final Beta checkpoint](nuis-beta-0.20.0-snapshot.md#beta-0209).
 The [original source](https://github.com/Team-silvortex/nuislang/commit/239f81b48e8d47a7374c043a8a2115d0ddeeccf9)
 was tested on 2026-12-21. Its commit subject and the notes in `cb6e75a6`
-were one patch ahead. The numbering correction does not change compiler
-behavior or consume the next patch.
+were one patch ahead. The [corrected version commit](https://github.com/Team-silvortex/nuislang/commit/00e5ec29c09e44beb702c9dbe33e5a1192fe93b7)
+keeps that implementation. The earlier subject does not consume the next patch.
 
 See the [developer preview notes](../../site/gamma-0.0.0.html)
 for examples and the [checklist](nuis-gamma-0.0.0-release-checklist.md)

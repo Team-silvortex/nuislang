@@ -34,8 +34,8 @@
         <h1>Nuis <em>gamma-0.0.0</em></h1>
         <p>Nuis now parses destructuring fields, local declarations and block endings in its experimental frontend. Gamma also fixes two native code generation bugs.</p>
         <div class="actions">
-          <a class="button external" href="https://github.com/Team-silvortex/nuislang/tree/239f81b48e8d47a7374c043a8a2115d0ddeeccf9">Browse source</a>
-          <a class="button secondary external" href="https://github.com/Team-silvortex/nuislang/compare/04169ec60648ecb3dbaff4229c6e9960cd46af21...239f81b48e8d47a7374c043a8a2115d0ddeeccf9">Changes since beta-0.20.9</a>
+          <a class="button external" href="https://github.com/Team-silvortex/nuislang/tree/00e5ec29c09e44beb702c9dbe33e5a1192fe93b7">Browse source</a>
+          <a class="button secondary external" href="https://github.com/Team-silvortex/nuislang/compare/04169ec60648ecb3dbaff4229c6e9960cd46af21...00e5ec29c09e44beb702c9dbe33e5a1192fe93b7">Changes since beta-0.20.9</a>
         </div>
       </div>
       <div class="orbit" aria-hidden="true">
@@ -48,17 +48,17 @@
       <article>
         <h3>Parse three more constructs in Nuis</h3>
         <p>The optional frontend now has 22 components written in Nuis. The newest three parse fields in nested bindings, recognize the start of a <code>let</code>, <code>let mut</code> or <code>const</code> declaration, and decide whether a block ends in a statement or a value. If the last expression does not parse, the compiler restores the token position.</p>
-        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/239f81b48e8d47a7374c043a8a2115d0ddeeccf9/docs/reference/nuis-bootstrap-frontend-components.md#destructuring-let-fields">Explore the three parsers</a>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/00e5ec29c09e44beb702c9dbe33e5a1192fe93b7/docs/reference/nuis-bootstrap-frontend-components.md#destructuring-let-fields">Explore the three parsers</a>
       </article>
       <article>
         <h3>Keep the updated index on early return</h3>
         <p>A loop returns a pair with <code>value = 12</code> and <code>index = 2</code>. The native compiler used to treat the index as unchanged and read its initial value instead. It now tracks the loop update, so adding the two fields returns <strong>14</strong> rather than 12.</p>
-        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/239f81b48e8d47a7374c043a8a2115d0ddeeccf9/tools/nuisc/tests/control_flow_syntax_native/counted_return_entry.ns">Read the runnable example</a>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/00e5ec29c09e44beb702c9dbe33e5a1192fe93b7/tools/nuisc/tests/control_flow_syntax_native/counted_return_entry.ns">Read the runnable example</a>
       </article>
       <article>
         <h3>Respect guards on byte slices</h3>
         <p>Short-circuit expressions now check the guard before comparing bytes. A skipped operand does not read the slice, and a selected operand runs only once.</p>
-        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/239f81b48e8d47a7374c043a8a2115d0ddeeccf9/tools/nuisc/tests/memory_compile/byte_guards.rs">Inspect the regression tests</a>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/00e5ec29c09e44beb702c9dbe33e5a1192fe93b7/tools/nuisc/tests/memory_compile/byte_guards.rs">Inspect the regression tests</a>
       </article>
     </section>
     <section class="notes" aria-labelledby="scope">
@@ -66,9 +66,9 @@
       <p>On macOS arm64, stage0 and two successive candidates returned 14 in the loop example. Both generations produced identical handoff files and LLVM output for all 22 components. Each candidate matched the reference on 51,712 inputs for the three new parsers and 119 diagnostic cases.</p>
       <p>All 76 native control-flow tests and 71 memory tests passed. The CLI suite passed 382 of 385 tests. Three failures also occurred on the final Beta checkpoint: a nested Result layout, a shader result bundle and a missing legacy linker input.</p>
       <p>Rust still manages the token cursor, syntax tree storage, type checking and lowering. These checks cover selected frontend components, not a fully self-hosted compiler.</p>
-      <p>Source checkpoint: <a href="https://github.com/Team-silvortex/nuislang/commit/239f81b48e8d47a7374c043a8a2115d0ddeeccf9"><code>239f81b4</code></a>.</p>
+      <p>Corrected source checkpoint: <a href="https://github.com/Team-silvortex/nuislang/commit/00e5ec29c09e44beb702c9dbe33e5a1192fe93b7"><code>00e5ec29</code></a>.</p>
       <div class="actions">
-        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/239f81b48e8d47a7374c043a8a2115d0ddeeccf9/docs/versioning/nuis-gamma-0.0.0-release-checklist.md">Reproduce the checks</a>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/00e5ec29c09e44beb702c9dbe33e5a1192fe93b7/docs/versioning/nuis-gamma-0.0.0-release-checklist.md">Reproduce the checks</a>
         <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-gamma-0.0.0-snapshot.md#gamma-000">Git snapshot</a>
       </div>
     </section>
