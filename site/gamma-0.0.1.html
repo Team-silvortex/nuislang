@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nuis gamma-0.0.1 | Release notes</title>
+  <meta name="description" content="The optional frontend now uses 29 Nuis components. Indexed updates evaluate the index once, and named calls respect local variables that shadow module constants.">
+  <meta name="theme-color" content="#090911">
+  <meta property="og:title" content="Nuis gamma-0.0.1 | Release notes">
+  <meta property="og:description" content="The optional frontend now uses 29 Nuis components. Indexed updates evaluate the index once, and named calls respect local variables that shadow module constants.">
+  <meta property="og:image" content="https://team-silvortex.github.io/nuislang/nuis-logo/Nuis_Social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Nuis: one language, many targets">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../nuis-logo/Nuis_Logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="orbit.js"></script>
+</head>
+<body class="release">
+  <header class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="44" height="44" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <nav aria-label="Main">
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/docs">Docs</a>
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/examples">Examples</a>
+      <a href="gamma-0.0.1.html" aria-current="page">Release notes</a>
+    </nav>
+    <a class="github external" href="https://github.com/Team-silvortex/nuislang">GitHub</a>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div class="intro">
+        <p class="eyebrow">Release notes / <time datetime="2026-12-22">22 Dec 2026</time></p>
+        <h1>Nuis <em>gamma-0.0.1</em></h1>
+        <p>The optional frontend now uses 29 Nuis components. Indexed updates evaluate the index once, and named calls respect local variables that shadow module constants.</p>
+        <div class="actions">
+          <a class="button external" href="https://github.com/Team-silvortex/nuislang/tree/03090887106ca82950af43392ae6d621928b75f8">Browse source</a>
+          <a class="button secondary external" href="https://github.com/Team-silvortex/nuislang/compare/00e5ec29c09e44beb702c9dbe33e5a1192fe93b7...03090887106ca82950af43392ae6d621928b75f8">Changes since gamma-0.0.0</a>
+        </div>
+      </div>
+      <div class="orbit" aria-hidden="true">
+        <canvas></canvas>
+        <img src="../nuis-logo/Nuis_Logo.svg" alt="" width="320" height="320">
+      </div>
+    </div>
+    <section class="notes" aria-labelledby="changes">
+      <h2 id="changes">What changed</h2>
+      <article>
+        <h3>Seven more parsing decisions in Nuis</h3>
+        <p>The optional frontend now uses 29 components written in Nuis. The seven additions select module members after attributes and visibility, route statements and control flow, and distinguish grouped expressions from tuples. A failed assignment probe can return to the start of the expression without consuming input.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/03090887106ca82950af43392ae6d621928b75f8/docs/reference/nuis-bootstrap-frontend-components.md#module-member-dispatch">Explore the frontend</a>
+      </article>
+      <article>
+        <h3>One index, one update</h3>
+        <p>In <code>buf[slot(buf)] += payload(buf)</code>, the index runs once, before the right-hand side. The example starts with 10. Even though the right-hand side writes 90 into that same slot before returning 7, the final value is <strong>17</strong>.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/03090887106ca82950af43392ae6d621928b75f8/scripts/bootstrap/fixtures/assignment_writeback.ns">Read the writeback example</a>
+      </article>
+      <article>
+        <h3>Pass a module constant directly</h3>
+        <p>With a module constant <code>LIMIT = 7</code>, <code>keep(LIMIT)</code> returns 7. Inside a function, a parameter or local variable named <code>LIMIT</code> takes precedence. The same program checks all three cases.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/03090887106ca82950af43392ae6d621928b75f8/scripts/bootstrap/fixtures/module_constants.ns">Compare the three scopes</a>
+      </article>
+    </section>
+    <section class="notes" aria-labelledby="scope">
+      <h2 id="scope">What we tested</h2>
+      <p>On macOS arm64, two successive candidates matched Rust stage0 on 188,864 inputs and 291 CLI diagnostics each for the seven new components. All three compilers produced identical NSB files for the Data example. The live Metal checks also verified image delivery and closing a window with a draw still in flight.</p>
+      <p>All 71 memory tests and 76 native control-flow tests passed. The CLI suite passed 382 of 385 tests. The three failures also reproduced on the preceding commit: a nested Result layout, a shader result bundle and a missing legacy linker input.</p>
+      <p>Rust still hosts the candidates, stores the syntax tree, checks types and lowers programs. This is a source checkpoint, not a self-hosted compiler or a binary distribution.</p>
+      <p>Source checkpoint: <a href="https://github.com/Team-silvortex/nuislang/commit/03090887106ca82950af43392ae6d621928b75f8"><code>03090887</code></a>.</p>
+      <div class="actions">
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/03090887106ca82950af43392ae6d621928b75f8/docs/versioning/nuis-gamma-0.0.0-release-checklist.md">Reproduce the checks</a>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-gamma-0.0.0-snapshot.md#gamma-001">Git snapshot</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="32" height="32" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <a href="https://github.com/Team-silvortex/nuislang/blob/main/LICENSE">MIT License</a>
+    <a class="external" href="https://github.com/Team-silvortex/nuislang/issues">Report an issue</a>
+  </footer>
+</body>
+</html>

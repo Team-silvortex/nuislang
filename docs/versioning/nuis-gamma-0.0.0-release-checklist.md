@@ -53,7 +53,8 @@ Require one cold handoff per component and matching LLVM for both seeds
 28 with [primary expressions](../reference/nuis-bootstrap-frontend-components.md#primary-expressions),
 29 with [module members](../reference/nuis-bootstrap-frontend-components.md#module-member-dispatch)), one entry
 read per compiler with NIR `return 23`, and the windowless CPU edit and
-undo sequence. Check all [three new components](nuis-gamma-0.0.0-snapshot.md#what-changes-in-gamma)
+undo sequence. Check the [three entry components](nuis-gamma-0.0.0-snapshot.md#what-changes-in-gamma)
+and [seven subsequent decisions](nuis-gamma-0.0.0-snapshot.md#gamma-001)
 on both candidates. The optional `--parser-tests` switch runs the parser
 unit tests separately from the CLI comparisons. To reproduce a subset
 manually, set `NUISC_TOKEN_HEX_STAGE0` to the [frozen predecessor](../reference/nuis-bootstrap-token-hex.md#seed-the-next-generation)
@@ -79,6 +80,7 @@ cargo test --locked -p nuisc --lib -- parser_assignment --test-threads=1
 cargo test --locked -p nuisc --lib -- parser_statement_entry --test-threads=1
 cargo test --locked -p nuisc --lib -- parser_primary --test-threads=1
 cargo test --locked -p nuisc --lib -- parser_module_items --test-threads=1
+cargo test --locked -p nuisc --lib -- frontend::tests_consts_aliases:: only_a_captured_borrowed_parameter_skips_owned_transfer --test-threads=1
 ```
 
 For simple statements require 23,040 comparisons per candidate and 36
@@ -169,13 +171,16 @@ on a host with the required local IPC and device access. A sandbox unable
 to bind a Unix socket is not a provider refusal. Verify real execution
 and compare the list of failures with the focused commands.
 
-Verify the source commit separately from later documentation commits:
+Verify the source commit separately from later documentation commits.
+The original Gamma entry used the next patch number by mistake. Take the
+newest matching commit on the first-parent chain and compare its hash with
+the dated snapshot, not just its subject:
 
 ```sh
 git log --first-parent --format='%h %cs %s' --grep='^gamma-0\.0\.[0-9][0-9]*$' -1
 ```
 
 Link the tested source, update the [dated snapshot](nuis-gamma-0.0.0-snapshot.md)
-and [public notes](../../site/gamma-0.0.0.html) together, and rerun the checks.
+and [public notes](../../site/gamma-0.0.1.html) together, and rerun the checks.
 A development series, a Git commit, a tag and a published binary are
 different events.

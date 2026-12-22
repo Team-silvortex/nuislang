@@ -5,7 +5,60 @@ Audit date: 2026-12-22. The filename identifies the minor line.
 | Identity | Git commit | Commit date |
 | --- | --- | --- |
 | Previous minor tip, beta-0.20.9 | `04169ec6` | 2026-12-21 |
-| Latest committed patch at this audit, gamma-0.0.0 | `00e5ec29` | 2026-12-22 |
+| First Gamma checkpoint, gamma-0.0.0 | `00e5ec29` | 2026-12-22 |
+| Latest committed patch at this audit, gamma-0.0.1 | `03090887` | 2026-12-22 |
+
+## gamma-0.0.1
+
+Use the [source commit](https://github.com/Team-silvortex/nuislang/commit/03090887106ca82950af43392ae6d621928b75f8)
+(`03090887`) for this patch, not the earlier mislabelled `239f81b4` described
+[below](#gamma-000). See the [developer preview notes](../../site/gamma-0.0.1.html)
+and [validation checklist](nuis-gamma-0.0.0-release-checklist.md).
+
+The optional frontend grows from 22 to **29 Nuis components**. Each
+candidate was compared with Rust stage0 using the same inputs:
+
+| New decision | Differential inputs per candidate | CLI diagnostics |
+| --- | ---: | ---: |
+| [Control flow](../reference/nuis-bootstrap-frontend-components.md#control-flow), both statement and value forms | 16,000 | 48 |
+| [Return, break, continue and await](../reference/nuis-bootstrap-frontend-components.md#simple-statements) | 23,040 | 36 |
+| [Data links](../reference/nuis-bootstrap-frontend-components.md#link-statements) | 34,560 | 46 |
+| [Assignment and expression statements](../reference/nuis-bootstrap-frontend-components.md#assignments-and-expression-statements) | 60,480 | 69 |
+| [Statement entry](../reference/nuis-bootstrap-frontend-components.md#statement-entry) | 21,504 | 20 |
+| [Primary expressions](../reference/nuis-bootstrap-frontend-components.md#primary-expressions) | 25,600 | 30 |
+| [Module members](../reference/nuis-bootstrap-frontend-components.md#module-member-dispatch) | 7,680 | 42 |
+| Total | 188,864 | 291 |
+
+Two shared compiler fixes have independent execution checks:
+
+- [Indexed compound assignment](../../scripts/bootstrap/fixtures/assignment_writeback.ns)
+  evaluates the index and right-hand side once, in order. Even when the
+  right-hand side overwrites the cell, the update uses its original value:
+  stdout `IV`, exit 17.
+- [Named calls](../../scripts/bootstrap/fixtures/module_constants.ns) accept
+  module constants. A parameter or local with the same name takes precedence.
+  The three native exits are 7/3/5. Three separate diagnostics cover a
+  wrong-typed local, a missing name and an excess argument.
+
+On macOS arm64, both cold generations produced matching handoffs and LLVM
+for all 29 components. The [Data check](../../scripts/bootstrap/check-link-execution.sh)
+observed 23 and 50, then printed 51. All three compilers emitted identical
+NSBs and replayed 0, 6 and -2 as 14, -28 and 28. The live Metal image
+and window checks matched stage0, including draining a second draw on
+close without replacing the first image.
+
+The workspace build passed. The stage0 frontend passed 1,091 tests;
+each candidate passed 1,144. The memory and native control-flow suites
+passed 71/71 and 76/76. The serial CLI suite passed 382/385. The same
+[three CLI failures](#evidence-and-remaining-work) reproduced on the
+parent `34fde8a0` with matching diagnostics after normalizing temporary
+paths, process IDs and Cargo timings.
+
+The 15 library and 14 integration failures in the
+[focused selection](nuis-beta-0.20.0-release-checklist.md) matched the
+names and diagnostics on `34fde8a0` in all three lanes. They are not a CLI
+failure count. Rust still hosts the candidates and owns type checking
+and lowering. No other operating system or GPU is claimed here.
 
 ## gamma-0.0.0
 
@@ -19,7 +72,7 @@ See the [developer preview notes](../../site/gamma-0.0.0.html)
 for examples and the [checklist](nuis-gamma-0.0.0-release-checklist.md)
 to reproduce the checks. This is a source checkpoint, not a binary release.
 
-## What changes in Gamma
+### What changes in Gamma
 
 Keep [ns-nova](../current-mainline-map.md#selected-prerequisite) as the
 application that exercises compiler, provider and delivery contracts together.
@@ -27,7 +80,7 @@ Move compiler decisions to Nuis in small units with an independent stage0
 comparison. Changing the phase name grants neither new hardware coverage
 nor ownership of a compiler stage.
 
-The opt-in frontend now builds **22 Nuis components**, up from 19 at the
+At Gamma entry the opt-in frontend built **22 Nuis components**, up from 19 at the
 Beta checkpoint. The three additions own parser decisions, not AST storage:
 
 | Component | Decision | Differential inputs per candidate | CLI diagnostics |
@@ -50,7 +103,7 @@ keeps only the active session instructions; previous instructions are
 [archived separately](../reference/nuis-development-tensor.md#session-history).
 This moves evidence, not scores.
 
-## Evidence and remaining work
+### Evidence and remaining work
 
 Local macOS arm64 migration checks compared stage0 and two consecutive
 candidates. Cold handoffs and LLVM agreed for all 22 components. The new
