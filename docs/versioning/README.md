@@ -13,7 +13,7 @@ below and the [repository cleanup policy](../repo-cleanup-candidates.md) instead
 ### Current Line
 
 Development is on `gamma-0.0.*`. Use the [dated snapshot](nuis-gamma-0.0.0-snapshot.md)
-for the source commit and its baseline, the [developer preview notes](../../site/gamma-0.0.1.html)
+for the source commit and its baseline, the [developer preview notes](../../site/gamma-0.0.2.html)
 for worked examples, and the [validation checklist](nuis-gamma-0.0.0-release-checklist.md)
 to reproduce the checks. The [mainline map](../current-mainline-map.md) gives
 current priorities. The `.0` filename identifies a series, not a release.

@@ -1,12 +1,57 @@
 # Nuis gamma-0.0 Git Snapshot
 
-Audit date: 2026-12-22. The filename identifies the minor line.
+Audit date: 2026-12-24. The filename identifies the minor line.
 
 | Identity | Git commit | Commit date |
 | --- | --- | --- |
 | Previous minor tip, beta-0.20.9 | `04169ec6` | 2026-12-21 |
 | First Gamma checkpoint, gamma-0.0.0 | `00e5ec29` | 2026-12-22 |
-| Latest committed patch at this audit, gamma-0.0.1 | `03090887` | 2026-12-22 |
+| First Gamma patch, gamma-0.0.1 | `03090887` | 2026-12-22 |
+| Latest committed patch at this audit, gamma-0.0.2 | `6071da5c` | 2026-12-24 |
+
+## gamma-0.0.2
+
+Use the [source commit](https://github.com/Team-silvortex/nuislang/commit/6071da5c42a59716e86eebd919abc010d2415e68)
+(`6071da5c`), [developer preview notes](../../site/gamma-0.0.2.html) and
+[validation checklist](nuis-gamma-0.0.0-release-checklist.md).
+
+The optional frontend grew from 29 to **34 Nuis components**. On macOS
+arm64, two successive candidates matched Rust stage0 on the following
+checks. Counts are per candidate. Exit sequences use zero, one and two
+extra arguments unless a single exit is shown.
+
+| New parser component | Differential inputs | CLI diagnostics | Native result |
+| --- | ---: | ---: | --- |
+| [Module headers](../reference/nuis-bootstrap-frontend-components.md#module-headers) | 3,840 | 16 | `H` once, 11/21/31 |
+| [Function heads](../reference/nuis-bootstrap-frontend-components.md#function-heads) | 5,760 | 24 | `F` once, 42 |
+| [Struct and enum heads](../reference/nuis-bootstrap-frontend-components.md#nominal-heads) | 4,992 | 40 | 13/25/39 |
+| [Type aliases](../reference/nuis-bootstrap-frontend-components.md#type-alias-heads) | 6,288 | 52 | 25/41/57 |
+| [Trait declarations](../reference/nuis-bootstrap-frontend-components.md#trait-declarations) | 9,392 | 80 | 71/66/97 |
+| Total | 30,272 | 212 | |
+
+Both seeds built all 34 components cold with identical handoffs and LLVM.
+The [import example](../../scripts/bootstrap/fixtures/trait_import/main.ns)
+inherits the same method for `i64` and `Packet`, but overrides a second
+method only for `i64`. All three builds returned 123/125/127. The
+[artifact checks](../../scripts/bootstrap/declaration-artifacts.sh)
+verified 54 isolated handoffs across nine producer/reader pairs. Rust
+still hosts the candidates, parses `impl`, specializes defaults, checks
+types and lowers programs.
+
+The ns-nova [replay check](../reference/nuis-artifact-file-publication-v1.md#third-document-after-refusal)
+records the replacement bytes with the event that consumes them. A
+rejected image leaves the fifth presentation intact and uses no draw.
+Both edit histories then display a third document. Undo restores the
+mirror only on the second-flip path. Each recording ends with one
+`Finish(7)`. Offline replay must match the original bindings and
+completion ticks without dispatching new GPU work.
+
+The [three-build comparison](../reference/nuis-bootstrap-frontend-components.md#trait-declarations)
+passed 1,108 frontend tests on stage0 and 1,171 on each candidate.
+All three passed 71 memory and 76 native control-flow tests. The 15
+library, three CLI and 14 selected integration failures matched targeted
+reruns on the pre-trait working tree. These are separate baselines,
+not a full-suite pass. Hardware evidence is limited to Apple Silicon.
 
 ## gamma-0.0.1
 

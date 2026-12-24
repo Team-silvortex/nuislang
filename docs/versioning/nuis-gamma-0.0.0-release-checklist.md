@@ -58,8 +58,9 @@ Require one cold handoff per component and matching LLVM for both seeds
 33 with [type alias heads](../reference/nuis-bootstrap-frontend-components.md#type-alias-heads),
 34 with [trait declarations](../reference/nuis-bootstrap-frontend-components.md#trait-declarations)), one entry
 read per compiler with NIR `return 23`, and the windowless CPU edit and
-undo sequence. Check the [three entry components](nuis-gamma-0.0.0-snapshot.md#what-changes-in-gamma)
-and [seven decisions through Gamma 0.0.1](nuis-gamma-0.0.0-snapshot.md#gamma-001)
+undo sequence. Check the [three entry components](nuis-gamma-0.0.0-snapshot.md#what-changes-in-gamma),
+[seven decisions in Gamma 0.0.1](nuis-gamma-0.0.0-snapshot.md#gamma-001)
+and [five declaration components in Gamma 0.0.2](nuis-gamma-0.0.0-snapshot.md#gamma-002)
 on both candidates. The optional `--parser-tests` switch runs the parser
 unit tests separately from the CLI comparisons. To reproduce a subset
 manually, set `NUISC_TOKEN_HEX_STAGE0` to the [frozen predecessor](../reference/nuis-bootstrap-token-hex.md#seed-the-next-generation)
@@ -172,6 +173,10 @@ a distinct empty body and required signature, a synthesized default
 and an explicit override. The final 18 handoffs bring the total to 54.
 All three component self-checks must exit 0. The trait fixture must
 return 71/66/97, not just identical results across builds.
+For the [import project](../../scripts/bootstrap/fixtures/trait_import/nuis.toml),
+require all 17 actions on the imported trait. Check distinct `i64` and
+`Packet` call chains in NIR, the inherited and overridden weights, and
+exits 123/125/127. Compile the project, not the entry file in isolation.
 
 Both the successful prefix followed by `=` and the failed expression probe
 must restore the item cursor. [Block fixtures](../../scripts/bootstrap/blocks.sh)
@@ -291,6 +296,6 @@ git log --first-parent --format='%h %cs %s' --grep='^gamma-0\.0\.[0-9][0-9]*$' -
 ```
 
 Link the tested source, update the [dated snapshot](nuis-gamma-0.0.0-snapshot.md)
-and [public notes](../../site/gamma-0.0.1.html) together, and rerun the checks.
+and [public notes](../../site/gamma-0.0.2.html) together, and rerun the checks.
 A development series, a Git commit, a tag and a published binary are
 different events.

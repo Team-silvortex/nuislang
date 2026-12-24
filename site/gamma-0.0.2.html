@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nuis gamma-0.0.2 | Release notes</title>
+  <meta name="description" content="Nuis now parses five more kinds of declarations. In ns-nova, replay preserves edit history even when two frames look identical.">
+  <meta name="theme-color" content="#090911">
+  <meta property="og:title" content="Nuis gamma-0.0.2 | Release notes">
+  <meta property="og:description" content="Nuis now parses five more kinds of declarations. In ns-nova, replay preserves edit history even when two frames look identical.">
+  <meta property="og:image" content="https://team-silvortex.github.io/nuislang/nuis-logo/Nuis_Social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Nuis: one language, many targets">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../nuis-logo/Nuis_Logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="orbit.js"></script>
+</head>
+<body class="release">
+  <header class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="44" height="44" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <nav aria-label="Main">
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/docs">Docs</a>
+      <a href="https://github.com/Team-silvortex/nuislang/tree/main/examples">Examples</a>
+      <a href="gamma-0.0.2.html" aria-current="page">Release notes</a>
+    </nav>
+    <a class="github external" href="https://github.com/Team-silvortex/nuislang">GitHub</a>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div class="intro">
+        <p class="eyebrow">Release notes / <time datetime="2026-12-24">24 Dec 2026</time></p>
+        <h1>Nuis <em>gamma-0.0.2</em></h1>
+        <p>Nuis now parses five more kinds of declarations. In ns-nova, replay preserves edit history even when two frames look identical.</p>
+        <div class="actions">
+          <a class="button external" href="https://github.com/Team-silvortex/nuislang/tree/6071da5c42a59716e86eebd919abc010d2415e68">Browse source</a>
+          <a class="button secondary external" href="https://github.com/Team-silvortex/nuislang/compare/03090887106ca82950af43392ae6d621928b75f8...6071da5c42a59716e86eebd919abc010d2415e68">Changes since gamma-0.0.1</a>
+        </div>
+      </div>
+      <div class="orbit" aria-hidden="true">
+        <canvas></canvas>
+        <img src="../nuis-logo/Nuis_Logo.svg" alt="" width="320" height="320">
+      </div>
+    </div>
+    <section class="notes" aria-labelledby="changes">
+      <h2 id="changes">What changed</h2>
+      <article>
+        <h3>Five more parsers written in Nuis</h3>
+        <p>The optional frontend grew from 29 to 34 components. Nuis now reads module and function headers, the heads of struct and enum declarations, type aliases, and trait declarations. Inside a trait, it distinguishes a required signature ending in <code>;</code> from a default method, even one with an empty body.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/6071da5c42a59716e86eebd919abc010d2415e68/tools/nuisc/components/trait_declarations.ns">Read the trait parser</a>
+      </article>
+      <article>
+        <h3>One default method, two concrete types</h3>
+        <p>The sample imports a trait whose <code>total</code> method calls <code>advance</code> twice. An integer gains 3 per step and a <code>Packet</code> gains 5. The integer also overrides <code>weight</code> with 100, while the packet keeps the default of 5. With the initial value 1, the program checks all four results before returning <strong>123</strong>.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/tree/6071da5c42a59716e86eebd919abc010d2415e68/scripts/bootstrap/fixtures/trait_import">Compare the trait and its implementations</a>
+      </article>
+      <article>
+        <h3>Identical frames, different undo histories</h3>
+        <p>Flip a gray image horizontally. Undo the flip, or flip it a second time. The two views look identical, but only the second path has a flip left to undo. The ns-nova check opens another image, rejects a truncated file without drawing, then loads a third image. Undo now mirrors that third image only on the second path.</p>
+        <p>Replay uses the captured input bytes, not the original file paths. It checks the uploads, filter settings and recorded completion ticks without asking Metal to draw again.</p>
+        <a class="external text-link" href="https://github.com/Team-silvortex/nuislang/blob/6071da5c42a59716e86eebd919abc010d2415e68/docs/reference/nuis-artifact-file-publication-v1.md#third-document-after-refusal">Follow the seven frames</a>
+      </article>
+    </section>
+    <section class="notes" aria-labelledby="scope">
+      <h2 id="scope">What we tested</h2>
+      <p>On macOS arm64, two successive candidates each matched Rust stage0 on 30,272 parser inputs and 212 CLI diagnostics for the five additions. All three builds returned 123, 125 and 127 on the import example with zero, one and two extra arguments. The live Metal checks covered image delivery and closing a window with a draw in flight.</p>
+      <p>All 71 memory and 76 native control-flow tests passed. The full compiler library still has 15 known failures. The CLI suite passed 382 of 385 tests, and a separate selection of state and task tests had 14 known failures.</p>
+      <p>Rust still hosts the compiler, stores the syntax tree, checks types and lowers programs. This is a source checkpoint, not a self-hosted compiler or a binary distribution.</p>
+      <p>Source checkpoint: <a href="https://github.com/Team-silvortex/nuislang/commit/6071da5c42a59716e86eebd919abc010d2415e68"><code>6071da5c</code></a>.</p>
+      <div class="actions">
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/6071da5c42a59716e86eebd919abc010d2415e68/docs/versioning/nuis-gamma-0.0.0-release-checklist.md">Reproduce the checks</a>
+        <a class="text-link external" href="https://github.com/Team-silvortex/nuislang/blob/main/docs/versioning/nuis-gamma-0.0.0-snapshot.md#gamma-002">Git snapshot</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img alt="" width="32" height="32" src="../nuis-logo/Nuis_Logo.svg">Nuis</a>
+    <a href="https://github.com/Team-silvortex/nuislang/blob/main/LICENSE">MIT License</a>
+    <a class="external" href="https://github.com/Team-silvortex/nuislang/issues">Report an issue</a>
+  </footer>
+</body>
+</html>
