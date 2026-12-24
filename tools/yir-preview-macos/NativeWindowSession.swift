@@ -49,6 +49,7 @@ final class NativeWindowSession {
     private let limit: Int
     private let mode: InputMode
     private let requireInitialFrame: Bool
+    private let replacements: URL?
     private var missingInitialFrame = false
     private let worker = DispatchQueue(label: "nuis.native-window.replies")
     private var opened = false, closing = false
@@ -64,7 +65,7 @@ final class NativeWindowSession {
     private var deadline: DispatchWorkItem?
 
     init(_ child: Process, _ input: FileHandle, _ reader: OpaquePointer, _ limit: Int, _ mode: InputMode,
-         _ requireInitialFrame: Bool, _ allowsReplacement: Bool, _ sink: WindowSink) {
+         _ requireInitialFrame: Bool, _ allowsReplacement: Bool, _ replacements: URL?, _ sink: WindowSink) {
         self.sink = sink
         self.child = child
         self.input = input
@@ -72,6 +73,7 @@ final class NativeWindowSession {
         self.limit = limit
         self.mode = mode
         self.requireInitialFrame = requireInitialFrame
+        self.replacements = replacements
         if case .script(let events) = mode { pending = events.map { PendingEvent(arguments: $0) } }
         if case .interactive = mode { pending = [PendingEvent(arguments: "0,0")] }
         if case .pendingCloseProbe(let probe) = mode, probe.needsFirstFrame {
@@ -168,7 +170,14 @@ final class NativeWindowSession {
             }
             let verb: String, bytes: Data?
             switch event.source {
-            case .file(let data): (verb, bytes) = ("replace \(data.count)", data)
+            case .file(let data):
+                // Record the exact attachment on the consuming Space, not the file path at Open.
+                if let dir = replacements {
+                    let url = dir.appendingPathComponent("replacement-\(sent).bin")
+                    do { try data.write(to: url, options: .withoutOverwriting) }
+                    catch { probeFailure(); return }
+                }
+                (verb, bytes) = ("replace \(data.count)", data)
             case .selection: (verb, bytes) = ("apply-staged", nil)
             case nil: (verb, bytes) = ("event", nil)
             }

@@ -168,25 +168,11 @@ build() {
     "$dir/out/$name" token-smoke
 }
 
+# shellcheck source=bootstrap/standalone.sh
+source "$root/scripts/bootstrap/standalone.sh"
 # Checking source does not produce a handoff. A writer-only candidate cannot pass.
 mkdir "$work/check-project"
 cp "$demo/main.ns" "$demo/nuis.toml" "$work/check-project/"
-check_scanners() {
-    local compiler=$1 input=$2 expected
-    shift 2
-    if ! NUISC_TRACE_TOKEN_HEX=1 "$compiler" check "$input" >"$work/check.log" 2>&1; then
-        cat "$work/check.log" >&2
-        return 1
-    fi
-    check_no_unselected_readers "$work/check.log"
-    for expected in "$@"; do
-        grep -Fxq "$expected" "$work/check.log" || { echo "missing during check: $expected" >&2; return 1; }
-    done
-    if grep -q '^token-handoff:' "$work/check.log"; then
-        echo "check unexpectedly ran the record writer" >&2
-        return 1
-    fi
-}
 check_scanners "$2" "$work/check-project" "$scan_marker" "$symbol_marker" "$arrow_marker" "$integer_marker" "$value_marker"
 cp "$root/examples/projects/task/task_float_context_demo/main.ns" "$work/floats.ns"
 check_scanners "$2" "$work/floats.ns" "$integer_marker" "$fraction_marker"
@@ -226,20 +212,6 @@ echo "token-scan: check used native scans and escape decoding without writing a 
 
 # A non-ASCII letter immediately after a full window must remain an error.
 printf 'mod cpu Main { fn main() -> i64 { return abcd\303\251; } }\n' >"$work/rejected.ns"
-check_rejection() {
-    local rc=0 source=${4:-$work/rejected.ns}
-    (unset NUISC_TRACE_TOKEN_HEX; "$1" check "$source") >"$2" 2>&1 || rc=$?
-    if [[ $rc -ne 1 ]]; then
-        echo "expected rejection (exit 1), got $rc for: $3" >&2
-        return 1
-    fi
-    grep -Fq "$3" "$2" || { cat "$2" >&2; return 1; }
-}
-compare_rejection() {
-    check_rejection "$1" "$work/reference.error" "$3" "${4:-}"
-    check_rejection "$2" "$work/candidate.error" "$3" "${4:-}"
-    cmp "$work/reference.error" "$work/candidate.error"
-}
 compare_rejection "$1" "$2" 'unexpected character'
 printf 'mod cpu Main { fn main() -> i64 { return 9223372036854775808.; } }\n' >"$work/rejected.ns"
 compare_rejection "$1" "$2" 'integer literal `9223372036854775808` is out of range'
@@ -351,8 +323,6 @@ done
 build "$2" candidate-a
 build "$2" candidate-b
 build "$1" rollback
-# shellcheck source=bootstrap/standalone.sh
-source "$root/scripts/bootstrap/standalone.sh"
 compare_handoffs "$work/rollback/out" "$work/candidate-a/out" "$name"
 compare_handoffs "$work/candidate-a/out" "$work/candidate-b/out" "$name"
 echo "token-hex: two cold native writes and one stage0 rollback; handoffs identical; three CLIs ran"
@@ -513,6 +483,21 @@ check_primaries "$1" "$2"
 source "$root/scripts/bootstrap/module-items.sh"
 check_module_items "$1" "$2"
 check_module_constants "$1" "$2"
+# shellcheck source=bootstrap/module-headers.sh
+source "$root/scripts/bootstrap/module-headers.sh"
+check_module_headers "$1" "$2"
+# shellcheck source=bootstrap/function-heads.sh
+source "$root/scripts/bootstrap/function-heads.sh"
+check_function_heads "$1" "$2"
+# shellcheck source=bootstrap/nominal-heads.sh
+source "$root/scripts/bootstrap/nominal-heads.sh"
+check_nominal_heads "$1" "$2"
+# shellcheck source=bootstrap/type-alias-heads.sh
+source "$root/scripts/bootstrap/type-alias-heads.sh"
+check_type_alias_heads "$1" "$2"
+# shellcheck source=bootstrap/trait-declarations.sh
+source "$root/scripts/bootstrap/trait-declarations.sh"
+check_trait_declarations "$1" "$2"
 
 # Matching handoffs alone missed a shared lowering bug: the entry snapshot
 # supplied 0 instead of the advanced index 2. Run the ordinary-entry fixture.
@@ -607,7 +592,10 @@ compare_showcase_pair() {
     grep -Fxq "$single_comparison" "$dir/log" || { echo "no native comparison recognized in showcase build" >&2; exit 1; }
     for expected in "$equal_marker" "$unequal_marker" "$and_marker" "$or_marker" \
             "${infix_markers[@]}" "${showcase_postfix_markers[@]}" "${primary_showcase[@]}" \
-            "${module_item_showcase[@]}" \
+            "${module_item_showcase[@]}" "${module_header_imports[@]}" "${function_head_core[@]}" \
+            "${nominal_head_core[@]}" \
+            "${type_alias_head_core[@]}" \
+            "${trait_core[@]}" \
             "$statement_entry_marker local" "$statement_entry_marker control" "$statement_entry_marker simple" \
             "$statement_entry_marker link" "$statement_entry_marker assignment-or-expr" \
             "$control_marker if" "$control_marker finish" "$if_value_marker condition" \

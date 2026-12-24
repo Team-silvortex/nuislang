@@ -1,0 +1,134 @@
+/// One decision per trait header token, attribute or delegated reader.
+/// Words use packed little-endian ASCII. Zero stands for other spellings.
+mod cpu Main {
+  @export(name = "nuis_trait_declaration_step_v1")
+  fn trait_declaration_step_v1(previous: i64, atom: i64) -> i64 {
+    const keyword = 1;
+    const name = 2;
+    const trait_doc = 3;
+    const trait_ready = 4;
+    const open = 5;
+    const method = 6;
+    const private_method = 7;
+    const method_doc = 8;
+    const method_ready = 9;
+    const function = 10;
+    const method_name = 11;
+    const parameters = 12;
+    const arrow = 13;
+    const result_type = 14;
+    const signature = 15;
+    const default_body = 16;
+    const finish = 17;
+    const missing_keyword = 18;
+    const missing_name = 19;
+    const bad_trait_attribute = 20;
+    const missing_open = 21;
+    const public_method = 22;
+    const bad_method_attribute = 23;
+    const missing_fn = 24;
+    const missing_method_name = 25;
+    const missing_semicolon = 26;
+
+    const kw_trait = 499984200308;
+    const kw_fn = 28262;
+    const kw_doc = 6516580;
+    const kw_true = 1702195828;
+    const kw_false = 435728179558;
+
+    // A method's visibility is checked before its documentation.
+    if previous == method {
+      if atom == -7 { return private_method; }
+      if atom == -8 { return public_method; }
+      return -1;
+    }
+    if previous == name || previous == trait_doc {
+      if atom == -6 { return trait_ready; }
+      if atom < 0 { return -1; }
+      if atom == kw_doc { return trait_doc; }
+      return bad_trait_attribute;
+    }
+    if previous == private_method || previous == method_doc {
+      if atom == -6 { return method_ready; }
+      if atom < 0 { return -1; }
+      if atom == kw_doc { return method_doc; }
+      return bad_method_attribute;
+    }
+
+    // -1 '{', -2 '}', -3 '->', -4 ';', -5 other tokens or EOF.
+    if atom < -5 { return -1; }
+    if previous == 0 {
+      if atom == kw_trait { return keyword; }
+      return missing_keyword;
+    }
+    if previous == keyword {
+      if atom < 0 || atom == kw_true || atom == kw_false { return missing_name; }
+      return name;
+    }
+    if previous == trait_ready {
+      if atom == -1 { return open; }
+      return missing_open;
+    }
+    if previous == open || previous == signature || previous == default_body {
+      if atom == -2 { return finish; }
+      // At EOF the next method still owns the missing-fn diagnostic.
+      return method;
+    }
+    if previous == method_ready {
+      if atom == kw_fn { return function; }
+      return missing_fn;
+    }
+    if previous == function {
+      if atom < 0 || atom == kw_true || atom == kw_false { return missing_method_name; }
+      return method_name;
+    }
+
+    // The existing parameter and type readers diagnose missing inputs.
+    if previous == method_name { return parameters; }
+    if previous == arrow { return result_type; }
+    if previous == parameters && atom == -3 { return arrow; }
+    if previous == parameters || previous == result_type {
+      if atom == -1 { return default_body; }
+      if atom == -4 { return signature; }
+      return missing_semicolon;
+    }
+    return -1;
+  }
+
+  /// Manufacture this component through its own declaration reader.
+  pub @doc("Required step and inherited method.")
+  trait Step {
+    /// The selected operation.
+    @doc("Keep the method docs separate.")
+    fn advance(value: Self) -> Self;
+    fn twice(value: Self) -> Self { Step.advance(Step.advance(value)) }
+    fn idle(value: Self) {}
+  }
+  impl Step for i64 {
+    fn advance(value: i64) -> i64 { value + 1 }
+  }
+
+  fn main() -> i64 {
+    if Step.twice(5) != 7 { return 1; }
+    if trait_declaration_step_v1(0, 499984200308) != 1 { return 2; }
+    if trait_declaration_step_v1(2, 6516580) != 3 { return 3; }
+    if trait_declaration_step_v1(3, -6) != 4 { return 4; }
+    if trait_declaration_step_v1(5, 28262) != 6 { return 5; }
+    if trait_declaration_step_v1(6, -7) != 7 { return 6; }
+    if trait_declaration_step_v1(7, 6516580) != 8 { return 7; }
+    if trait_declaration_step_v1(8, -6) != 9 { return 8; }
+    if trait_declaration_step_v1(9, 28262) != 10 { return 9; }
+    if trait_declaration_step_v1(11, -5) != 12 { return 10; }
+    if trait_declaration_step_v1(12, -3) != 13 { return 11; }
+    if trait_declaration_step_v1(13, -4) != 14 { return 12; }
+    if trait_declaration_step_v1(14, -4) != 15 { return 13; }
+    if trait_declaration_step_v1(12, -1) != 16 { return 14; }
+    if trait_declaration_step_v1(16, -2) != 17 { return 15; }
+    if trait_declaration_step_v1(2, 28262) != 20 { return 16; }
+    if trait_declaration_step_v1(6, -8) != 22 { return 17; }
+    if trait_declaration_step_v1(7, 28262) != 23 { return 18; }
+    if trait_declaration_step_v1(14, -3) != 26 { return 19; }
+    if trait_declaration_step_v1(17, -2) != -1 { return 20; }
+    return 0;
+  }
+}

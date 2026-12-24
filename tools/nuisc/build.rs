@@ -110,6 +110,11 @@ fn main() {
         ("statement_entry", "nuis_fn_statement_entry_v1"),
         ("primary", "nuis_fn_primary_step_v1,nuis_fn_primary_paren_v1"),
         ("module_items", "nuis_fn_module_item_step_v1"),
+        ("module_headers", "nuis_fn_module_header_step_v1"),
+        ("function_heads", "nuis_fn_function_head_step_v1"),
+        ("nominal_heads", "nuis_fn_nominal_head_step_v1"),
+        ("type_alias_heads", "nuis_fn_type_alias_head_step_v1"),
+        ("trait_declarations", "nuis_fn_trait_declaration_step_v1"),
         (
             "control_flow",
             "nuis_fn_control_statement_step_v1,nuis_fn_if_expression_step_v1",

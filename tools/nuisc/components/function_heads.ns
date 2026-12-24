@@ -1,0 +1,94 @@
+/// Parse one function head after visibility and attributes. The host consumes
+/// the requested token or delegates a delimited metadata / generic list.
+mod cpu Main {
+  // A word occupies two little-endian chunks; other names use (0, 0).
+  // '(' is -1, '<' is -2, all other non-words (including EOF) are -3.
+  @export(name = "nuis_function_head_step_v1")
+  fn function_head_step_v1(previous: i64, low: i64, high: i64) -> i64 {
+    const test_keyword = 1;
+    const bench_keyword = 2;
+    const test_call = 3;
+    const bench_call = 4;
+    const plain_async = 5;
+    const test_async = 6;
+    const bench_async = 7;
+    const fn_keyword = 8;
+    const name = 9;
+    const generics = 10;
+    const parameters = 11;
+    const retired_test = 12;
+    const retired_bench = 13;
+    const conflict = 14;
+    const missing_fn = 15;
+    const missing_name = 16;
+
+    if low < -3 || high < 0 || (low < 0 && high != 0) { return -1; }
+    if previous == test_keyword {
+      if low == -1 { return test_call; }
+      return retired_test;
+    }
+    if previous == bench_keyword {
+      if low == -1 { return bench_call; }
+      return retired_bench;
+    }
+    if previous == fn_keyword {
+      if low < 0 || (high == 0 && (low == 1702195828 || low == 435728179558)) {
+        return missing_name;
+      }
+      return name;
+    }
+    if previous == name {
+      if low == -2 { return generics; }
+      return parameters;
+    }
+
+    // Keep the prefix across 'async' so a mixed declaration is diagnosed
+    // without consuming the second keyword. Repeated prefixes still expect fn.
+    let is_test = low == 1953719668 && high == 0;
+    let is_bench = low == 8241989088176924002 && high == 107;
+    let is_async = low == 427055215457 && high == 0;
+    if previous == 0 {
+      if is_test { return test_keyword; }
+      if is_bench { return bench_keyword; }
+      if is_async { return plain_async; }
+    } else if previous == test_call || previous == test_async {
+      if is_bench { return conflict; }
+      if previous == test_call && is_async { return test_async; }
+    } else if previous == bench_call || previous == bench_async {
+      if is_test { return conflict; }
+      if previous == bench_call && is_async { return bench_async; }
+    } else if previous != plain_async {
+      return -1;
+    }
+    if low == 28262 && high == 0 { return fn_keyword; }
+    return missing_fn;
+  }
+
+  test("test prefix survives async")
+  fn check_conflict() -> i64 {
+    let prefix = function_head_step_v1(0, 1953719668, 0);
+    let metadata = function_head_step_v1(prefix, -1, 0);
+    let asynchronous = function_head_step_v1(metadata, 427055215457, 0);
+    if function_head_step_v1(asynchronous, 8241989088176924002, 107) != 14 { return 1; }
+    return 0;
+  }
+
+  benchmark("nine-byte keyword", warmup_iters=0, measure_iters=1)
+  fn benchmark_keyword() -> i64 {
+    return function_head_step_v1(0, 8241989088176924002, 107);
+  }
+
+  fn main() -> i64 {
+    if check_conflict() != 0 { return 1; }
+    if benchmark_keyword() != 2 { return 2; }
+    if function_head_step_v1(0, 8241989088176924002, 0) != 15 { return 3; }
+    if function_head_step_v1(4, 427055215457, 0) != 7 { return 4; }
+    if function_head_step_v1(7, 28262, 0) != 8 { return 5; }
+    if function_head_step_v1(8, 0, 0) != 9 { return 6; }
+    if function_head_step_v1(8, 435728179558, 0) != 16 { return 7; }
+    if function_head_step_v1(9, -2, 0) != 10 { return 8; }
+    if function_head_step_v1(9, -1, 0) != 11 { return 9; }
+    if function_head_step_v1(11, -1, 0) != -1 { return 10; }
+    return 0;
+  }
+}

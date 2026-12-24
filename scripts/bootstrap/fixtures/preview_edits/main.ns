@@ -34,6 +34,14 @@ mod cpu Main {
     if upright.current.threshold || upright.current.cutoff != 128 { return 15; }
     let retained: PreviewEdits = PixelMagicPreview.apply(upright, PreviewAction.Undo);
     if retained.current.flip_x || !retained.current.grayscale || retained.undo.available { return 16; }
+    // A second flip looks like undo, but saves the mirror instead of consuming history.
+    let reframed: PreviewEdits = PixelMagicPreview.apply(mirrored, PreviewAction.ToggleFlip);
+    if reframed.current.flip_x || !reframed.current.grayscale || !reframed.undo.available { return 26; }
+    if reframed.current.threshold || reframed.current.cutoff != 128 { return 27; }
+    if !reframed.undo.previous.flip_x || !reframed.undo.previous.grayscale { return 28; }
+    let mirrorAgain: PreviewEdits = PixelMagicPreview.apply(reframed, PreviewAction.Undo);
+    if !mirrorAgain.current.flip_x || !mirrorAgain.current.grayscale || mirrorAgain.undo.available { return 29; }
+    if mirrorAgain.current.threshold || mirrorAgain.current.cutoff != 128 { return 30; }
     let flipped: PreviewEdits = PixelMagicPreview.apply(initial, PreviewAction.ToggleFlip);
     if !flipped.current.flip_x || flipped.current.grayscale || !flipped.undo.available { return 17; }
     let flippedGray: PreviewEdits = PixelMagicPreview.apply(flipped, PreviewAction.ToggleGray);

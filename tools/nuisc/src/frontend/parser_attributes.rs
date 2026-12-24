@@ -2,6 +2,10 @@ use super::*;
 
 pub(super) const DUPLICATE_PUB: &str = "duplicate `pub` visibility modifier";
 
+pub(super) fn doc_only_attribute_error(context: &str) -> String {
+    format!("{context} currently only supports doc comments or `@doc(...)` annotations")
+}
+
 impl Parser {
     // Look past one named attribute without parsing its arguments. An
     // unterminated group runs to EOF; the selected reader owns the error.
@@ -212,14 +216,13 @@ impl Parser {
     ) -> Result<(), String> {
         for attribute in attributes {
             if attribute.name != "doc" {
-                return Err(format!(
-                    "{context} currently only supports doc comments or `@doc(...)` annotations"
-                ));
+                return Err(doc_only_attribute_error(context));
             }
         }
         Ok(())
     }
 
+    #[cfg(any(not(nuis_token_hex_native), test))]
     pub(super) fn consume_module_leading_doc_comments(
         &mut self,
     ) -> Result<Vec<AstAttribute>, String> {

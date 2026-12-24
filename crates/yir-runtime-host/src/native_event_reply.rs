@@ -1,7 +1,7 @@
 //! Blocking host-side reader for `--event-input stdin`. One call consumes the
 //! reply to one outstanding command. Raw pixels are never published separately.
-pub use crate::native_event_wire::PROTOCOL;
-use crate::native_event_wire::{admit_frame, MAX_EVENTS, MAX_REPLY_LINE};
+use crate::native_event_wire::{admit_frame, MAX_REPLY_LINE};
+pub use crate::native_event_wire::{MAX_EVENTS, PROTOCOL};
 use crate::ApplicationPumpOperation as Op;
 use std::io::{self, BufRead, Read};
 use yir_core::FrameSurface;

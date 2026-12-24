@@ -1,7 +1,8 @@
 use std::{fs::OpenOptions, io::Read, path::Path};
 use yir_core::session_input_bytes::MAX_BYTES;
 
-pub(super) fn snapshot(path: &Path) -> Result<Box<[u8]>, String> {
+/// Snapshot a bounded regular file into an immutable synchronous session input.
+pub fn snapshot(path: &Path) -> Result<Box<[u8]>, String> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

@@ -1,0 +1,11 @@
+mod cpu Scores {
+  /// Two implementations share a default body.
+  pub trait Steps {
+    fn advance(x: Self) -> Self;
+    fn read(x: Self) -> i64;
+
+    @doc("Apply both steps in order.")
+    fn total(x: Self) -> i64 { Steps.read(Steps.advance(Steps.advance(x))) }
+    fn weight(x: Self) -> i64 { 5 }
+  }
+}

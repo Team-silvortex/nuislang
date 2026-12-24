@@ -51,10 +51,15 @@ Require one cold handoff per component and matching LLVM for both seeds
 26 with [assignment dispatch](../reference/nuis-bootstrap-frontend-components.md#assignments-and-expression-statements),
 27 with [statement entry](../reference/nuis-bootstrap-frontend-components.md#statement-entry),
 28 with [primary expressions](../reference/nuis-bootstrap-frontend-components.md#primary-expressions),
-29 with [module members](../reference/nuis-bootstrap-frontend-components.md#module-member-dispatch)), one entry
+29 with [module members](../reference/nuis-bootstrap-frontend-components.md#module-member-dispatch),
+30 with [module headers](../reference/nuis-bootstrap-frontend-components.md#module-headers),
+31 with [function heads](../reference/nuis-bootstrap-frontend-components.md#function-heads),
+32 with [nominal heads](../reference/nuis-bootstrap-frontend-components.md#nominal-heads),
+33 with [type alias heads](../reference/nuis-bootstrap-frontend-components.md#type-alias-heads),
+34 with [trait declarations](../reference/nuis-bootstrap-frontend-components.md#trait-declarations)), one entry
 read per compiler with NIR `return 23`, and the windowless CPU edit and
 undo sequence. Check the [three entry components](nuis-gamma-0.0.0-snapshot.md#what-changes-in-gamma)
-and [seven subsequent decisions](nuis-gamma-0.0.0-snapshot.md#gamma-001)
+and [seven decisions through Gamma 0.0.1](nuis-gamma-0.0.0-snapshot.md#gamma-001)
 on both candidates. The optional `--parser-tests` switch runs the parser
 unit tests separately from the CLI comparisons. To reproduce a subset
 manually, set `NUISC_TOKEN_HEX_STAGE0` to the [frozen predecessor](../reference/nuis-bootstrap-token-hex.md#seed-the-next-generation)
@@ -80,6 +85,9 @@ cargo test --locked -p nuisc --lib -- parser_assignment --test-threads=1
 cargo test --locked -p nuisc --lib -- parser_statement_entry --test-threads=1
 cargo test --locked -p nuisc --lib -- parser_primary --test-threads=1
 cargo test --locked -p nuisc --lib -- parser_module_items --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_module_headers --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_function_heads --test-threads=1
+cargo test --locked -p nuisc --lib -- parser_nominal_heads --test-threads=1
 cargo test --locked -p nuisc --lib -- frontend::tests_consts_aliases:: only_a_captured_borrowed_parameter_skips_owned_transfer --test-threads=1
 ```
 
@@ -123,6 +131,48 @@ require 7/3/5 from the same three argument counts. Check the unshadowed
 call lowers to `keep(7)` and that all compilers reject a wrong-typed local,
 an unknown name and an extra argument.
 
+For [module headers](../../scripts/bootstrap/module-headers.sh), require 11
+actions during manufacture and all 13 successful actions in the fixture.
+Compare 3,840 single- and multi-module cases per candidate, 16 CLI errors,
+ordered imports, all three module doc positions and the first body doc.
+Check `H` once and exits 11/21/31. The source-free device check must also
+exercise imports after two adjacent device modules. Reject updates with
+a missing semicolon, a doc comment between imports or a duplicate import
+without changing the committed NSB.
+
+For [function heads](../../scripts/bootstrap/function-heads.sh), require
+seven actions when manufacturing the component and all eleven successful
+actions in the fixture. Check 5,760 parser comparisons per candidate,
+24 identical CLI diagnostics, both label forms, and `F` once with exit 42.
+
+For [nominal heads](../../scripts/bootstrap/nominal-heads.sh), require all
+ten successful actions during manufacture and on the fixture, plus both
+body handoffs in each showcase build. Each candidate must match 4,992
+parser cases, 32 syntax errors and eight bound errors. Verify that the
+struct and enum predicates survive into the AST and the record variant
+retains its bounds in NIR. Require native exits 13/25/39. In the
+`--parser-tests` run, require 18 artifact-only handoffs: for every
+producer/reader pair verify both relocated manifests and compare each
+restored executable with its original before granting execute permission.
+The component must exit 0 and the fixture must repeat 13/25/39.
+
+For [type alias heads](../../scripts/bootstrap/type-alias-heads.sh), require
+nine successful actions in the component and fixture and six core actions
+on each strict project. Compare 6,288 parser cases per candidate, 40 syntax
+errors and 12 semantic errors. Keep the alias in the AST, expand it in NIR
+and require exits 25/41/57. Repeat the [artifact-only check](../../scripts/bootstrap/declaration-artifacts.sh)
+on this component and fixture (18 more handoffs).
+
+For [traits](../../scripts/bootstrap/trait-declarations.sh), require all
+17 successful actions during manufacture and on the fixture, plus 14
+on each strict project. Compare 9,392 cases per candidate, including
+the final cursor and parser modes. Separately check a 4,097-method
+list, 62 syntax errors and 18 semantic errors. Require ordered docs,
+a distinct empty body and required signature, a synthesized default
+and an explicit override. The final 18 handoffs bring the total to 54.
+All three component self-checks must exit 0. The trait fixture must
+return 71/66/97, not just identical results across builds.
+
 Both the successful prefix followed by `=` and the failed expression probe
 must restore the item cursor. [Block fixtures](../../scripts/bootstrap/blocks.sh)
 exit 13/28/41, 16/34/50 and 9/17/9. The last one must also print exactly
@@ -133,6 +183,66 @@ in separate cold directories. Require exit **14** from stage0 and both
 candidates, as well as identical handoffs and LLVM. A shared exit of 12 is
 a lowering failure, not a parser mismatch. The zero-trip variant in the
 ordinary-entry test must still exit 8.
+
+To exercise the recovered stream on Apple Silicon, run
+`bash scripts/check-frontend-generations.sh --showcase-reload-replay-live`.
+Require a [successful replay](../reference/nuis-artifact-file-publication-v1.md#replaying-the-recovered-pair)
+and rejection of a changed second payload before open in **each** lane.
+Supplying the previous same-sized P6 to the valid stream must open but
+reject the changed upload at the first dispatch, without a frame.
+Omit G but keep Space: the second dispatch must fail after exactly the
+original color delivery. Restore G in a fresh replay of the same files;
+require both installed frames and completion ticks without a live draw.
+Keep G and add F before Space. Require the same rejection boundary with
+an unchanged gray uniform and only the second storage upload mirrored.
+Verify this edit sequence against its own Metal recording, then omit F
+and replay the original pair unchanged. Require matching grids, uploads
+and color, gray and mirrored gray pixel digests across both runs.
+
+Also require [one continuous recording](../reference/nuis-artifact-file-publication-v1.md#continuous-three-frame-replay)
+per lane: color, G then Space, F then Space, `Finish(3)`. The first
+transition changes only the uniform; the second changes only storage.
+No edit or close may install an image. Match all three deliveries and
+their original physical ticks on read-only replay.
+
+Repeat in one [four-draw session](../reference/nuis-artifact-file-publication-v1.md#undo-replay-with-a-fresh-clock)
+with U then Space after the mirror. Require equal bindings, upload and
+installed bytes on draws 1 and 3, four advancing physical ticks and one
+`Finish(4)`. Omit only U from a copy of the captured keys: Space must
+still request the fourth frame but the reader must reject its storage
+binding after exactly three deliveries. Replay the unmodified input with
+`--recorded-keys` and match all four ticks in order.
+
+Compare [two five-draw sessions](../reference/nuis-artifact-file-publication-v1.md#same-frame-different-history):
+G F U U and G F F U, with Space after each letter. Match all bindings,
+uploads and installed pixels through draw 3. Draw 4 must repeat draw 1
+for the first path and draw 2 for the second, each with a fresh tick.
+Require one `Finish(5)` per session. Swap only the keys and reject after
+four deliveries in both directions. Restore the original keys and replay
+all five frames with the original completion ticks.
+
+Repeat with a [replacement before undo](../reference/nuis-artifact-file-publication-v1.md#replacing-the-document-before-undo).
+After draw 3, open the portrait P6 and press Space. Compare uploads and
+installed pixels against the new document at draws 4 and 5. Only the
+second-flip path must end mirrored. Require one `Finish(6)` per session.
+Move the replacement away. Match all six ticks with `--recorded-inputs`;
+omit the attachment or cross only the keys to stop after four or five
+deliveries respectively.
+
+Repeat with a [refused P6](../reference/nuis-artifact-file-publication-v1.md#replaying-a-refused-replacement)
+between the accepted replacement and U. Save and compare assignment 5
+immediately. Require one zero-frame acknowledgement for event 9, six
+draws and six releases, no extra completion and one `Finish(6)`. Replay
+the captured bytes, not their paths. Fail on both false and missing
+`no-frame` markers.
+
+Before U, also try a [third document](../reference/nuis-artifact-file-publication-v1.md#third-document-after-refusal)
+in the same session. Keep assignment 5 after the refusal. Require the
+new upload on draw 6 and only its own undo-dependent orientation on draw
+7. Verify unchanged grayscale uniform, seven distinct completions, seven
+releases and one `Finish(7)`. Without the third attachment or with the
+earlier portrait in its place, replay must stop after five frames and
+the no-frame acknowledgement. Crossed keys must stop after six.
 
 ## Host and application
 

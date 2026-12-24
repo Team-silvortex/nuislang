@@ -1,7 +1,7 @@
 # Building and comparing the seeded Nuis frontend
 
 The [frontend component guide](nuis-bootstrap-frontend-components.md)
-describes the 29 opt-in components, from source scanning and token records
+describes the 34 opt-in components, from source scanning and token records
 through [destructuring](nuis-bootstrap-frontend-components.md#destructuring-let-fields),
 [local declarations](nuis-bootstrap-frontend-components.md#local-declaration-heads),
 [block bodies](nuis-bootstrap-frontend-components.md#block-bodies),
@@ -10,8 +10,13 @@ through [destructuring](nuis-bootstrap-frontend-components.md#destructuring-let-
 [Data links](nuis-bootstrap-frontend-components.md#link-statements),
 [assignment dispatch](nuis-bootstrap-frontend-components.md#assignments-and-expression-statements),
 [statement entry](nuis-bootstrap-frontend-components.md#statement-entry),
-[primary expressions](nuis-bootstrap-frontend-components.md#primary-expressions)
-and [module member dispatch](nuis-bootstrap-frontend-components.md#module-member-dispatch).
+[primary expressions](nuis-bootstrap-frontend-components.md#primary-expressions),
+[module member dispatch](nuis-bootstrap-frontend-components.md#module-member-dispatch),
+[module headers](nuis-bootstrap-frontend-components.md#module-headers),
+[function heads](nuis-bootstrap-frontend-components.md#function-heads),
+[struct and enum heads](nuis-bootstrap-frontend-components.md#nominal-heads),
+[type alias heads](nuis-bootstrap-frontend-components.md#type-alias-heads)
+and [trait declarations](nuis-bootstrap-frontend-components.md#trait-declarations).
 Cargo still builds the Rust host. An independent reader checks the stream
 against source. Use the CPU checks for quick comparisons or
 [build two generations](#seed-the-next-generation) for migration evidence.
@@ -136,6 +141,11 @@ Each exit sequence starts with no extra arguments and adds one at a time.
 | [Statement entry](nuis-bootstrap-frontend-components.md#statement-entry) | [One reader per statement](../../scripts/bootstrap/statement-entry.sh) | 20 | `MA` and exits 9/25/40; Data 16, then print 8 and 19 |
 | [Primary expressions](nuis-bootstrap-frontend-components.md#primary-expressions) | [Literals, names, lambdas, tuples and value branches](../../scripts/bootstrap/primary.sh) | 30 | Two lifted lambdas, grouped calls, nested tuples and stdout/exit pairs `A`/45, `B`/78, `C`/111 |
 | [Module members](nuis-bootstrap-frontend-components.md#module-member-dispatch) | [Visibility, attributes and extern placement](../../scripts/bootstrap/module-items.sh) | 42 | Seven documented items, both host bindings and `M` with exits 52/63/74 |
+| [Module headers](nuis-bootstrap-frontend-components.md#module-headers) | [Ordered imports, extern preamble and docs](../../scripts/bootstrap/module-headers.sh) | 16 | Two imports, three groups of docs and `H` with exits 11/21/31 |
+| [Function heads](nuis-bootstrap-frontend-components.md#function-heads) | [Prefix, async, name and generic handoff](../../scripts/bootstrap/function-heads.sh) | 24 | Explicit and default labels, iteration counts and `F` with exit 42 |
+| [Nominal heads](nuis-bootstrap-frontend-components.md#nominal-heads) | [Struct and enum names, generic lists, `where` and body boundaries](../../scripts/bootstrap/nominal-heads.sh) | 40 | Bound fields and three variant forms; exits 13/25/39 |
+| [Type alias heads](nuis-bootstrap-frontend-components.md#type-alias-heads) | [Doc-only attributes, generic lists, `where`, target and semicolon](../../scripts/bootstrap/type-alias-heads.sh) | 52 | Alias preserved in AST and expanded in NIR; exits 25/41/57 |
+| [Trait declarations](nuis-bootstrap-frontend-components.md#trait-declarations) | [Documentation, method visibility, signatures and default blocks](../../scripts/bootstrap/trait-declarations.sh) | 80 | Inherited and overridden calls; exits 71/66/97 |
 | [Shared lowering](nuis-bootstrap-frontend-components.md#module-constants-in-named-calls) | [Module constants and lexical shadowing](../../scripts/bootstrap/fixtures/module_constants.ns) | 3 | Module argument, same-name parameter and local; 7/3/5 |
 
 The [name suffix probe](../../scripts/bootstrap/fixtures/name_suffix.ns) covers a generic call, a nested struct literal, a field and two comparisons.
@@ -321,13 +331,73 @@ on an Apple Silicon Mac with Metal and a desktop session, run:
 bash scripts/check-frontend-generations.sh --showcase-image-live --showcase-window-live
 ```
 
-To include parser unit tests in the CPU run, use:
+The separate [recovery check](nuis-artifact-file-publication-v1.md#replaying-the-recovered-pair)
+also uses both generations. It requires a desktop and live Metal for the
+original draws; the subsequent runtime consumer has no live provider.
+
+```sh
+bash scripts/check-frontend-generations.sh --showcase-reload-replay-live
+```
+
+Each pair upgrades an isolated application, rolls back a failed growth
+from one frame to two, then restarts the same application. The consumer
+checks its own published ticks, resources and both installed pixel buffers.
+A damaged **copy** must fail before open. Reusing the original one-frame
+document with the valid two-frame stream may open but must fail dispatch
+before delivering frame 0. With the correct input, skipping G before
+Space must reject the second uniform after just one color delivery.
+Keeping G but adding F before Space must reject only the changed storage
+after the same first delivery. The flipped sequence must also succeed
+against its own isolated Metal recording. Reopening the original stream
+with G and Space alone must reproduce both frames and ticks after either
+failure. The [gate](../../scripts/bootstrap/recovered-replay.sh) compares
+the grid, both upload digests and all three image digests across independent
+recoveries, not absolute physical ticks.
+
+The [continuous recording](nuis-artifact-file-publication-v1.md#continuous-three-frame-replay)
+requires one live session with three deliveries and one `Finish(3)`.
+G, Space changes only the uniform; F, Space changes only the storage.
+The offline `--three-frames` reader must match each installed image
+and its original completion tick, including the middle one.
+
+The [undo recording](nuis-artifact-file-publication-v1.md#undo-replay-with-a-fresh-clock)
+runs that sequence followed by U, Space in one window. It must close at
+`Finish(4)`. With `--recorded-keys`, the reader uses the window's captured
+character codes. It must restore the gray bindings and pixels but report
+the fourth draw's own recorded tick.
+
+The [five-draw histories](nuis-artifact-file-publication-v1.md#same-frame-different-history)
+compare G, F, U, U against G, F, F, U, with one Space after each edit.
+Through the fourth draw both windows must match byte for byte. The final
+U leaves gray in the first window and restores the mirror in the second.
+Swapping the recorded keys must fail at the fifth dispatch, not earlier.
+
+The [six-draw histories](nuis-artifact-file-publication-v1.md#replacing-the-document-before-undo)
+insert Open and Space before the last U. Capture the bytes attached to
+that Space and move the replacement file away. Replay each stream with
+`--recorded-inputs`: the final undo must use the new document, never the
+old image. A missing attachment and a crossed key log must stop after
+four and five deliveries respectively.
+
+The [refusal control](nuis-artifact-file-publication-v1.md#replaying-a-refused-replacement)
+adds one Space carrying an incomplete P6 after the portrait. Replay both
+captured attachments with their files moved away. Event 9 must acknowledge
+no frame after five deliveries. Neither the six draws nor the effect of
+the last U may change. Wrong or missing refusal markers must fail.
+
+To include parser unit tests and the cross-generation artifact check in the CPU run, use:
 
 ```sh
 bash scripts/check-frontend-generations.sh --parser-tests
 ```
 
-The optional switch goes **before** any showcase flags. It runs
+The optional switch goes **before** any showcase flags. The
+[artifact check](../../scripts/bootstrap/declaration-artifacts.sh) runs
+54 source-free handoffs: 18 each for [structs and enums](nuis-bootstrap-frontend-components.md#nominal-heads),
+[type aliases](nuis-bootstrap-frontend-components.md#type-alias-heads)
+and [traits](nuis-bootstrap-frontend-components.md#trait-declarations).
+Each of the three frozen compilers must verify, unpack and run each
+component and fixture built by every producer. The script then runs
 `frontend::parser::` for stage0 and each candidate, using the frozen
 predecessor executable rather than its single-use receipt wrapper.
 The driver requires shared control-flow and await tests in every lane.
@@ -394,7 +464,32 @@ successful parenthesis transitions. Unexpected tokens, EOF and missing
 closers are checked on rejected inputs instead. Both strict showcase
 builds require integer, text, both booleans, name, lambda, parenthesis,
 value `if`, value `match` and grouping traces.
-Each component built by the first candidate must record the module header,
+Each component built by the first candidate must record the five core
+header actions (preview, `mod`, domain, unit, opening brace). Manufacturing
+[`module_headers.ns`](../../tools/nuisc/components/module_headers.ns) also
+requires the four import actions and the doc actions before and after imports.
+The mixed header fixture adds the leading extern and trailing doc actions.
+The device chain and both strict showcase builds must exercise imports.
+Every component also needs the `fn`, name and parameter-boundary actions.
+Manufacturing [`function_heads.ns`](../../tools/nuisc/components/function_heads.ns)
+adds both declaration keywords and both metadata calls. The standalone
+fixture also needs plain, test and benchmark `async` and a generic handoff.
+Manufacturing [`nominal_heads.ns`](../../tools/nuisc/components/nominal_heads.ns)
+and building its [fixture](../../scripts/bootstrap/fixtures/nominal_heads.ns)
+require five actions per kind: keyword, name, generics, `where` and
+the correct body reader. The strict showcase builds must also use both
+kinds, but do not have to use generics or `where` on either one.
+Manufacturing [`type_alias_heads.ns`](../../tools/nuisc/components/type_alias_heads.ns)
+and checking the [alias fixture](../../scripts/bootstrap/fixtures/type_alias_heads.ns)
+require nine successful actions. Both strict projects must read the
+keyword and name, finish the attribute scan, consume `=`, delegate the
+target and close at `;`. They need not use docs, generics or `where`.
+Manufacturing [`trait_declarations.ns`](../../tools/nuisc/components/trait_declarations.ns)
+and checking the [trait fixture](../../scripts/bootstrap/fixtures/trait_declarations.ns)
+require 17 successful actions. The strict projects use 14: they exercise
+typed signatures without requiring trait docs, method docs or a default
+body. Test the remaining three on the standalone programs.
+The member selector separately records its preamble stop,
 function and close actions. [`module_items.ns`](../../tools/nuisc/components/module_items.ns)
 also exercises docs, attributes, visibility, structures, enums, traits,
 implementations, constants and type aliases. The two extern sites are

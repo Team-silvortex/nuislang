@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct TestMetadata {
     pub(super) label: Option<String>,
     pub(super) ignored: bool,
@@ -11,7 +11,7 @@ pub(super) struct TestMetadata {
     pub(super) clock_policy: Option<TestClockPolicy>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct BenchmarkMetadata {
     pub(super) label: Option<String>,
     pub(super) warmup_iters: Option<i64>,

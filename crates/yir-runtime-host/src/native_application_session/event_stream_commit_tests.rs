@@ -276,6 +276,96 @@ fn zero_frames_distinguish_an_ordinary_event_from_a_consumed_replacement() {
 const APPLY: &[u8] = b"stage-selection\napply-staged 3\nclose\n";
 
 #[test]
+fn replacement_redraw_commits_input_across_an_edit_and_another_redraw() {
+    // Mirrors the window event stream: the initial draw, three edit/redraw
+    // pairs, a replacement Space carrying one byte, then U and Space.
+    let obs = run_events(
+        &module(SelectionEdit::Keep),
+        b"event 1\nevent 1\nevent 1\nevent 1\nevent 1\nevent 1\nevent 1\nreplace 1 1\n\x2aevent 1\nevent 1\nclose\n",
+        |i| Ok(usize::from(matches!(i, 0 | 2 | 4 | 6 | 7 | 9))),
+        None,
+    );
+    assert!(obs.result.is_ok(), "{obs:?}");
+    assert_eq!(obs.effects, [10, 10, 10, 10, 10, 10, 10, 42, 42, 42]);
+    assert_eq!(obs.first_byte, 42);
+    assert_eq!(obs.count, Value::Int(20));
+    assert_eq!(obs.output.matches("\tframe\t").count(), 6);
+    assert!(obs.output.contains("\tevent\t8\t1\t"));
+    assert!(obs.output.contains("\tevent\t9\t0\t"));
+    assert!(obs.output.contains("\tevent\t10\t1\t"));
+    assert_eq!(obs.output.matches("\tclose\t11\t0\t").count(), 1);
+    assert_eq!(obs.phase, ApplicationSessionPhase::Closed);
+}
+
+#[test]
+fn refused_redraw_consumes_one_input_but_no_frame_before_undo() {
+    // The rejected Space sees B and tries to add 100. U and the final
+    // redraw must both read A and advance from its committed count.
+    let obs = run_events(
+        &module(SelectionEdit::Keep),
+        b"event 1\nevent 1\nevent 1\nevent 1\nevent 1\nevent 1\nevent 1\n\
+          replace 1 1\nAreplace 1 100\nBevent 1\nevent 1\nclose\n",
+        |i| Ok(usize::from(matches!(i, 0 | 2 | 4 | 6 | 7 | 10))),
+        None,
+    );
+    assert!(obs.result.is_ok(), "{obs:?}");
+    assert_eq!(obs.effects, [10, 10, 10, 10, 10, 10, 10, 65, 66, 65, 65]);
+    assert_eq!(obs.first_byte, 65);
+    assert_eq!(obs.count, Value::Int(20));
+    assert_eq!(obs.output.matches("\tframe\t").count(), 6);
+    for (event, frames) in [(8, 1), (9, 0), (10, 0), (11, 1)] {
+        let ack = format!("\tevent\t{event}\t{frames}\t");
+        assert_eq!(obs.output.matches(&ack).count(), 1, "{obs:?}");
+    }
+    assert_eq!(obs.output.matches("\tclose\t12\t0\t").count(), 1);
+    assert!(obs.remaining.is_empty());
+    assert_eq!(obs.phase, ApplicationSessionPhase::Closed);
+}
+
+#[test]
+fn refused_redraw_allows_a_fresh_replacement_before_undo() {
+    // A is accepted, B's attempted +100 is refused. C is a new command,
+    // not a retry of B; both subsequent ordinary events must still read C.
+    let obs = run_events(
+        &module(SelectionEdit::Keep),
+        b"event 1\nevent 1\nevent 1\nevent 1\nevent 1\nevent 1\nevent 1\n\
+          replace 1 1\nAreplace 1 100\nBreplace 1 1\nCevent 1\nevent 1\nclose\n",
+        |i| Ok(usize::from(matches!(i, 0 | 2 | 4 | 6 | 7 | 9 | 11))),
+        None,
+    );
+    assert!(obs.result.is_ok(), "{obs:?}");
+    assert_eq!(
+        obs.effects,
+        [10, 10, 10, 10, 10, 10, 10, 65, 66, 67, 67, 67]
+    );
+    assert_eq!(obs.first_byte, 67);
+    assert_eq!(obs.count, Value::Int(21));
+    assert_eq!(obs.output.matches("\tframe\t").count(), 7);
+    for (event, frames) in [(8, 1), (9, 0), (10, 1), (11, 0), (12, 1)] {
+        let ack = format!("\tevent\t{event}\t{frames}\t");
+        assert_eq!(obs.output.matches(&ack).count(), 1, "{obs:?}");
+    }
+    assert_eq!(obs.output.matches("\tclose\t13\t0\t").count(), 1);
+    assert!(obs.remaining.is_empty());
+    assert_eq!(obs.phase, ApplicationSessionPhase::Closed);
+}
+
+#[test]
+fn a_rejected_second_replacement_restores_the_last_accepted_input() {
+    let obs = run_events(
+        &module(SelectionEdit::Keep),
+        b"replace 1 1\nAreplace 1 100\nBevent 2\nclose\n",
+        |i| Ok(usize::from(i != 1)),
+        None,
+    );
+    assert!(obs.result.is_ok(), "{obs:?}");
+    assert_eq!(obs.effects, [65, 66, 65]);
+    assert_eq!(obs.first_byte, 65);
+    assert_eq!(obs.count, Value::Int(13));
+    assert_eq!(obs.output.matches("\tframe\t").count(), 2);
+}
+
+#[test]
 fn restaging_replaces_the_snapshot_and_never_requeues_it_after_a_no_frame_apply() {
     // Capture 20, then 30, then move the live selection back to 10.
     let commands = b"stage-selection\nevent 2\nstage-selection\nevent 0\n\

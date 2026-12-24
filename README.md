@@ -38,10 +38,10 @@ Cargo packages and protocol versions are independent. See the
 
 The mainline is **ns-nova application-led development**. The formal staged self-hosting migration line
 moves compiler modules to Nuis as they become independently testable.
-The [frontend check](scripts/check-frontend-generations.sh) compares two generations of [29 Nuis components](docs/reference/nuis-bootstrap-frontend-components.md) with Rust stage0.
-Nuis selects [module members](docs/reference/nuis-bootstrap-frontend-components.md#module-member-dispatch) after previewing attributes and visibility.
-Inside [blocks](docs/reference/nuis-bootstrap-frontend-components.md#block-bodies), it dispatches [statements](docs/reference/nuis-bootstrap-frontend-components.md#statement-entry),
-including [Data links](docs/reference/nuis-bootstrap-frontend-components.md#link-statements) and [assignments](docs/reference/nuis-bootstrap-frontend-components.md#assignments-and-expression-statements).
+The [frontend check](scripts/check-frontend-generations.sh) compares two generations of [34 Nuis components](docs/reference/nuis-bootstrap-frontend-components.md) with Rust stage0.
+Nuis reads [module headers](docs/reference/nuis-bootstrap-frontend-components.md#module-headers) and [members](docs/reference/nuis-bootstrap-frontend-components.md#module-member-dispatch), including [function heads](docs/reference/nuis-bootstrap-frontend-components.md#function-heads), [struct and enum heads](docs/reference/nuis-bootstrap-frontend-components.md#nominal-heads) and [type aliases](docs/reference/nuis-bootstrap-frontend-components.md#type-alias-heads).
+In [traits](docs/reference/nuis-bootstrap-frontend-components.md#trait-declarations), it checks documentation attributes and distinguishes required signatures from default methods.
+Inside [blocks](docs/reference/nuis-bootstrap-frontend-components.md#block-bodies), it dispatches [statements](docs/reference/nuis-bootstrap-frontend-components.md#statement-entry), including [Data links](docs/reference/nuis-bootstrap-frontend-components.md#link-statements) and [assignments](docs/reference/nuis-bootstrap-frontend-components.md#assignments-and-expression-statements).
 It also distinguishes `(x)` from `(x,)` when parsing [primary expressions](docs/reference/nuis-bootstrap-frontend-components.md#primary-expressions).
 The [two-device example](examples/device_chain.ns) exchanges values through Data.
 Rust still stores the AST, checks types and lowers the project.
@@ -114,10 +114,11 @@ Use the [mainline map](docs/current-mainline-map.md#selected-prerequisite) to re
 `mainline_actionable_frontier` and the next acceptance step from `nuis dev-tensor --json`.
 
 The [paired window checks](docs/reference/nuis-bootstrap-showcase-window.md#live-window-comparison)
-build separate `native-session-aot-bundle:reload` outputs. They compare Metal pixels,
-edit state, delivery and shutdown. The next check is replay: validate both
-recovered frames without a live provider and reject a changed second frame
-without another draw.
+compare independent `native-session-aot-bundle:reload` builds on Metal.
+[Offline replay](docs/reference/nuis-artifact-file-publication-v1.md#replaying-the-recovered-pair)
+rejects a wrong uniform or upload. [Undo and a second flip](docs/reference/nuis-artifact-file-publication-v1.md#same-frame-different-history) can look identical;
+[replacing the image](docs/reference/nuis-artifact-file-publication-v1.md#replacing-the-document-before-undo) reveals which edit undo restores.
+A [rejected replacement](docs/reference/nuis-artifact-file-publication-v1.md#replaying-a-refused-replacement) costs no draw, and [the next valid image](docs/reference/nuis-artifact-file-publication-v1.md#third-document-after-refusal) keeps the undo history.
 
 The [frontend checks](docs/versioning/nuis-gamma-0.0.0-release-checklist.md#frontend-handoff)
 compare ASTs, diagnostics, error cursors and native execution. They also check

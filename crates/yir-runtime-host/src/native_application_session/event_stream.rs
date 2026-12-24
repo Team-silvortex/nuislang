@@ -166,19 +166,11 @@ pub(super) fn drive(
                         Some(bytes)
                     }
                 };
-                if let Some(bytes) = replacement {
-                    yir_core::session_input_bytes::try_replacement::<RunFailure>(bytes, || {
-                        let trace = session.replacement_event(args)?;
-                        if trace.presented_frames.len() > 1 {
-                            return Err("replacement event must present at most one frame".into());
-                        }
-                        send(&mut out, seq, "event", session.state(), &trace)?;
-                        Ok(!trace.presented_frames.is_empty())
-                    })?;
-                    delivered += 1;
-                    continue;
-                }
-                ("event", session.event(args)?)
+                session.deliver_input_event(args, replacement, |state, trace| {
+                    send(&mut out, seq, "event", state, trace)
+                })?;
+                delivered += 1;
+                continue;
             }
             Command::Close(args) => (
                 "close",

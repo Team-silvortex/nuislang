@@ -3,7 +3,7 @@ use std::io;
 use yir_core::provider_runtime_ipc::{MAX_DISPATCHES, MAX_PAYLOAD_BYTES, MAX_REPLAY_BYTES};
 
 pub const PROTOCOL: &str = "nuis-event-v1";
-pub(crate) const MAX_EVENTS: usize = 64;
+pub const MAX_EVENTS: usize = 64;
 // Includes the terminating newline.
 pub(crate) const MAX_REPLY_LINE: usize = 128 * 1024;
 

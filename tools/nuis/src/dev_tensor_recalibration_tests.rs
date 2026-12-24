@@ -188,7 +188,7 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
         .contains("successfully closed RGBA8 State"));
     for (name, progress) in [
         ("native-cpu-frame-dispatch", 60),
-        ("shader-resource-bindings", 50),
+        ("shader-resource-bindings", 59),
         ("interactive-image-workflow", 40),
         ("lifecycle-failure-resource-safety", 25),
     ] {
@@ -196,6 +196,35 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
         assert_eq!((cell.status, cell.progress), ("active", progress), "{name}");
         assert!(!cell.bootstrap_critical);
     }
+    let transfer = find("compiler-component-ownership-transfer");
+    assert_eq!((transfer.status, transfer.progress), ("early", 85));
+    assert!(transfer
+        .evidence
+        .contains("Thirty-four frontend components"));
+    assert!(transfer.evidence.contains("24 function head diagnostics"));
+    assert!(transfer.evidence.contains("40 nominal head diagnostics"));
+    assert!(transfer.evidence.contains("52 type alias diagnostics"));
+    assert!(transfer
+        .evidence
+        .contains("80 trait declaration diagnostics"));
+    assert!(transfer.expected_artifact.contains("9392 AST/error"));
+    assert!(transfer.expected_artifact.contains("4097 ordered methods"));
+    assert!(transfer.expected_artifact.contains("71/66/97"));
+    assert!(transfer.expected_artifact.contains("123/125/127"));
+    assert!(transfer.expected_artifact.contains("6288 AST/error"));
+    assert!(transfer.expected_artifact.contains("25/41/57"));
+    assert!(transfer.expected_artifact.contains("5760 AST/error"));
+    assert!(transfer.expected_artifact.contains("4992 AST/error"));
+    assert!(transfer.expected_artifact.contains("13/25/39"));
+    assert!(transfer
+        .expected_artifact
+        .contains("18 isolated artifact handoffs"));
+    assert!(transfer
+        .blocker
+        .contains("test and benchmark metadata contents"));
+    assert!(transfer.blocker.contains("alias expansion"));
+    assert!(transfer.blocker.contains("default method specialization"));
+    assert!(transfer.next_step.contains("impl declaration"));
     let shader = find("shader-resource-bindings");
     assert!(shader.evidence.contains("uniform 2"));
     assert!(shader.evidence.contains("storage 3"));
@@ -296,8 +325,49 @@ fn dev_tensor_recalibration_keeps_scopes_and_preparation_separate() {
         .evidence
         .contains("Growing from Finish(1) to two frames failed after adding frame 1 (85)"));
     assert!(shader
-        .next_action
+        .evidence
         .contains("runtime replay path without a live provider"));
+    assert!(shader
+        .evidence
+        .contains("prior same-sized P6 failed at dispatch before frame 0"));
+    assert!(shader
+        .evidence
+        .contains("rejected the stale uniform after exactly one color delivery"));
+    assert!(shader
+        .validation_command
+        .contains("replay_skipping_grayscale"));
+    assert!(shader
+        .evidence
+        .contains("changed only the slot 7 storage digest"));
+    assert!(shader
+        .validation_command
+        .contains("replay_flipping_after_grayscale"));
+    assert!(shader.evidence.contains("Finish(3)"));
+    assert!(shader
+        .validation_command
+        .contains("replay_color_gray_mirror"));
+    assert!(shader.evidence.contains("Finish(4)"));
+    assert!(shader.validation_command.contains("replay_undo_flip"));
+    assert!(shader.evidence.contains("Finish(5)"));
+    assert!(shader.validation_command.contains("replay_edit_history"));
+    assert!(shader.evidence.contains("Finish(6)"));
+    assert!(shader.evidence.contains("72 distinct completions"));
+    assert!(shader
+        .validation_command
+        .contains("replay_document_history"));
+    assert!(shader
+        .validation_command
+        .contains("--example reload_replay"));
+    assert!(shader.validation_command.contains("reload_history"));
+    assert!(shader.evidence.contains("event 9 retained assignment 5"));
+    assert!(shader.validation_command.contains("refused_redraw"));
+    assert!(shader.evidence.contains("third valid image after refusal"));
+    assert!(shader.evidence.contains("84 distinct completions"));
+    assert!(shader.evidence.contains("Finish(7)"));
+    assert!(shader.next_action.contains("third document"));
+    assert!(shader
+        .validation_command
+        .contains("--showcase-reload-replay-live"));
     assert!(shader
         .validation_command
         .contains("NUIS_TEST_GROW_PROVIDER_STREAM=1"));

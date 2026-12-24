@@ -53,11 +53,27 @@ now includes [destructuring](reference/nuis-bootstrap-frontend-components.md#des
 [Data links](reference/nuis-bootstrap-frontend-components.md#link-statements),
 [assignments versus expression statements](reference/nuis-bootstrap-frontend-components.md#assignments-and-expression-statements),
 [unified statement entry](reference/nuis-bootstrap-frontend-components.md#statement-entry),
-[primary expressions](reference/nuis-bootstrap-frontend-components.md#primary-expressions)
-and [module member dispatch](reference/nuis-bootstrap-frontend-components.md#module-member-dispatch).
-The [module fixture](../scripts/bootstrap/fixtures/module_items.ns) uses
-both extern positions, public declarations, a trait implementation and
-a function with a generic bound. Require `M` once and exits 52/63/74.
+[primary expressions](reference/nuis-bootstrap-frontend-components.md#primary-expressions),
+[module member dispatch](reference/nuis-bootstrap-frontend-components.md#module-member-dispatch),
+[module headers](reference/nuis-bootstrap-frontend-components.md#module-headers),
+[function heads](reference/nuis-bootstrap-frontend-components.md#function-heads),
+[struct and enum heads](reference/nuis-bootstrap-frontend-components.md#nominal-heads),
+[type alias heads](reference/nuis-bootstrap-frontend-components.md#type-alias-heads)
+and [trait declarations](reference/nuis-bootstrap-frontend-components.md#trait-declarations).
+
+Each candidate must match stage0 on these declaration fixtures:
+
+| Source | What to check | Native output and exit codes |
+| --- | --- | --- |
+| [Traits](../scripts/bootstrap/fixtures/trait_declarations.ns) | Required signatures, inherited body and concrete override | 71/66/97 |
+| [Aliases](../scripts/bootstrap/fixtures/type_alias_heads.ns) | Documented generic alias with inline and `where` bounds retained in AST, expanded in NIR | 25/41/57 |
+| [Nominal types](../scripts/bootstrap/fixtures/nominal_heads.ns) | Inline and `where` bounds; unit, tuple and record variants | 13/25/39 |
+| [Functions](../scripts/bootstrap/fixtures/function_heads.ns) | Await a test and a benchmark | `F` once, 42 |
+| [Module headers](../scripts/bootstrap/fixtures/module_headers.ns) | Two ordered imports, three doc groups and a preamble reading the argument count | `H` once, 11/21/31 |
+| [Module members](../scripts/bootstrap/fixtures/module_items.ns) | Both extern positions, public declarations, trait implementation and generic bound | `M` once, 52/63/74 |
+
+Rust still resolves aliases, checks constraints and implementations, and specializes defaults.
+
 The [constant lookup probe](../scripts/bootstrap/fixtures/module_constants.ns)
 returns 7/3/5 for a direct module argument, a shadowing parameter and a local.
 The [expression check](../scripts/bootstrap/primary.sh) combines grouped
@@ -117,8 +133,41 @@ Use these receipts to isolate failures by boundary:
   [shrinking](reference/nuis-artifact-file-publication-v1.md#short-provider-stream-rollback) and
   [growing](reference/nuis-artifact-file-publication-v1.md#growing-provider-stream-rollback) the result set.
 
-- **Next proof:** replay the recovered pair without a live provider. Match
-  both frames and reject a mismatched second payload without another draw.
+- **Offline replay:** the [recovered pair](reference/nuis-artifact-file-publication-v1.md#replaying-the-recovered-pair)
+  matched both installed frames in each compiler lane. A damaged payload
+  failed before open; the previous P6 failed before delivery. Skipping G
+  changed only the uniform. Adding F after G changed only the storage
+  upload. Both mismatches stopped after one color frame. The mirrored
+  recording accepted G then F. Reopening the original with G alone
+  reproduced both frames and their completion ticks.
+- **[Continuous replay](reference/nuis-artifact-file-publication-v1.md#continuous-three-frame-replay):**
+  color, gray and mirrored gray were recorded in one session per window.
+  Only the uniform changed on the first redraw, then only storage. All
+  four recordings closed once at `Finish(3)`; replay matched each delivery
+  and its original Metal clock in order.
+- **[Undo replay](reference/nuis-artifact-file-publication-v1.md#undo-replay-with-a-fresh-clock):**
+  U then Space restored the second frame's bindings and pixels with a new
+  completion after the mirror. The window closed once at `Finish(4)`.
+  Replaying the captured keys reproduced all four ticks. Without U, the
+  fourth request failed before delivery.
+- **[Same frame, different history](reference/nuis-artifact-file-publication-v1.md#same-frame-different-history):**
+  U and a second F gave identical fourth draws. One more U and Space kept
+  the first path gray but restored the mirror on the second. Both closed at
+  `Finish(5)`. Swapping only the key logs stopped replay after four deliveries.
+- **[Replace before undo](reference/nuis-artifact-file-publication-v1.md#replacing-the-document-before-undo):**
+  after four draws, both windows switched to the portrait P6. U and Space
+  redrew that document, mirrored only after the second F. Both closed once
+  at `Finish(6)`. Without the attachment, replay stopped after four frames;
+  swapping only the keys stopped it after five.
+- **[Refused replacement](reference/nuis-artifact-file-publication-v1.md#replaying-a-refused-replacement):**
+  a truncated P6 after the portrait consumed an input but no draw or undo
+  entry. The fifth image remained installed. U and Space still drew the
+  portrait, mirrored only on the second-flip path. A missing refusal row
+  cannot borrow the last recorded frame.
+- **[Recover in place](reference/nuis-artifact-file-publication-v1.md#third-document-after-refusal):**
+  load a third P6 after the refusal. Space and then U + Space both sample
+  the third document. Only the second-flip path ends mirrored. Require
+  `Finish(7)`, including when the gray readbacks look identical.
 - **Where to change things:** edit state and selection semantics in the
   [Nuis showcase](../examples/projects/domains/ns_nova_image_showcase);
   transport and receipt checks belong to the host and provider. The

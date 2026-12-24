@@ -27,7 +27,7 @@ pub(crate) struct ReplyTap<F> {
     pub(crate) frames: usize,
     pending: Vec<u8>,
     fault: Fault,
-    first: Option<ProviderPhysicalCompletion>,
+    previous: Option<ProviderPhysicalCompletion>,
     check_pixels: F,
 }
 
@@ -40,7 +40,7 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> ReplyTap<F> {
             frames: 0,
             pending: Vec::new(),
             fault,
-            first: None,
+            previous: None,
             check_pixels,
         }
     }
@@ -313,15 +313,22 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
             ));
         }
         if let Message::Frame(mut frame) = message {
-            if frame.sequence != self.frames || self.frames >= 2 {
+            // Fault scripts target the first pair. A passive observer follows
+            // the whole session and checks each fence against its predecessor.
+            let pair_only = match self.fault {
+                #[cfg(nuis_window_wire_probe)]
+                Fault::Observe => false,
+                _ => true,
+            };
+            if frame.sequence != self.frames || (pair_only && self.frames >= 2) {
                 return Err(io::Error::other("unexpected provider frame sequence"));
             }
             (self.check_pixels)(self.frames, &frame.payload)?;
             let fence = ProviderPhysicalCompletion::parse(&frame.completion_wire)
                 .map_err(io::Error::other)?;
-            if let Some(first) = &self.first {
-                if fence.source_clock <= first.source_clock {
-                    return Err(io::Error::other("second physical completion was not fresh"));
+            if let Some(previous) = &self.previous {
+                if fence.source_clock <= previous.source_clock {
+                    return Err(io::Error::other("physical completion was not fresh"));
                 }
             }
             #[cfg(nuis_window_wire_probe)]
@@ -344,7 +351,7 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
                     },
                 ));
             }
-            if let Some(first) = &self.first {
+            if let Some(previous) = &self.previous {
                 match self.fault {
                     #[cfg(nuis_window_wire_probe)]
                     Fault::Observe | Fault::LostFinish(2) => {}
@@ -378,7 +385,7 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
                         bytes[4 + at + 1] = b'!';
                     }
                     Fault::Stale => {
-                        frame.completion_wire = first.to_wire();
+                        frame.completion_wire = previous.to_wire();
                         bytes.clear();
                         Message::Frame(frame)
                             .write_to(&mut bytes)
@@ -386,9 +393,8 @@ impl<F: FnMut(usize, &[u8]) -> io::Result<()>> Write for ReplyTap<F> {
                     }
                 }
                 changed = matches!(self.fault, Fault::Malformed | Fault::Stale);
-            } else {
-                self.first = Some(fence);
             }
+            self.previous = Some(fence);
             self.frames += 1;
         }
         self.socket.write_all(&bytes)?;

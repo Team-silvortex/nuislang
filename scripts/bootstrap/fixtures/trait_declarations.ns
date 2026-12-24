@@ -1,0 +1,38 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  trait Marker {}
+
+  /// Combine a pair through the concrete implementation.
+  pub @doc("Keep the required and default methods in order.")
+  trait Score {
+    /// Required step.
+    @doc("Evaluate the input before applying the offset.")
+    fn step(value: Self, offset: i64) -> Self;
+
+    /// Inherit this body.
+    fn score(value: Self, fast: bool) -> Self {
+      let base = Score.step(value, 3);
+      if fast { Score.step(base, 5) } else { Score.step(base, 11) }
+    }
+
+    fn observe(value: Self) {}
+
+    @doc("The implementation replaces this method.")
+    fn bonus(value: Self) -> i64 { 100 }
+
+    fn finish(value: Self) -> i64;
+  }
+
+  impl Score for i64 {
+    fn step(value: i64, offset: i64) -> i64 { value * 2 + offset }
+    fn bonus(value: i64) -> i64 { value + 7 }
+    fn finish(value: i64) -> i64 { value * 3 }
+  }
+
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let inherited: i64 = Score.score(n, n == 2);
+    return Score.finish(inherited) + Score.bonus(n);
+  }
+}

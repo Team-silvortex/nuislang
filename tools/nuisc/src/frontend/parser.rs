@@ -3,7 +3,8 @@ use nuis_semantics::model::{
     AstEnumVariant, AstEnumVariantKind, AstExpr, AstExternFunction, AstExternInterface,
     AstFunction, AstGenericParam, AstImplDef, AstImplMethod, AstMatchArm, AstMatchPattern,
     AstModule, AstParam, AstStmt, AstStructDef, AstStructField, AstTraitDef, AstTraitMethodSig,
-    AstTypeAlias, AstTypeRef, AstVisibility, AstWherePredicate, TestClockDomain, TestClockPolicy,
+    AstTypeAlias, AstTypeRef, AstUse, AstVisibility, AstWherePredicate, TestClockDomain,
+    TestClockPolicy,
 };
 
 use super::lexer::{describe_token, Token};
@@ -77,6 +78,14 @@ mod parser_expression_limits;
 mod parser_exprs;
 #[path = "parser_externs.rs"]
 mod parser_externs;
+#[path = "parser_function_heads.rs"]
+mod parser_function_heads;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_function_heads_native.rs"]
+mod parser_function_heads_native;
+#[cfg(test)]
+#[path = "parser_function_heads_tests.rs"]
+mod parser_function_heads_tests;
 #[cfg(any(nuis_token_hex_native, test))]
 #[path = "parser_infix.rs"]
 mod parser_infix;
@@ -122,11 +131,25 @@ mod parser_match_patterns;
 #[path = "parser_match_patterns_tests.rs"]
 mod parser_match_patterns_tests;
 #[cfg(nuis_token_hex_native)]
+#[path = "parser_module_headers_native.rs"]
+mod parser_module_headers_native;
+#[cfg(test)]
+#[path = "parser_module_headers_tests.rs"]
+mod parser_module_headers_tests;
+#[cfg(nuis_token_hex_native)]
 #[path = "parser_module_items_native.rs"]
 mod parser_module_items_native;
 #[cfg(test)]
 #[path = "parser_module_items_tests.rs"]
 mod parser_module_items_tests;
+#[path = "parser_nominal_heads.rs"]
+mod parser_nominal_heads;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_nominal_heads_native.rs"]
+mod parser_nominal_heads_native;
+#[cfg(test)]
+#[path = "parser_nominal_heads_tests.rs"]
+mod parser_nominal_heads_tests;
 #[cfg(nuis_token_hex_native)]
 #[path = "parser_postfix.rs"]
 mod parser_postfix;
@@ -163,6 +186,22 @@ mod parser_statements;
 mod parser_test_metadata;
 #[path = "parser_tokens.rs"]
 mod parser_tokens;
+#[path = "parser_traits.rs"]
+mod parser_traits;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_traits_native.rs"]
+mod parser_traits_native;
+#[cfg(test)]
+#[path = "parser_traits_tests.rs"]
+mod parser_traits_tests;
+#[path = "parser_type_alias_heads.rs"]
+mod parser_type_alias_heads;
+#[cfg(nuis_token_hex_native)]
+#[path = "parser_type_alias_heads_native.rs"]
+mod parser_type_alias_heads_native;
+#[cfg(test)]
+#[path = "parser_type_alias_heads_tests.rs"]
+mod parser_type_alias_heads_tests;
 #[cfg(nuis_token_hex_native)]
 #[path = "parser_type_lists.rs"]
 mod parser_type_lists;
@@ -179,6 +218,15 @@ mod parser_type_reference_tests;
 mod parser_types;
 #[path = "parser_unary_op.rs"]
 mod unary_op;
+
+struct ModuleHeader {
+    attributes: Vec<AstAttribute>,
+    uses: Vec<AstUse>,
+    externs: Vec<AstExternFunction>,
+    extern_interfaces: Vec<AstExternInterface>,
+    domain: String,
+    unit: String,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i64)]
@@ -251,7 +299,13 @@ impl Parser {
         Ok(modules)
     }
 
-    fn parse_module_item(&mut self) -> Result<AstModule, String> {
+    #[cfg(not(nuis_token_hex_native))]
+    fn parse_module_header(&mut self) -> Result<ModuleHeader, String> {
+        self.parse_reference_module_header()
+    }
+
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    fn parse_reference_module_header(&mut self) -> Result<ModuleHeader, String> {
         let mut attributes = self.consume_module_leading_doc_comments()?;
         let mut uses = Vec::new();
         let mut externs = Vec::new();
@@ -268,7 +322,25 @@ impl Parser {
         let domain = self.expect_ident()?;
         let unit = self.expect_ident()?;
         self.expect_symbol('{')?;
+        Ok(ModuleHeader {
+            attributes,
+            uses,
+            externs,
+            extern_interfaces,
+            domain,
+            unit,
+        })
+    }
 
+    fn parse_module_item(&mut self) -> Result<AstModule, String> {
+        let ModuleHeader {
+            attributes,
+            uses,
+            mut externs,
+            mut extern_interfaces,
+            domain,
+            unit,
+        } = self.parse_module_header()?;
         let mut structs = Vec::new();
         let mut enums = Vec::new();
         let mut traits = Vec::new();
@@ -349,11 +421,12 @@ impl Parser {
         Function
     }
 
-    fn parse_use_decl(&mut self) -> Result<nuis_semantics::model::AstUse, String> {
+    #[cfg(any(not(nuis_token_hex_native), test))]
+    fn parse_use_decl(&mut self) -> Result<AstUse, String> {
         self.expect_word("use")?;
         let domain = self.expect_ident()?;
         let unit = self.expect_ident()?;
         self.expect_symbol(';')?;
-        Ok(nuis_semantics::model::AstUse { domain, unit })
+        Ok(AstUse { domain, unit })
     }
 }

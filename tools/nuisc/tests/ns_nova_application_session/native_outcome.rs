@@ -29,19 +29,30 @@ fn native_image_close_uses_serialized_unit_enum_evidence_after_inlining() {
     // The old call-layout witness still suffices where the call survives.
     assert!(emit_registered(&old, "window").is_ok());
 
-    for (site, from, to) in [
+    let image = ("image", "fn:NovaAppRuntime.close");
+    for ((session, lane), site, from, to) in [
         (
+            image,
             "variant_is",
             "NovaCloseReason.Requested",
             "NovaCloseReason.NotDeclared",
         ),
         (
+            image,
             "variant_is",
             "NovaCloseReason.Requested",
             "NovaFailureKind.None",
         ),
-        // Poison a non-first arm of the selected failure value, not its predicate.
+        // The image close reason is constant Requested, so only None survives.
         (
+            image,
+            "struct",
+            "NovaFailureKind.None",
+            "NovaCloseReason.EventFailed",
+        ),
+        // Reload takes a dynamic reason. Poison a non-first arm, not its predicate.
+        (
+            ("reload", "fn:reload_close"),
             "struct",
             "NovaFailureKind.Callback",
             "NovaCloseReason.EventFailed",
@@ -52,16 +63,13 @@ fn native_image_close_uses_serialized_unit_enum_evidence_after_inlining() {
             .nodes
             .iter_mut()
             .find(|n| {
-                drift
-                    .node_lanes
-                    .get(&n.name)
-                    .is_some_and(|lane| lane == "fn:NovaAppRuntime.close")
+                drift.node_lanes.get(&n.name).is_some_and(|l| l == lane)
                     && n.op.instruction == site
                     && n.op.args.last().is_some_and(|s| s == from)
             })
-            .unwrap();
+            .unwrap_or_else(|| panic!("missing {site} {from} in {lane}"));
         *node.op.args.last_mut().unwrap() = to.into();
-        rejected(&drift, "image");
+        rejected(&drift, session);
     }
     // A complete superset would admit every tested case but disagrees with the call ABI.
     old.unit_enums

@@ -1,0 +1,89 @@
+/// A module alias, from "type" to ";". A word is packed little-endian
+/// ASCII (zero for other spellings). After the name, visit the already
+/// parsed attribute names in order before looking at the next token.
+mod cpu Main {
+  @export(name = "nuis_type_alias_head_step_v1")
+  fn type_alias_head_step_v1(previous: i64, atom: i64) -> i64 {
+    const keyword = 1;
+    const name = 2;
+    const doc = 3;
+    const attributes_done = 4;
+    const generics = 5;
+    const predicates = 6;
+    const equals = 7;
+    const target = 8;
+    const finish = 9;
+    const missing_keyword = 10;
+    const missing_name = 11;
+    const unsupported_attribute = 12;
+    const missing_equals = 13;
+    const missing_semicolon = 14;
+
+    const kw_type = 1701869940;
+    const kw_true = 1702195828;
+    const kw_false = 435728179558;
+    const kw_doc = 6516580;
+    const kw_where = 435710945399;
+
+    if previous == name || previous == doc {
+      if atom == -5 { return attributes_done; }
+      if atom < 0 { return -1; }
+      if atom == kw_doc { return doc; }
+      return unsupported_attribute;
+    }
+
+    // -1 '<', -2 '=', -3 ';', -4 other tokens or end of input.
+    if atom < -4 { return -1; }
+    if previous == 0 {
+      if atom == kw_type { return keyword; }
+      return missing_keyword;
+    }
+    if previous == keyword {
+      if atom < 0 || atom == kw_true || atom == kw_false { return missing_name; }
+      return name;
+    }
+    if previous == attributes_done && atom == -1 { return generics; }
+    if previous == attributes_done || previous == generics {
+      if atom == kw_where { return predicates; }
+    }
+    if previous == attributes_done || previous == generics || previous == predicates {
+      if atom == -2 { return equals; }
+      return missing_equals;
+    }
+    // Even an empty target belongs to the type reader for its diagnostic.
+    if previous == equals { return target; }
+    if previous == target {
+      if atom == -3 { return finish; }
+      return missing_semicolon;
+    }
+    return -1;
+  }
+
+  trait Step {}
+  trait Valid {}
+  impl Step for i64 {}
+  impl Valid for i64 {}
+
+  /// Exercise both lists and both forms of documentation during manufacture.
+  pub @doc("A checked step number.")
+  type Phase<T: Step> where T: Valid = T;
+
+  fn main() -> i64 {
+    let state: Phase<i64> = type_alias_head_step_v1(0, 1701869940);
+    if state != 1 { return 1; }
+    if type_alias_head_step_v1(state, 435710945399) != 2 { return 2; }
+    if type_alias_head_step_v1(2, 6516580) != 3 { return 3; }
+    if type_alias_head_step_v1(3, -5) != 4 { return 4; }
+    if type_alias_head_step_v1(4, -1) != 5 { return 5; }
+    if type_alias_head_step_v1(5, 435710945399) != 6 { return 6; }
+    if type_alias_head_step_v1(6, -2) != 7 { return 7; }
+    if type_alias_head_step_v1(7, -4) != 8 { return 8; }
+    if type_alias_head_step_v1(8, -3) != 9 { return 9; }
+    if type_alias_head_step_v1(1, 1702195828) != 11 { return 10; }
+    if type_alias_head_step_v1(3, 435710945399) != 12 { return 11; }
+    if type_alias_head_step_v1(5, -1) != 13 { return 12; }
+    if type_alias_head_step_v1(8, -4) != 14 { return 13; }
+    if type_alias_head_step_v1(9, -2) != -1 { return 14; }
+    return 0;
+  }
+}

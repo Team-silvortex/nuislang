@@ -11,10 +11,10 @@ for gate in "$@"; do
     case "$gate" in
         --showcase-window|--showcase-window-live|--showcase-window-reject-live|\
         --showcase-window-disconnect-live|--showcase-window-completion-live|\
-        --showcase-image|--showcase-image-live) ;;
+        --showcase-image|--showcase-image-live|--showcase-reload-replay-live) ;;
         *)
             echo "unknown frontend generation check: $gate" >&2
-            echo "usage: bash scripts/check-frontend-generations.sh [--parser-tests] [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live] ..." >&2
+            echo "usage: bash scripts/check-frontend-generations.sh [--parser-tests] [--showcase-window|--showcase-window-live|--showcase-window-reject-live|--showcase-window-disconnect-live|--showcase-window-completion-live|--showcase-image|--showcase-image-live|--showcase-reload-replay-live] ..." >&2
             exit 2
             ;;
     esac
@@ -76,6 +76,18 @@ source "$root/scripts/bootstrap/statement-entry.sh"
 source "$root/scripts/bootstrap/primary.sh"
 # shellcheck source=bootstrap/module-items.sh
 source "$root/scripts/bootstrap/module-items.sh"
+# shellcheck source=bootstrap/module-headers.sh
+source "$root/scripts/bootstrap/module-headers.sh"
+# shellcheck source=bootstrap/function-heads.sh
+source "$root/scripts/bootstrap/function-heads.sh"
+# shellcheck source=bootstrap/nominal-heads.sh
+source "$root/scripts/bootstrap/nominal-heads.sh"
+# shellcheck source=bootstrap/type-alias-heads.sh
+source "$root/scripts/bootstrap/type-alias-heads.sh"
+# shellcheck source=bootstrap/trait-declarations.sh
+source "$root/scripts/bootstrap/trait-declarations.sh"
+# shellcheck source=bootstrap/declaration-artifacts.sh
+source "$root/scripts/bootstrap/declaration-artifacts.sh"
 # shellcheck source=bootstrap/local-heads.sh
 source "$root/scripts/bootstrap/local-heads.sh"
 # shellcheck source=bootstrap/blocks.sh
@@ -102,7 +114,8 @@ for source in tools/nuisc/components/*.ns; do
         exit 1
     fi
     check_no_unselected_readers "$native/log"
-    for marker in "$module_item_marker header" "$module_item_marker close" "$module_item_marker function" \
+    for marker in "${function_head_core[@]}" "${module_header_core[@]}" \
+        "$module_item_marker header" "$module_item_marker close" "$module_item_marker function" \
         'token-scan: selected nuis/ascii_identifier_span_v1' \
         'token-scan: selected nuis/ascii_symbol_v1 symbol' \
         'token-scan: selected nuis/ascii_symbol_v1 arrow' \
@@ -225,6 +238,41 @@ for source in tools/nuisc/components/*.ns; do
             }
         done
     fi
+    if [[ $name == module_headers ]]; then
+        for marker in "${module_header_seed[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing module header decision while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == function_heads ]]; then
+        for marker in "${function_head_seed[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing function head decision while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == nominal_heads ]]; then
+        for marker in "${nominal_head_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing nominal head decision while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == type_alias_heads ]]; then
+        for marker in "${type_alias_head_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing type alias head decision while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
+    if [[ $name == trait_declarations ]]; then
+        for marker in "${trait_markers[@]}"; do
+            grep -Fxq "$marker" "$native/log" || {
+                echo "missing trait declaration decision while manufacturing $name: $marker" >&2; exit 1;
+            }
+        done
+    fi
     if [[ $name == module_items ]]; then
         for marker in "${module_item_seed[@]}"; do
             grep -Fxq "$marker" "$native/log" || {
@@ -313,6 +361,8 @@ for source in tools/nuisc/components/*.ns; do
     echo "frontend-generations: $name: both seed calls cold, canonical handoff and LLVM identical"
     count=$((count + 1))
 done
+# shellcheck source=bootstrap/recovered-replay.sh
+source "$root/scripts/bootstrap/recovered-replay.sh"
 for gen in gen1 gen2; do
     echo "frontend-generations: verifying $gen applications against Rust stage0"
     if [[ $# == 0 ]]; then
@@ -321,7 +371,21 @@ for gen in gen1 gen2; do
     # Reuse the frozen compiler images only; every gate owns its cold caches.
     for gate in "$@"; do
         echo "frontend-generations: $gen $gate"
-        bash scripts/check-token-hex-bootstrap.sh "$work/stage0/nuisc" "$work/$gen/nuisc" "$gate"
+        if [[ $gate == --showcase-reload-replay-live ]]; then
+            check_recovered_replay "$work/stage0/nuisc" "$work/$gen/nuisc" "$work/$gen"
+            if [[ $gen == gen2 ]]; then
+                cmp "$work/gen1/recovered.pair" "$work/gen2/recovered.pair"
+                echo "frontend-generations: both recovered replay pairs match stage0 and each other"
+                echo "frontend-generations: continuous color/gray/mirror replay matched in both generations"
+                echo "frontend-generations: undo restored gray with a fourth independent completion in both generations"
+                echo "frontend-generations: undo and reflip matched through draw 3 and diverged at draw 4 in both generations"
+                echo "frontend-generations: both histories sampled the replacement and only reflip restored its mirror at Finish(6)"
+                echo "frontend-generations: rejected replacements kept the fifth assignment and undo history in both generations"
+                echo "frontend-generations: both histories sampled the third document after refusal through Finish(7)"
+            fi
+        else
+            bash scripts/check-token-hex-bootstrap.sh "$work/stage0/nuisc" "$work/$gen/nuisc" "$gate"
+        fi
     done
 done
 bash scripts/bootstrap/check-entry-snapshot.sh \
@@ -341,6 +405,23 @@ check_parser_tests() {
         return 1
     fi
     for test in parser_control_tests::if_value_requires_else_for_the_last_head_only \
+        parser_function_heads_tests::function_heads_hand_off_generics_without_consuming_parameters \
+        parser_function_heads_tests::declaration_metadata_and_attributes_stay_on_their_own_function \
+        parser_function_heads_tests::rejected_function_heads_keep_the_seed_diagnostic_cursor \
+        parser_nominal_heads_tests::nominal_heads_leave_the_brace_to_the_selected_body \
+        parser_nominal_heads_tests::adjacent_nominal_declarations_keep_attributes_bounds_and_payloads \
+        parser_nominal_heads_tests::rejected_nominal_heads_consume_only_the_offending_token \
+        parser_type_alias_heads_tests::alias_heads_keep_docs_bounds_and_the_unexpanded_target \
+        parser_type_alias_heads_tests::alias_target_owns_nested_paths_tuples_and_one_optional_suffix \
+        parser_type_alias_heads_tests::alias_errors_preserve_attribute_order_and_the_seed_cursor \
+        parser_traits_tests::trait_and_method_docs_preserve_the_ordered_signatures_and_defaults \
+        parser_traits_tests::trait_headers_keep_nested_types_and_the_next_declaration \
+        parser_traits_tests::trait_errors_preserve_precedence_and_the_seed_cursor \
+        parser_traits_tests::long_trait_lists_advance_iteratively_without_leaking_method_state \
+        parser_module_headers_tests::header_preserves_import_order_docs_and_the_first_body_token \
+        parser_module_headers_tests::adjacent_headers_have_independent_imports_and_preambles \
+        parser_module_headers_tests::rejected_headers_consume_only_the_original_offending_token \
+        parser_module_headers_tests::long_preambles_are_iterative_and_keep_source_order \
         parser_module_items_tests::mixed_members_keep_metadata_visibility_and_abi \
         parser_module_items_tests::preamble_and_body_end_at_their_own_boundaries \
         parser_module_items_tests::rejected_prefixes_leave_the_diagnostic_at_the_original_token \
@@ -367,6 +448,16 @@ check_parser_tests() {
         }
     done
     for test in parser_control_tests::candidate_control_matches_recursive_seed_tree_errors_and_cursor \
+        parser_function_heads_tests::candidate_function_heads_match_seed_ast_diagnostic_and_cursor \
+        parser_function_heads_native::tests::replies_cannot_skip_prefixes_names_or_delegate_twice \
+        parser_nominal_heads_tests::candidate_nominal_heads_match_seed_ast_diagnostic_and_cursor \
+        parser_nominal_heads_native::tests::replies_cannot_repeat_lists_or_cross_body_readers \
+        parser_type_alias_heads_tests::candidate_alias_heads_match_seed_ast_diagnostic_and_cursor \
+        parser_type_alias_heads_native::tests::replies_cannot_skip_attributes_repeat_lists_or_finish_without_a_target \
+        parser_traits_tests::candidate_traits_match_seed_ast_diagnostic_and_cursor \
+        parser_traits_native::tests::replies_cannot_skip_prefixes_types_or_cross_method_boundaries \
+        parser_module_headers_tests::candidate_headers_match_seed_ast_diagnostic_and_cursor \
+        parser_module_headers_native::tests::replies_cannot_skip_imports_steal_docs_or_reenter_preview \
         parser_module_items_tests::candidate_module_items_match_seed_selection_ast_error_and_cursor \
         parser_module_items_native::tests::replies_cannot_skip_prefixes_close_early_or_redirect_members \
         parser_primary_tests::candidate_primaries_match_the_seed_ast_diagnostic_and_cursor \
@@ -393,6 +484,9 @@ check_parser_tests() {
     grep '^test result: ok\.' "$log"
 }
 if [[ $parser_tests == 1 ]]; then
+    check_declaration_artifacts nominal_heads "$nominal_head_marker" 13 25 39 "${nominal_head_markers[@]}"
+    check_declaration_artifacts type_alias_heads "$type_alias_head_marker" 25 41 57 "${type_alias_head_markers[@]}"
+    check_declaration_artifacts trait_declarations "$trait_marker" 71 66 97 "${trait_markers[@]}"
     check_parser_tests stage0
     NUISC_TOKEN_HEX_STAGE0="$work/stage0/nuisc" check_parser_tests gen1
     NUISC_TOKEN_HEX_STAGE0="$work/gen1/nuisc" check_parser_tests gen2

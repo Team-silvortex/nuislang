@@ -35,6 +35,15 @@ def source_upload(src, stride, x0, y0, width, height, *, grid=DEFAULT_GRID):
     return bytes(upload)
 
 
+def mirror_rows(upload, *, grid=DEFAULT_GRID):
+    # Mirror sampled texels within each row, not source columns or RGBA bytes.
+    columns, rows = grid
+    stride = 4 * columns
+    assert columns > 0 and rows > 0 and len(upload) == stride * rows
+    return b"".join(upload[pos:pos + 4] for row in range(0, len(upload), stride)
+                    for pos in range(row + stride - 4, row - 1, -4))
+
+
 def preview_result(upload, *, threshold, grayscale=False, grid=DEFAULT_GRID):
     columns, rows = grid
     # This oracle covers exact integer display scales, independently on each axis.

@@ -1,0 +1,31 @@
+use cpu Scores;
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  struct Packet { value: i64 }
+
+  impl Steps for i64 {
+    fn advance(x: i64) -> i64 { x + 3 }
+    fn read(x: i64) -> i64 { x }
+    fn weight(x: i64) -> i64 { 100 }
+  }
+
+  impl Steps for Packet {
+    fn advance(x: Packet) -> Packet { Packet { value: x.value + 5 } }
+    fn read(x: Packet) -> i64 { x.value }
+  }
+
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let packet: Packet = Packet { value: n };
+    let scalar = Steps.total(n);
+    let record = Steps.total(packet);
+    let overridden = Steps.weight(n);
+    let inherited = Steps.weight(packet);
+    if scalar != n + 6 { return 1; }
+    if record != n + 10 { return 2; }
+    if overridden != 100 { return 3; }
+    if inherited != 5 { return 4; }
+    return scalar + record + overridden + inherited;
+  }
+}

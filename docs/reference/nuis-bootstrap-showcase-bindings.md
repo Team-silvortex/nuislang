@@ -63,7 +63,9 @@ advanced and Save wrote gray. These ticks identify the fresh run after the Cargo
 shader constants reproduced the 11/7 Metal asset, upload and all three outcomes above.
 Both CPU sources, cold handoffs and LLVM matched. Stage0 verified both manifests.
 For the separate [recovery and replay check](nuis-artifact-file-publication-v1.md#replaying-the-recovered-pair)
-use the same compiler pair with the stream growth flags.
+use the same compiler pair with the stream growth flags, or use the
+[three-compiler gate](nuis-bootstrap-token-hex.md#seed-the-next-generation) with
+`--showcase-reload-replay-live`.
 
 | Compiler | SHA-256 | Last Metal completion tick |
 | --- | --- | ---: |

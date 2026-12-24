@@ -1,0 +1,26 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  trait Read {}
+  trait Scale {}
+  trait Stable {}
+  impl Read for i64 {}
+  impl Scale for i64 {}
+  impl Stable for i64 {}
+
+  struct Entry<A, B> { item: A, offset: B }
+  type Scalar = i64;
+  /// Keep both inline and ordered predicate bounds on the public alias.
+  pub @doc("The comma in the tuple is not a predicate separator.")
+  type Reading<T: Read, U> where T: Scale + Stable, U: Stable = Entry<(T, U,), T>;
+  type Sample = Reading<i64, i64>;
+
+  fn main() -> i64 {
+    let n: Scalar = host_argv_count();
+    let reading: Sample = Entry<(i64, i64), i64> { item: (n + 2, n * 3), offset: n + 1 };
+    match reading.item {
+      (left, right) => { return left * 5 + right * 4 - reading.offset; }
+      _ => { return 99; }
+    }
+  }
+}

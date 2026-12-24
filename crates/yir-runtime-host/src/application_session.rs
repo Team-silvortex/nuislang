@@ -242,6 +242,29 @@ impl<'a> ApplicationSession<'a> {
         self.deliver_event(arguments, None, |_| true)
     }
 
+    /// Deliver a synchronous event against the current input or a candidate snapshot.
+    /// Replacement State is accepted on one presentation. The input is retained only
+    /// after delivery succeeds. The caller must stop on error, never retry effects.
+    pub fn deliver_input_event(
+        &mut self,
+        arguments: Vec<Value>,
+        replacement: Option<Box<[u8]>>,
+        deliver: impl FnOnce(&Value, &ExecutionTrace) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let Some(bytes) = replacement else {
+            let trace = self.event(arguments)?;
+            return deliver(self.state(), &trace);
+        };
+        yir_core::session_input_bytes::try_replacement(bytes, || {
+            let trace = self.replacement_event(arguments)?;
+            if trace.presented_frames.len() > 1 {
+                return Err("replacement event must present at most one frame".into());
+            }
+            deliver(self.state(), &trace)?;
+            Ok(!trace.presented_frames.is_empty())
+        })
+    }
+
     /// A staged document can replace scalar state only with its own single presentation.
     /// The trace still reaches the transport; effects are never retried or rolled back.
     pub(crate) fn replacement_event(

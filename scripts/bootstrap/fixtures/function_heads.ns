@@ -1,0 +1,28 @@
+mod cffi Main {
+  extern "c" fn host_stdout_write(text_handle: i64) -> i64;
+
+  /// Preserve the chosen type.
+  pub fn keep<T>(value: T) -> T { return value; }
+
+  test("declared test", timeout_ms=3000)
+  fn checked() -> i64 { return keep<i64>(17); }
+
+  benchmark("declared bench", warmup_iters=1, measure_iters=3)
+  fn measured() -> i64 { return keep<i64>(25); }
+
+  test() async fn async_checked() -> i64 { return checked(); }
+  benchmark() async fn async_measured() -> i64 { return measured(); }
+
+  @test("attribute test")
+  fn by_attribute() -> i64 { return 1; }
+
+  @benchmark("attribute bench")
+  fn bench_by_attribute() -> i64 { return 1; }
+
+  async fn main() -> i64 {
+    host_stdout_write(text_handle("F"));
+    let left = await async_checked();
+    let right = await async_measured();
+    return left + right + by_attribute() - bench_by_attribute();
+  }
+}

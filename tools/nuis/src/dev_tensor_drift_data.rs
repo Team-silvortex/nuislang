@@ -10,18 +10,28 @@ mod bootstrap_control;
 mod bootstrap_destructure;
 #[path = "dev_tensor_drift_data_bootstrap_frontend.rs"]
 mod bootstrap_frontend;
+#[path = "dev_tensor_drift_data_bootstrap_function_heads.rs"]
+mod bootstrap_function_heads;
 #[path = "dev_tensor_drift_data_bootstrap_links.rs"]
 mod bootstrap_links;
 #[path = "dev_tensor_drift_data_bootstrap_local_heads.rs"]
 mod bootstrap_local_heads;
+#[path = "dev_tensor_drift_data_bootstrap_module_headers.rs"]
+mod bootstrap_module_headers;
 #[path = "dev_tensor_drift_data_bootstrap_module_items.rs"]
 mod bootstrap_module_items;
+#[path = "dev_tensor_drift_data_bootstrap_nominal_heads.rs"]
+mod bootstrap_nominal_heads;
 #[path = "dev_tensor_drift_data_bootstrap_primary.rs"]
 mod bootstrap_primary;
 #[path = "dev_tensor_drift_data_bootstrap_simple.rs"]
 mod bootstrap_simple;
 #[path = "dev_tensor_drift_data_bootstrap_statement_entry.rs"]
 mod bootstrap_statement_entry;
+#[path = "dev_tensor_drift_data_bootstrap_trait_declarations.rs"]
+mod bootstrap_trait_declarations;
+#[path = "dev_tensor_drift_data_bootstrap_type_alias_heads.rs"]
+mod bootstrap_type_alias_heads;
 #[path = "dev_tensor_drift_data_core.rs"]
 mod core;
 #[path = "dev_tensor_drift_data_gamma.rs"]
@@ -101,6 +111,11 @@ pub(crate) fn dev_tensor_drift_checks() -> impl Iterator<Item = &'static DevTens
         .chain(bootstrap_statement_entry::CHECKS.iter())
         .chain(bootstrap_primary::CHECKS.iter())
         .chain(bootstrap_module_items::CHECKS.iter())
+        .chain(bootstrap_module_headers::CHECKS.iter())
+        .chain(bootstrap_function_heads::CHECKS.iter())
+        .chain(bootstrap_nominal_heads::CHECKS.iter())
+        .chain(bootstrap_type_alias_heads::CHECKS.iter())
+        .chain(bootstrap_trait_declarations::CHECKS.iter())
         .chain(runtime_current::DEV_TENSOR_RUNTIME_CURRENT_DRIFT_CHECKS.iter())
         .chain(runtime_bootstrap_reproducibility::DEV_TENSOR_RUNTIME_BOOTSTRAP_REPRODUCIBILITY_DRIFT_CHECKS.iter())
         .chain(runtime_bootstrap_evidence::DEV_TENSOR_RUNTIME_BOOTSTRAP_EVIDENCE_DRIFT_CHECKS.iter())

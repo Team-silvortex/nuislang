@@ -1,0 +1,87 @@
+/// Read the module header through its opening brace, one decision at a time.
+use cpu CpuWorker;
+/// Nonnegative atoms are complete packed words (zero for other names).
+/// Negative atoms: doc -1, previewed extern -2, semicolon -3, brace -4, other -5.
+mod cpu Main {
+  @export(name = "nuis_module_header_step_v1")
+  fn module_header_step_v1(previous: i64, atom: i64) -> i64 {
+    const leading_doc = 1;
+    const use_keyword = 2;
+    const use_domain = 3;
+    const use_unit = 4;
+    const use_end = 5;
+    const after_use_doc = 6;
+    const preview = 7;
+    const leading_extern = 8;
+    const trailing_doc = 9;
+    const mod_keyword = 10;
+    const domain_name = 11;
+    const unit_name = 12;
+    const open_body = 13;
+    const missing_name = 14;
+    const missing_semi = 15;
+    const missing_mod = 16;
+    const missing_open = 17;
+
+    const kw_use = 6648693;
+    const kw_mod = 6582125;
+    const kw_true = 1702195828;
+    const kw_false = 435728179558;
+
+    if atom < -5 { return -1; }
+    if atom == -2 && previous != preview && previous != leading_extern { return -1; }
+    if previous == 0 || previous == leading_doc {
+      if atom == -1 { return leading_doc; }
+      if atom == kw_use { return use_keyword; }
+      return preview;
+    }
+    if previous == use_end || previous == after_use_doc {
+      if atom == -1 { return after_use_doc; }
+      if previous == use_end && atom == kw_use { return use_keyword; }
+      return preview;
+    }
+
+    // After each extern, preview the *whole* next declaration before
+    // claiming its documentation. A decorated extern must diagnose itself.
+    if previous == preview || previous == leading_extern || previous == trailing_doc {
+      if atom == -2 { return leading_extern; }
+      if atom == -1 { return trailing_doc; }
+      if atom == kw_mod { return mod_keyword; }
+      return missing_mod;
+    }
+    if previous == use_unit {
+      if atom == -3 { return use_end; }
+      return missing_semi;
+    }
+    if previous == unit_name {
+      if atom == -4 { return open_body; }
+      return missing_open;
+    }
+
+    // As in other name positions, only boolean words are reserved.
+    if previous == use_keyword || previous == use_domain ||
+       previous == mod_keyword || previous == domain_name {
+      if atom < 0 || atom == kw_true || atom == kw_false { return missing_name; }
+      if previous == use_keyword { return use_domain; }
+      if previous == use_domain { return use_unit; }
+      if previous == mod_keyword { return domain_name; }
+      return unit_name;
+    }
+    return -1;
+  }
+
+  fn main() -> i64 {
+    let start = module_header_step_v1(0, -1);
+    let import_head = module_header_step_v1(start, 6648693);
+    if import_head != 2 { return 1; }
+    if module_header_step_v1(import_head, 1702195828) != 14 { return 2; }
+    if module_header_step_v1(5, 6648693) != 2 { return 3; }
+    if module_header_step_v1(6, 6648693) != 7 { return 4; }
+    if module_header_step_v1(7, -2) != 8 { return 5; }
+    if module_header_step_v1(8, -1) != 9 { return 6; }
+    if module_header_step_v1(9, 6582125) != 10 { return 7; }
+    if module_header_step_v1(12, -4) != 13 { return 8; }
+    if module_header_step_v1(13, -4) != -1 { return 9; }
+    return 0;
+  }
+}

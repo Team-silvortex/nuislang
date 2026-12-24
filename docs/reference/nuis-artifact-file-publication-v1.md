@@ -847,10 +847,44 @@ window still requires a live provider.
 
 The first redraw and Space must reproduce the two installed RGBA8 buffers
 byte for byte. G changes the filter without a new completion. The
-[paired check](../../scripts/native_slot_window.py) compares the draw node,
+[paired check](../../scripts/native_slot_replay.py) compares the draw node,
 resource and recorded ticks in order. Successful close requires an empty
 replay queue. A private copy with the color bytes in the second payload
-must fail identity checking before open. Both attempts preserve the installation.
+must fail identity checking before open. Conversely, opening the intact
+stream with the same-sized P6 from the first `Finish(1)` must succeed.
+Its upload differs, so the first dispatch must reject the arguments before
+frame 0.
+
+With the correct P6, omit G but still send Space. The two recorded draws
+must differ only in the uniform binding: storage identity, slot layout and
+draw geometry stay fixed. The first color frame must be delivered once.
+The second dispatch still requests color, so it must fail before taking
+the gray frame. No second delivery, new fence or successful close is valid.
+Reopen the same stream in a fresh session and restore G before Space.
+Both frames and their original completion ticks must match the first
+successful replay. No attempt may change the installed files.
+
+To isolate storage identity, keep G and insert F (horizontal flip)
+before Space. Neither edit may produce a frame. Materialize the same
+`nuis.compiled.artifact` in a separate directory for the Metal control.
+Do not copy an installation: its manifest identifies its original root.
+Check the YIR bytes before opening the control. Its first request must
+match the original exactly. For the second, compare every request field:
+only the storage digest may change. Check the actual uploaded bytes by
+reversing the order of complete RGBA texels within each sampled row,
+not the bytes within a pixel or the rows of the P6. Verify the rendered
+gray pixels independently. The same callbacks, YIR and input must replay
+this flipped recording successfully but reject the unflipped recording
+at the second dispatch, after only the original color delivery.
+The [second-draw test](../../crates/yir-runtime-host/src/provider_result_draw_tests.rs)
+checks that the gray payload stays queued, the original completion
+remains visible and the failed dispatch stages no new fence.
+
+The [host regression](../../crates/yir-runtime-host/src/provider_result_draw_tests.rs)
+changes just one bit of one pixel with the same slots, length and uniform.
+The queue must retain its head and emit no draw. Supplying the matching
+binding to that queue must still consume the head exactly once. This is a
+queue-level check, not a retry by the application.
 
 To read an existing capture independently, keep the manifest alongside its
 two payloads and the original `installed-0.rgba` and `installed-1.rgba` in
@@ -862,9 +896,619 @@ cargo run --locked -p nuis --example reload_replay -- \
   "$BUNDLE/nuis.runtime.provider-result-stream.toml" "$CAPTURES"
 ```
 
-Synthetic inputs can exercise this reader on Linux. The historical M2 run
-above predates the replay check. Acceptance still requires both compiler
-lanes to replay the publications from their own live recovery runs.
+With the **unflipped** recording, append one option after `"$CAPTURES"`:
+
+- `--skip-grayscale` changes the second uniform but keeps the upload.
+- `--flip-after-grayscale` keeps the gray uniform but mirrors the second upload.
+
+Expect exit 1, only `opened` and the original `frame 0` line on stdout,
+and `provider runtime result dispatch arguments mismatch` on stderr.
+Run the original command again without the flag. It must exit 0 after
+`opened`, `frame 0`, `frame 1` and `finished`. The failed session is
+terminal; recovery does not retry a draw inside it.
+
+**M2, 2026-12-23.** Run
+`bash scripts/check-frontend-generations.sh --showcase-reload-replay-live`
+with Metal and WindowServer. Stage0 ran once alongside each candidate.
+All four installations recovered from a failed stream commit (85), then
+published `Finish(2)` in place. Each offline replay reproduced both
+160x120 RGBA8 captures byte for byte, with the recorded draw site and
+completion ticks. The [gate](../../scripts/bootstrap/recovered-replay.sh)
+compared the 32x24 grid and ordered color (`0x324051f0e3b61a4f`) and gray
+(`0x507f2dfc525ceee4`) digests across runs, not the absolute clock values.
+Every lane rejected the damaged copy before open and the prior input at
+first dispatch. Linux synthetic tests do not require a live Metal provider.
+
+**Second-draw uniform check, M2, 2026-12-23.** All four recovered streams
+had the same storage upload for both draws. Only the slot 11 uniform
+changed. Omitting G returned exit 1 at dispatch 1 in every run. Each
+failed replay reported just the recorded color tick, never a duplicate,
+gray delivery or `finished`. A fresh replay with G restored returned 0,
+matched the original captures byte for byte and left the files intact.
+Ticks identify a delivery within its recording, not across runs.
+
+| Compiler | Skip G: only delivery | Reopen with G: color, gray |
+| --- | ---: | --- |
+| stage0 alongside gen1 | 8314321825520 | 8314321825520, 8314322569296 |
+| gen1 | 8315522074190 | 8315522074190, 8315522798197 |
+| stage0 alongside gen2 | 8348676873770 | 8348676873770, 8348677576910 |
+| gen2 | 8349878563543 | 8349878563543, 8349879255513 |
+
+**Second-draw storage check, M2, 2026-12-23.** The same independent
+gate ran G, F, Space against both recordings in all four installations.
+Each mirrored control published two draws and one `Finish(2)`; replay
+matched the installed mirrored gray frame (`0x04662bd929192b3c`).
+Against the original stream, the edit sequence returned 1 after color
+only. Omitting F on a fresh reader restored both original frames and
+ticks without changing either installation.
+
+**Shared-recording cross-check, M2, 2026-12-23.** In a separate run, the
+three cold builds (stage0, gen1 and gen2) produced byte-identical YIR.
+Each consumed the same two recordings from stage0. To reproduce, point
+the first argument of the replay command at each build's YIR in turn;
+keep the P6, the selected stream and its capture directory fixed.
+Use `--flip-after-grayscale` for G, F, Space and no flag for G, Space.
+
+| Recorded after color | Wrong sequence: only tick (exit 1) | Matching sequence on reopen (exit 0) |
+| --- | ---: | --- |
+| G, Space | 8411992978357 | 8411992978357, 8411994269490 |
+| G, F, Space | 8412885963133 | 8412885963133, 8412886739835 |
+
+All six mismatches reported `provider runtime result dispatch arguments mismatch`
+without a second delivery. All six fresh readers matched the corresponding
+installed frames and finished. Neither recording changed. The second
+requests had the same slot 11 uniform (`0xef2d37299df759e5`), but slot 7
+contained different permutations of the 768 texels: `0x2c18bdcae7e65451`
+versus `0xfcbb43c8fdb95471` (FNV-1a over 3072 bytes).
+
+The same cross-check also ran with an equal-luma P6. Each of its 93 rows
+had 98 pixels of RGB (150, 0, 0) followed by 99 of (0, 77, 0).
+The two 160x120 Metal gray captures matched in **all 76,800 bytes**
+(`0x20d9812348c4a177`). Their storage digests were `0x596d9b59b9424c25`
+and `0x710521cd43614c25`. All three readers still rejected both wrong
+sequences after color and accepted both correct sequences on reopen.
+This extra run uses the same recorded streams across generations, unlike
+the independent recovery gate. The desktop-free [fixture checks](../../scripts/tests/test_native_short_stream.py)
+exercise the equal-luma pair without claiming a hardware draw.
+
+## Continuous three-frame replay
+
+The same `--showcase-reload-replay-live` gate also records a complete edit
+sequence in **one** new native window. The recovered and flipped pairs
+above are controls, not inputs to the recording. The [window check](../../scripts/native_slot_window.py)
+requires one connection, dispatches 0, 1 and 2, then one `Finish(3)`
+and `Closed(3)`. G and F each acknowledge an edit without a delivery.
+The window assigns three images in order and saves the last.
+
+| Draw | Trigger | Slot 11 uniform | Slot 7 storage | Installed RGBA8 |
+| --- | --- | --- | --- | --- |
+| 0 | Initial color | `0xfcef8eef66b1afa9` | `0x2c18bdcae7e65451` | `0x324051f0e3b61a4f` |
+| 1 | G, Space | `0xef2d37299df759e5` | `0x2c18bdcae7e65451` | `0x507f2dfc525ceee4` |
+| 2 | F, Space | `0xef2d37299df759e5` | `0xfcbb43c8fdb95471` | `0x04662bd929192b3c` |
+
+These FNV-1a digests summarize the 197x93 P6 fixture. The check compares
+the actual 32x24 RGBA uploads, complete dispatch arguments and 160x120
+captures. Only the uniform may change at draw 1. Only the ordering of
+the stored texels may change at draw 2. The provider's three release
+records and physical completions must match the three committed payloads.
+Each tick must advance past the immediately preceding one.
+
+To replay a retained recording, keep its stream beside its three payloads
+and use the original P6 and `installed-0.rgba` through `installed-2.rgba`:
+
+```sh
+cargo run --locked -p nuis --example reload_replay -- \
+  "$BUNDLE/ns_nova_image_showcase.yir" "$INPUT_PPM" \
+  "$BUNDLE/nuis.runtime.provider-result-stream.toml" "$CAPTURES" --three-frames
+```
+
+The [consumer](../../tools/nuis/examples/reload_replay.rs) opens one
+read-only YIR session and sends the same edits and redraws. Expect
+`opened`, exactly three `frame` lines numbered 0 through 2, then
+`finished`. Each line names the recorded draw node, resource and
+completion tick. Offline close checks an empty queue; it does not submit
+another Metal draw or send a second live `Finish`.
+
+**Cross-generation replay, M2, 2026-12-23.** The stage0, gen1 and gen2
+builds produced byte-identical YIR. Each native application recorded both
+P6 fixtures. For each row below, keep the P6, committed stream and captures
+fixed and run the command above with each build's YIR in turn. All 18
+combinations matched the installed frames and the three recorded ticks.
+
+| P6 | Recorder | Color | Gray | Mirrored gray |
+| --- | --- | ---: | ---: | ---: |
+| Standard | stage0 | `8498312496292` | `8498313226842` | `8498313790750` |
+| Standard | gen1 | `8519296656997` | `8519297480082` | `8519298147880` |
+| Standard | gen2 | `8520685863745` | `8520686569800` | `8520687112730` |
+| Equal luma | stage0 | `8499670524963` | `8499671217195` | `8499671773259` |
+| Equal luma | gen1 | `8516547891745` | `8516548594286` | `8516549126766` |
+| Equal luma | gen2 | `8517915447374` | `8517916143357` | `8517916683948` |
+
+For the equal-luma P6 above, the final two captures were byte-identical
+but had different uploads and distinct completions. In all 18 combinations,
+omitting `--three-frames` stopped after two deliveries with one unconsumed
+frame. Using `--flip-after-grayscale` stopped after color with an argument
+mismatch. Both failures exited 1 without printing `finished`. Reopening
+with `--three-frames` reproduced the original output without modifying the
+recording.
+
+**Independent recoveries, M2, 2026-12-23.** The full gate also compared
+stage0 to gen1, then stage0 to gen2, after rolling back and retrying a
+two-frame publication. All four windows recorded the same three images
+and bindings. Each reader matched its own new clocks; comparisons
+between separate windows checked content, not absolute ticks.
+
+## Undo replay with a fresh clock
+
+The same `--showcase-reload-replay-live` gate records a separate **four-draw
+session** in one window. It does not append a frame to the three-draw control.
+The [Nuis callback](../../examples/projects/domains/ns_nova_image_showcase/main.ns)
+sends U to [PixelMagic](../../stdlib/pixelmagic/lib/preview_edits.ns) to consume
+the last undo entry, not to toggle F again. G, F and U acknowledge edits
+without drawing. Only the initial render and three Space keys deliver frames.
+
+| Draw | Action | Window assignment | Uniform 11 | Storage 7 |
+| --- | --- | ---: | --- | --- |
+| 0 | Open document in color | 1 | Color | Original |
+| 1 | G, Space | 2 | Gray | Original |
+| 2 | F, Space | 3 | Gray | Mirrored |
+| 3 | U, Space | 4 | Gray | Original |
+
+The [capture check](../../scripts/native_slot_window.py) compares draws 1
+and 3 by complete dispatch arguments, all 3,072 upload bytes and all 76,800
+installed RGBA8 bytes. Each draw must have a separate upload release,
+physical completion and indexed result. The window saves the last image.
+One connection carries dispatches 0 through 3, one `Finish(4)` and one
+`Closed(4)`. The last tick must be newer than **draw 2**, not merely different
+from the earlier gray tick.
+
+For read-only replay, keep all four result payloads beside their stream.
+The capture directory contains the four `installed-*.rgba` files and
+`responder-keys.txt`: the application character codes observed by the
+window, one decimal Unicode scalar per line (`71, 32, 70, 32, 85, 32` in
+this run). They are not physical keyboard positions. Run:
+
+```sh
+cargo run --locked -p nuis --example reload_replay -- \
+  "$BUNDLE/ns_nova_image_showcase.yir" "$INPUT_PPM" \
+  "$BUNDLE/nuis.runtime.provider-result-stream.toml" "$CAPTURES" --recorded-keys
+```
+
+This feeds the captured keys into one new reader. The key list is separate
+test evidence; the provider stream records draws, not keystrokes. A missing
+or malformed list must not select a preset. Replay must produce four ordered
+deliveries with their original ticks and close with an empty queue. It
+does not send a second live finish. To guard against a hard-coded replay,
+the gate first removes only U from a copy of the input log. Space still
+requests the fourth draw, but the mirrored storage disagrees with the
+recording. The reader exits 1 after three deliveries, without `finished`.
+The original files then replay in full. Using `--three-frames` instead
+leaves one unconsumed frame and exits 1, not a successful close.
+
+**Cross-generation replay, M2, 2026-12-23.** Three cold builds produced
+identical YIR. Each recorded both P6 fixtures. One runtime replayed the
+captured keys with each build's YIR against all six recordings (18 combinations).
+All four ticks matched in order. On the equal-luma image, draws 1, 2 and 3
+look identical but only draws 1 and 3 have equal bindings. On the standard
+image, both gray draws without a mirror had uniform 11 `0xef2d37299df759e5`,
+storage 7 `0x2c18bdcae7e65451` and installed RGBA8 `0x507f2dfc525ceee4`.
+
+| P6 | Recorder | Color | Gray | Mirrored gray | Restored gray |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Standard | stage0 | `8612760343575` | `8612761086849` | `8612761670424` | `8612762300687` |
+| Standard | gen1 | `8615137721188` | `8615139462858` | `8615140779416` | `8615142110019` |
+| Standard | gen2 | `8618337701077` | `8618338714330` | `8618339472496` | `8618340377393` |
+| Equal luma | stage0 | `8621336649264` | `8621337538154` | `8621338286158` | `8621339041837` |
+| Equal luma | gen1 | `8623236247163` | `8623236963070` | `8623237524876` | `8623238091017` |
+| Equal luma | gen2 | `8624940987683` | `8624941730568` | `8624942320360` | `8624942907991` |
+
+**Independent recoveries, M2, 2026-12-23.** Separately from this matrix,
+`bash scripts/check-frontend-generations.sh --showcase-reload-replay-live`
+paired stage0 with gen1, then stage0 with gen2. After each recovery, the
+gate materialized a fresh copy of the same standalone artifact for the
+edit sequences. All four windows reproduced the standard image sequence
+in one four-draw session each. Each reader matched its own four ticks;
+the comparison between windows required equal content, not equal clocks.
+
+**Invalid fourth result.** In a separate equal-luma recording, three
+test copies each changed a single field in draw 3 and used the corresponding
+stream checksum. Repeating draw 1's tick or using one tick before draw 2
+failed with a stale physical clock. Substituting draw 2's mirrored upload
+identity failed with a dispatch arguments mismatch. All three readers
+exited 1 after just the first three deliveries, without `finished`.
+Reopening the original delivered all four frames and ticks unchanged.
+Missing, empty and malformed key lists, including a surrogate code point
+or a missing last Space, failed before opening the replay session.
+
+To check the [replay queue and clocks](../../crates/yir-runtime-host/src/provider_result_draw_tests.rs)
+and the [recording assertions](../../scripts/tests/test_native_replay_sequence.py)
+without a display or Metal:
+
+```sh
+cargo test --locked -p yir-runtime-host --lib -- replay_undo_flip
+python3 -B -m unittest discover -s scripts/tests -p 'test_native_replay_sequence.py'
+```
+
+## Same frame, different history
+
+The fourth draw alone cannot tell whether U consumed an undo entry or F
+created a new one. The [Nuis window callback](../../examples/projects/domains/ns_nova_image_showcase/main.ns)
+passes both edits to [PixelMagic](../../stdlib/pixelmagic/lib/preview_edits.ns).
+Both windows start on the same 197x93 P6. Each letter below is followed
+by one Space. The letter changes state without presenting; Space redraws.
+
+| Draw index | Undo path | Second-flip path | Expected presentation |
+| ---: | --- | --- | --- |
+| 0 | Open | Open | Color |
+| 1 | G | G | Gray |
+| 2 | F | F | Mirrored gray |
+| 3 | U | F | Gray in both windows |
+| 4 | U | U | Gray after undo, mirrored gray after the second flip |
+
+At index 3 the undo path has no history left. The second flip saved
+the mirror, so U can restore it. The [native CPU fixture](../../scripts/bootstrap/fixtures/preview_edits/main.ns)
+checks the undo slot directly. The [window comparison](../../scripts/native_slot_history.py)
+checks complete dispatch arguments, 3,072 upload bytes and 76,800 installed
+RGBA8 bytes across both paths through index 3. At index 4 all three must
+equal draw 1 or draw 2, respectively. Uniform 11 stays gray. Only the
+second-flip path changes storage 7 on the last redraw. Even when nothing
+changes, the final Space must produce its own completion.
+
+Run the full recovery and replay check on Apple Silicon with a desktop:
+
+```sh
+bash scripts/check-frontend-generations.sh --showcase-reload-replay-live
+```
+
+Each path uses one live session from open to `Finish(5)`. The gate checks
+five worker sends, five upload releases, five indexed results with advancing
+Metal ticks, five ordered window assignments, one finish and one `Closed(5)`.
+The saved P6 must match the fifth assignment. The
+[recorder](../../scripts/native_slot_history.py) retains each committed stream
+and its five payloads before the next recording replaces them.
+The [replay check](../../scripts/native_slot_replay.py) swaps
+only the observed key logs in temporary copies. Both readers must deliver
+the first four frames with the **receiving stream's** original clocks,
+then exit 1 on a dispatch arguments mismatch without a fifth delivery or
+`finished`. Reopening with the matching keys must read all five, in order,
+without a live dispatch or a write to the recordings.
+
+The queue and capture checks also run without Metal:
+
+```sh
+cargo test --locked -p yir-runtime-host --lib -- replay_edit_history
+python3 -B -m unittest discover -s scripts/tests -p 'test_native_slot_history.py'
+```
+
+**Cross-generation replay, M2, 2026-12-23.** Stage0, gen1 and gen2 each
+compiled the Nuis edit fixture to native code (exit 0; identical AST,
+NIR, YIR and LLVM IR). Each showcase build recorded both paths on the
+standard P6 and the equal-luma P6. The six standard recordings below show
+why equal bindings do not imply the same completion. Ticks belong to the
+recording, not to the image or the compiler generation.
+
+| Recorder | Edits | Open | Gray | Mirror | Gray again | Last U |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| stage0 | G F U U | `8712821123462` | `8712821812287` | `8712822342309` | `8712822888947` | `8712823428898` |
+| stage0 | G F F U | `8713210241388` | `8713210943700` | `8713211493415` | `8713212041895` | `8713212590096` |
+| gen1 | G F U U | `8715431392830` | `8715432324915` | `8715433020931` | `8715433821176` | `8715435092618` |
+| gen1 | G F F U | `8715035932033` | `8715036685325` | `8715037292502` | `8715037894435` | `8715038583773` |
+| gen2 | G F U U | `8717173432640` | `8717174155491` | `8717174738049` | `8717175307219` | `8717175874714` |
+| gen2 | G F F U | `8717557775331` | `8717558738016` | `8717559490592` | `8717560341823` | `8717561100994` |
+
+All 12 live sessions closed once at `Finish(5)`. The 60 installed frames
+matched the committed payloads byte for byte. On the standard input, the
+last U kept `0x507f2dfc525ceee4` or restored `0x04662bd929192b3c`, respectively.
+On the equal-luma input, draws 1 through 4 all produced `0x20d9812348c4a177`.
+The two uploads still differed on the last draw.
+
+Each recording was read using all three builds' byte-identical showcase YIR
+with the same offline runtime. All 36 matching replays reproduced the five
+deliveries and their original ticks. All 36 crossed-key replays stopped after
+four deliveries, including when the fifth image looked identical. Restoring
+the keys required neither a new draw nor a change to the committed stream.
+
+**Separate installation recovery check.** The full gate above paired
+stage0 with gen1 and then stage0 with gen2. Each of the four recovered
+builds ran both histories from its standalone artifact on the standard
+input. All eight sessions matched the bindings and pixels above, closed
+once at `Finish(5)` and replayed their own five ticks. All 40 completions
+were distinct. These sessions are separate from the 36 cross-build replays.
+
+**Fifth-frame controls.** On both inputs, dropping just the last U still
+replayed the undo recording: the undo slot was already empty. On the
+second-flip path, the same omission left the upload unmirrored and the
+fifth dispatch failed. Dropping the final redraw left one unconsumed frame;
+an extra Space exhausted the stream without delivering a sixth. Substituting
+the third or fourth completion for the fifth in a copy with an updated
+stream checksum failed with a stale clock after four deliveries. Reopening
+the unmodified recordings reproduced all five ticks.
+
+## Replacing the Document Before Undo
+
+What should undo restore after a file change? The previous **filter**, not
+the previous **document**. Start each path in its own strict native
+`reload` window. Keep the window and provider connection open throughout.
+Frames below are one-based; the provider dispatch indices start at zero.
+
+| Frame | Consumed undo | Second flip | Expected source and appearance |
+| --- | --- | --- | --- |
+| 1 | Initial render | Initial render | 197x93 landscape, color |
+| 2 | G, Space | G, Space | Landscape, gray |
+| 3 | F, Space | F, Space | Landscape, mirrored gray |
+| 4 | U, Space | F, Space | Landscape, gray; only the second path still has an undo entry |
+| 5 | Open, Space | Open, Space | 93x197 portrait, gray |
+| 6 | U, Space | U, Space | Portrait, gray on the first path and mirrored gray on the second |
+
+Open stages bytes but sends no event. Event 1 draws the initial frame.
+Events 3, 5 and 7 are redraws. Event 8 is the Space that carries the
+replacement; event 9 is U with no draw. Event 10 is an ordinary Space
+with **no** attachment. This last draw tests retention of the accepted
+input, not just use of a temporary candidate. The close acknowledgement
+at 11 must leave exactly six window assignments.
+
+Run the three-generation gate on a Mac with WindowServer and Metal:
+
+```sh
+bash scripts/check-frontend-generations.sh --showcase-reload-replay-live
+```
+
+The [window check](../../scripts/native_slot_window.py) uses two P6s of
+54,977 bytes each. It checks every 32x24 slot-7 upload and 160x120
+installed image against [independent sampling](../../scripts/native_preview_pixels.py).
+The gray uniform at slot 11 stays fixed from frame 2 onwards. Only the
+storage field changes on replacement, and again on the final redraw
+of the second path. Equal pixels still require fresh completions.
+Require six dispatches, six upload releases, six increasing Metal clocks
+and a single `Finish(6)` / `Closed(6)`. Match the save to the last frame.
+
+**Replay inputs.** The AppKit probe records attachments only with
+`--capture-replacements` in file-backed `--check-keys` mode. It captures
+the actual bytes on the consuming Space, not a path to reopen. The
+[recorder](../../scripts/native_slot_history.py) checks those bytes and
+the observed responder codes, not just the requested key script.
+The input log belongs to the test capture, not the installed application
+or the provider stream. Keep the initial P6, the bundle YIR and a copy
+of the capture if running the [reader](../../tools/nuis/examples/reload_replay.rs)
+independently:
+
+```sh
+cargo run --locked -p nuis --example reload_replay -- \
+  "$BUNDLE/ns_nova_image_showcase.yir" "$INPUT_PPM" \
+  "$CAPTURES/nuis.runtime.provider-result-stream.toml" "$CAPTURES" --recorded-inputs
+```
+
+The capture includes the stream and six payloads, `installed-0.rgba`
+through `installed-5.rgba`, `responder-keys.txt`, `replacement-8.bin` and
+`replacements.tsv`. Each tab-separated row gives the event number, byte
+count and FNV-1a-64 identity. Events must increase and name a Space.
+Three columns require one presentation. A fourth column, the literal
+`no-frame`, records an observed [refusal](#replaying-a-refused-replacement).
+The reader checks the bounded snapshots before opening the session.
+The [shared delivery path](../../crates/yir-runtime-host/src/application_session.rs)
+keeps a replacement only after one presentation and successful delivery.
+This is synchronous input binding, not an asynchronous lifetime guarantee.
+
+Move the portrait away before replay. With `--recorded-keys` alone the
+old document reaches the fifth dispatch; reject before delivery. Swap
+only the keys between the captures while retaining their attachments:
+the first five deliveries must match, then the storage binding must fail.
+Neither mismatch may print `finished` or modify the recording. Reopen with
+the matching inputs and reproduce all six ticks without a live provider.
+
+**Three-build check, Apple M2, 2026-12-23.** Stage0, gen1 and gen2 each
+compiled the showcase with slots 11/7. Each standalone application
+recorded both paths on two input pairs. The 12 live windows closed once
+each at `Finish(6)`. All 72 completion ticks were distinct. For the
+standard pair, the last three physical completion ticks were:
+
+| Recorder | Edit before frame 4 | Frame 4 | Frame 5 | Frame 6 |
+| --- | --- | ---: | ---: | ---: |
+| stage0 | U | `8812783619514` | `8812784214832` | `8812784818975` |
+| stage0 | F | `8813208138090` | `8813209628621` | `8813211237393` |
+| gen1 | U | `8815843550040` | `8815844090477` | `8815844642337` |
+| gen1 | F | `8815446802806` | `8815447581069` | `8815448241550` |
+| gen2 | U | `8818346256311` | `8818346884333` | `8818347482887` |
+| gen2 | F | `8818787015758` | `8818787628587` | `8818788222261` |
+
+| Standard pair | Slot 7 upload | Installed RGBA8 |
+| --- | --- | --- |
+| Frame 4, both paths | `0x2c18bdcae7e65451` | `0x507f2dfc525ceee4` |
+| Frame 5, both paths; frame 6 if frame 4 used U | `0x708a9548f059f2dd` | `0x2ebd665697fa52b7` |
+| Frame 6 if frame 4 used F | `0x56ed83e75a7df6d5` | `0x041cad69f54fe77f` |
+
+The measured portrait attachment was `8 / 54977 / 0xc9861568af71d652`.
+Slot 11 stayed at `0xef2d37299df759e5` throughout the gray draws. Each
+installed frame matched its published payload byte for byte, and every
+save matched the RGB bytes from the sixth assignment.
+
+For a control where the readback cannot distinguish the documents, split
+each row at `floor(width / 2)`. Use RGB (150, 0, 0) and (0, 77, 0) in
+the landscape, (121, 0, 77) and (0, 48, 150) in the portrait. All four
+colors have the same weighted luma. Frames 2 through 6 all produced
+`0x20d9812348c4a177`, yet the portrait uploads were `0x7c06e59a586e1425`
+and `0x73e9a5b8a2b71425`, distinct from both landscape orientations.
+
+The same offline runtime read each recording with all three builds'
+byte-identical YIR. All 36 matching runs reproduced exactly six deliveries
+and their original clocks. All 36 key-only runs stopped after four;
+all 36 crossed-key runs stopped after five, even on equal-luma images.
+
+**Separate installation recovery check.** The full gate paired stage0
+with gen1, then stage0 with gen2. Each of the four restored applications
+ran both paths on the standard input. All eight sessions matched the
+uploads and pixels above, closed once at `Finish(6)` and replayed their
+own six ticks. These 48 ticks and the 72 from the independent recordings
+were all distinct. The gate also verified all 30 frontend components;
+the candidates still use the shared lowering and runtime.
+
+**Sixth-frame controls.** In private copies of each stream, give frame 6
+the completion tick of frame 4 or 5 and recompute the stream checksum.
+All 24 runs rejected the stale clock after exactly five deliveries.
+Restoring the original stream restored all six ticks. Omitting only the
+final U still worked on the consumed-undo path but failed after five
+deliveries on the second-flip path. Reattaching the same portrait on the
+last Space preserved both results. A changed, unsampled byte in the
+snapshot with the original manifest failed before open. A correctly
+identified landscape in place of the portrait failed after frame 4.
+
+### Replaying a Refused Replacement
+
+Repeat both histories above through the first portrait presentation.
+Then stage the original landscape **without its last RGB byte**. Deliver
+all 54,976 declared bytes on Space. The transport succeeds. PixelMagic
+rejects the incomplete image in the Nuis callback; this is not a short
+read on the wire, a provider failure or an instruction to skip an event.
+
+| Event | Input | What the window must observe |
+| ---: | --- | --- |
+| 8 | Space with the valid portrait | Fifth assignment, portrait gray |
+| 9 | Space with the truncated landscape | No frame. Save the still displayed fifth assignment now, before U. |
+| 10 | U | No frame. Consume only the edit still available on the second-flip path. |
+| 11 | Space without an attachment | Sixth assignment, portrait gray or mirrored portrait gray, with its own completion |
+| 12 | Close | One `Finish(6)` and one `Closed(6)`, no seventh draw |
+
+The [Nuis state test](../../tools/nuisc/tests/ns_nova_application_session/reload_history.rs)
+checks rejection both before and after accepting the portrait. It reads
+the candidate during the callback, then checks the accepted input's first
+and last sample, the full committed state, the undo slot and the previous
+completion witnesses. The [stream test](../../crates/yir-runtime-host/src/native_application_session/event_stream_commit_tests.rs)
+also checks that an attempted counter change on the refused event is
+discarded, while the following ordinary edit can commit without a frame.
+
+The test capture keeps both snapshots, including `replacement-9.bin`.
+For the standard pair the log contains these two tab-separated rows:
+
+```text
+8	54977	0xc9861568af71d652
+9	54976	0xf9ca5adc17699f0c	no-frame
+```
+
+The marker is an expectation, not a replay command. The reader calls
+`deliver_input_event` with the captured bytes. It emits
+`replacement-no-frame 9 5` between frames 4 and 5 (zero-based) only if
+no frame appeared and both state and completion witnesses stayed equal.
+The next draw must consume the sixth recorded result, not a synthetic
+completion for the refusal. Missing or changed bytes fail before open.
+
+Before opening a recorded-input session, require an installed image for
+the initial render and each Space except explicit refusals. Omitting the
+whole refusal row or just its marker would otherwise request seven draws
+from six captures. On the undo path the next two draws look identical:
+the bad Space could spend the last result and fail only on the next key.
+The full log must now fail **before any delivery**. This is a lower bound,
+not permission to drop an event or ignore an unconsumed provider result.
+
+Two controls exercise the callback rather than this count check. Mark the
+valid portrait as refused: fail after four deliveries. Or end the log on
+the bad Space and remove its marker: the six expected images exist, but
+the callback supplies no sixth frame. Fail after five. Neither control
+may print `finished`.
+
+**Apple M2, 2026-12-23.** Stage0, gen1 and gen2 each built and restored
+their own 11/7 application. Both edit histories ran on both the standard
+and equal-luma input pairs: 12 live windows, each with one connection,
+six dispatches, six releases and one `Finish(6)`. All 72 Metal completion
+ticks were distinct. Saving immediately after rejection reproduced the
+fifth image in all 12 windows. The sixth frame matched the corresponding
+uninterrupted history:
+
+| Input pair | Edit before frame 4 | Slot 7 on frame 6 | Installed RGBA on frame 6 |
+| --- | --- | --- | --- |
+| Standard | U | `0x708a9548f059f2dd` | `0x2ebd665697fa52b7` |
+| Standard | F | `0x56ed83e75a7df6d5` | `0x041cad69f54fe77f` |
+| Equal luma | U | `0x7c06e59a586e1425` | `0x20d9812348c4a177` |
+| Equal luma | F | `0x73e9a5b8a2b71425` | `0x20d9812348c4a177` |
+
+With both attachment paths moved away, the shared replay reader ran
+each capture against all three independently compiled YIR files. All
+36 matching replays preserved the six recorded ticks. Key-only replay
+stopped after four deliveries; crossing the histories stopped after the
+fifth and its no-frame acknowledgement. The last two rows show why the
+upload must be checked even when presentation bytes are identical.
+Offline replay reads the committed results; it does not dispatch Metal.
+
+Separately, the paired recovery gate above ran stage0 beside gen1 and
+again beside gen2. Each of those four windows recorded both histories
+with and without the bad input. In the eight refusal sessions, event 9
+retained assignment 5 and all six draws matched their clean controls.
+Their 48 physical ticks were distinct from each other and from the 72 in
+the independent matrix. The gate compared content across builds and
+checked clocks within each recording, not against another window's time.
+
+Run the input, queue and state checks without a GPU:
+
+```sh
+cargo test --locked -p nuis --example reload_replay
+cargo test --locked -p yir-runtime-host --lib -- replay_document_history replacement_redraw refused_redraw
+cargo test --locked -p nuisc --test ns_nova_application_session reload_history
+python3 -B -m unittest discover -s scripts/tests -p 'test_native_slot_documents.py'
+```
+
+### Third Document After Refusal
+
+Run `bash scripts/check-frontend-generations.sh --showcase-reload-replay-live`
+on a Metal host. Keep the same window, connection and edit history
+throughout each recording. The first four draws follow the [two histories](#same-frame-different-history):
+color, gray, mirrored gray, then gray via U or a second F. Both paths now
+look the same. The second F leaves a mirror to undo; U does not.
+
+| Event | Input | Delivered so far | Required effect |
+| --- | --- | ---: | --- |
+| 8 | Space with portrait | 5 | Commit the 93x197 document. |
+| 9 | Space with truncated landscape | 5 | Reject it. Save and verify the still-installed fifth image. |
+| 10 | Space with third P6 | 6 | Sample the new document, not the previous portrait. |
+| 11 | U | 6 | Consume the remaining edit if present. No draw. |
+| 12 | Space, no attachment | 7 | Sample the third image again. Mirror it only on the second-F path. |
+| 13 | Close | 7 | One `Finish(7)`, one close acknowledgement. |
+
+The two valid replacements have equal dimensions and byte lengths.
+For the standard input the second portrait uses the same RGB generator
+with each byte XORed by `0xa5`. The [capture](../../scripts/native_slot_history.py)
+appends `10`, `54977` and `0x9262d06aa27ea55b` as the third row of
+`replacements.tsv`. Event 9 keeps its own bytes and `no-frame` marker.
+On draw 6 only storage changes. Grayscale remains enabled in uniform 11.
+The 32x24 upload on binding 7, not just the 160x120 readback, must match
+the third document. Neither orientation of either earlier image is valid.
+
+**Apple M2, 2026-12-23.** Independent stage0, gen1 and gen2 builds each
+ran both histories on ordinary and equal-luma inputs. The twelve sessions
+produced 84 distinct physical completion ticks and 84 upload releases.
+Each retained save matched frame 5, and all seven installed frames per
+session matched their provider payloads. In the equal-luma control the
+third image uses RGB (92, 0, 154) and (63, 0, 231) on its left and right.
+
+| Input | Orientation | Slot 7 upload | Installed RGBA |
+| --- | --- | --- | --- |
+| Standard | Upright | `0x08336ad9744be22d` | `0xb4c12528d69bfd68` |
+| Standard | Mirrored | `0x62d21268761daacd` | `0x18b13aecc3fe5140` |
+| Equal luma | Upright | `0xde8eab2ec2ed7425` | `0x20d9812348c4a177` |
+| Equal luma | Mirrored | `0xf6f4f023e8447425` | `0x20d9812348c4a177` |
+
+After moving all three attachment paths, the shared reader replayed
+the captured inputs against each of the three YIR builds. All 36 runs
+reproduced their original seven ticks and the refusal. Replaying keys
+alone stops after four frames. Dropping just the third attachment or
+substituting the earlier portrait with its **correct** identity stops
+after five frames and `replacement-no-frame 9 5`. Swapping just the keys
+stops after six, even on identical gray pixels. None may print `finished`.
+The [queue tests](../../crates/yir-runtime-host/src/provider_result_draw_tests.rs)
+separately reject stale sixth or seventh clocks and verify that a wrong
+upload leaves the next recorded result unconsumed. Offline replay never
+dispatches a new Metal draw.
+
+The same 12 sessions were recorded again with the [function head reader](nuis-bootstrap-frontend-components.md#function-heads)
+in the candidates. On private copies of each result stream, replacing
+completion 6 with 5, or 7 with 5 or 6, and recomputing the stream checksum
+stopped the reader after 5, 6 and 6 deliveries respectively. All 36
+controls reported a stale clock, not a checksum error. Replaying the
+untouched streams then delivered all seven frames in each case.
+
+The two paired runs of the generation gate independently recorded
+eight seven-frame sessions (stage0 and one candidate, both histories,
+twice). Their 56 completion ticks were distinct from each other and
+from the 84 above. Count physical completions only: replay must return
+the recorded ticks, not manufacture another set.
 
 ## Regression Coverage
 

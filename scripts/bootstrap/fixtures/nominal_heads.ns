@@ -1,0 +1,41 @@
+mod cffi Main {
+  extern "c" fn host_argv_count() -> i64;
+
+  trait Sample {}
+  trait Scale {}
+  trait Offset {}
+  impl Sample for i64 {}
+  impl Scale for i64 {}
+  impl Offset for i64 {}
+
+  /// Preserve both parameter lists and the trailing predicate comma.
+  pub @doc("Two independent fields.")
+  struct Input<T: Sample, U> where T: Scale + Offset, U: Offset, {
+    pub value: T,
+    bias: U,
+  }
+
+  @doc("One adjustment per argument count.")
+  pub enum Change<T: Sample + Scale> where T: Offset {
+    Idle,
+    Add(T),
+    Multiply { delta: T, factor: i64 },
+  }
+
+  fn select(n: i64) -> Change<i64> {
+    if n == 1 { return Change.Idle; }
+    if n == 2 { return Change.Add(n + 7); }
+    return Change.Multiply { factor: 4, delta: n + 2 };
+  }
+
+  fn main() -> i64 {
+    let n: i64 = host_argv_count();
+    let input: Input<i64, i64> = Input<i64, i64> { value: 10 + n, bias: 2 * n };
+    let base: i64 = input.value + input.bias;
+    match select(n) {
+      Change.Idle => { return base; }
+      Change.Add(x) => { return base + x; }
+      Change.Multiply { delta: d, factor: f } => { return base + d * f; }
+    }
+  }
+}

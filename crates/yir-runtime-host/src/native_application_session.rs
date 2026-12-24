@@ -15,8 +15,8 @@ mod failure;
 mod frame_downlink;
 mod pipe_events;
 pub use entry::{
-    nuis_native_application_script_main, validate_native_application_script,
-    NativeSessionDescriptorV1,
+    nuis_native_application_script_main, snapshot_session_input,
+    validate_native_application_script, NativeSessionDescriptorV1,
 };
 
 pub type NativeScalarCallback = unsafe extern "C" fn(*const u64, u64, *mut u64, u64) -> i32;

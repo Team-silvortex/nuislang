@@ -1,0 +1,126 @@
+use crate::dev_tensor_drift::DevTensorDriftCheckSpec;
+
+pub(super) const CHECKS: &[DevTensorDriftCheckSpec] = &[
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-component",
+        path: "tools/nuisc/components/trait_declarations.ns",
+        required_patterns: &[
+            "fn trait_declaration_step_v1(previous: i64, atom: i64)",
+            "if atom == -7 { return private_method; }",
+            "if atom == kw_doc { return method_doc; }",
+            "if previous == open || previous == signature || previous == default_body",
+            "if previous == method_name { return parameters; }",
+            "if previous == arrow { return result_type; }",
+            "if atom == -1 { return default_body; }",
+            "if atom == -4 { return signature; }",
+            "fn twice(value: Self) -> Self { Step.advance(Step.advance(value)) }",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-registration",
+        path: "tools/nuisc/build.rs",
+        required_patterns: &[
+            r#""trait_declarations", "nuis_fn_trait_declaration_step_v1""#,
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-dispatch",
+        path: "tools/nuisc/src/frontend/parser.rs",
+        required_patterns: &[
+            "mod parser_traits;",
+            "mod parser_traits_native;",
+            "mod parser_traits_tests;",
+            "ModuleMember::Trait => traits.push(self.parse_trait_def()?),",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-reference",
+        path: "tools/nuisc/src/frontend/parser_traits.rs",
+        required_patterns: &[
+            "self.parse_reference_trait_declaration(&attributes)?;",
+            "self.parse_native_trait_declaration(&attributes)?;",
+            r#"self.ensure_doc_only_attributes("trait", attributes)?;"#,
+            "methods.push(self.parse_reference_trait_method_sig()?);",
+            r#"self.ensure_doc_only_attributes("trait method", &attributes)?;"#,
+            "self.parse_reference_param_list(')')?;",
+            "Some(self.parse_reference_type_ref()?)",
+            "Some(self.parse_block_with_tail_expr()?)",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-adapter",
+        path: "tools/nuisc/src/frontend/parser_traits_native.rs",
+        required_patterns: &[
+            "nuis_fn_trait_declaration_step_v1(previous as i64, input.atom())",
+            "let action = decode(previous, input, tag)?;",
+            "action = check_docs(action, attributes)?;",
+            "let mut action = step(Method, Input::Visibility(visibility))?;",
+            "action = check_docs(action, &attributes)?;",
+            "Parameters => params = Some(self.parse_function_params()?)",
+            "ResultType => return_type = Some(self.parse_type_ref()?)",
+            "DefaultBody => break Some(self.parse_block_with_tail_expr()?)",
+            "fn replies_cannot_skip_prefixes_types_or_cross_method_boundaries()",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-tests",
+        path: "tools/nuisc/src/frontend/parser_traits_tests.rs",
+        required_patterns: &[
+            "fn trait_and_method_docs_preserve_the_ordered_signatures_and_defaults()",
+            "fn trait_headers_keep_nested_types_and_the_next_declaration()",
+            "fn trait_errors_preserve_precedence_and_the_seed_cursor()",
+            "fn long_trait_lists_advance_iteratively_without_leaking_method_state()",
+            "fn candidate_traits_match_seed_ast_diagnostic_and_cursor()",
+            "assert_eq!(cases, 9392);",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-generation",
+        path: "scripts/check-frontend-generations.sh",
+        required_patterns: &[
+            r#""${trait_markers[@]}""#,
+            "missing trait declaration decision while manufacturing",
+            r#"check_declaration_artifacts trait_declarations "$trait_marker" 71 66 97"#,
+            "parser_traits_tests::candidate_traits_match_seed_ast_diagnostic_and_cursor",
+            "parser_traits_native::tests::replies_cannot_skip_prefixes_types_or_cross_method_boundaries",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-showcase",
+        path: "scripts/check-token-hex-bootstrap.sh",
+        required_patterns: &[
+            r#"check_trait_declarations "$1" "$2""#,
+            r#""${trait_core[@]}""#,
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-fixture",
+        path: "scripts/bootstrap/fixtures/trait_declarations.ns",
+        required_patterns: &[
+            "trait Score {",
+            "fn step(value: Self, offset: i64) -> Self;",
+            "let base = Score.step(value, 3);",
+            "fn observe(value: Self) {}",
+            "fn bonus(value: Self) -> i64 { 100 }",
+            "fn bonus(value: i64) -> i64 { value + 7 }",
+            "return Score.finish(inherited) + Score.bonus(n);",
+        ],
+    },
+    DevTensorDriftCheckSpec {
+        id: "bootstrap-seeded-trait-declarations-gate",
+        path: "scripts/bootstrap/trait-declarations.sh",
+        required_patterns: &[
+            "check_trait_diagnostics",
+            r#"compare_rejection "$1" "$2" "$5""#,
+            r#"trace_rejected_pattern "$2" "$trait_marker $3""#,
+            r#"check_list_program "$1" "$2" "$stem" 71 66 97 "${actions[@]}""#,
+            r#"check_frontend_dumps "$1" "$2" "$work/$stem.ns" "$stem" "${actions[@]}""#,
+            "let base: i64 = impl.Score.for.i64.step(value, 3)",
+            "return (value + 7)",
+            "62 matching syntax diagnostics and 18 matching semantic errors",
+            r#"check_imported_trait "$1" "$2""#,
+            "compare_handoffs \"$dir-stage0/out\" \"$dir-candidate/out\" trait_import",
+            "separate i64 and Packet implementations; exits 123/125/127",
+        ],
+    },
+];

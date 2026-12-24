@@ -11,6 +11,7 @@ mod event_stream;
 mod input;
 #[path = "input_file.rs"]
 mod input_file;
+pub use input_file::snapshot as snapshot_session_input;
 
 /// Frontdoors and the packaged host use the same typed, bounded script grammar.
 /// This admits arguments only; it never opens a session or resolves a provider.

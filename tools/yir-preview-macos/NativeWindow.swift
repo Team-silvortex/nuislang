@@ -215,13 +215,17 @@ enum NativeWindow {
         }
         let requireInitialFrame = tail.first == "--require-initial-frame"
         if requireInitialFrame { tail.removeFirst() }
-        var captures: [URL] = [], saveTargets: [URL] = [], drainCapture: URL?
-        while let flag = tail.first, ["--capture-installed", "--capture-drained", "--save-to"].contains(flag) {
+        var captures: [URL] = [], saveTargets: [URL] = [], drainCapture: URL?, replacements: URL?
+        while let flag = tail.first,
+              ["--capture-installed", "--capture-drained", "--capture-replacements", "--save-to"].contains(flag) {
             guard tail.count >= 2 else { exit(2) }
             let url = URL(fileURLWithPath: tail[1])
             if flag == "--capture-installed" {
                 guard !captures.contains(url) else { exit(2) }
                 captures.append(url)
+            } else if flag == "--capture-replacements" {
+                guard replacements == nil, !attachment.isEmpty else { exit(2) }
+                replacements = url
             } else if flag == "--save-to" {
                 saveTargets.append(url)
             } else {
@@ -230,6 +234,7 @@ enum NativeWindow {
             }
             tail.removeFirst(2)
         }
+        if replacements != nil && tail.first != "--check-keys" { exit(2) }
         let mode: InputMode
         switch tail {
         case ["--interactive"]: mode = .interactive
@@ -304,9 +309,9 @@ enum NativeWindow {
         } else if case .pendingCloseProbe(.replacement(let inputs, _)) = mode {
             guard saveTargets.count == 1, inputs.count + 1 < limit else { exit(2) }
         } else if !saveTargets.isEmpty { exit(2) }
-        let session = NativeWindowSession(child, input.fileHandleForWriting, reader, limit, mode, requireInitialFrame, !attachment.isEmpty,
-                                          WindowSink(captures: captures, drainCapture: drainCapture,
-                                                     saveTargets: saveTargets))
+        let session = NativeWindowSession(child, input.fileHandleForWriting, reader, limit, mode, requireInitialFrame,
+                                          !attachment.isEmpty, replacements,
+                                          WindowSink(captures: captures, drainCapture: drainCapture, saveTargets: saveTargets))
         do { try child.run() } catch { fputs("cannot start native session: \(error)\n", stderr); exit(1) }
         signal(SIGPIPE, SIG_IGN)
         session.start()

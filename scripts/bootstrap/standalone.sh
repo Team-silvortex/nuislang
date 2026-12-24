@@ -1,3 +1,35 @@
+check_scanners() {
+    local compiler=$1 input=$2 expected
+    shift 2
+    if ! NUISC_TRACE_TOKEN_HEX=1 "$compiler" check "$input" >"$work/check.log" 2>&1; then
+        cat "$work/check.log" >&2
+        return 1
+    fi
+    check_no_unselected_readers "$work/check.log"
+    for expected in "$@"; do
+        grep -Fxq "$expected" "$work/check.log" || { echo "missing during check: $expected" >&2; return 1; }
+    done
+    if grep -q '^token-handoff:' "$work/check.log"; then
+        echo "check unexpectedly ran the record writer" >&2
+        return 1
+    fi
+}
+
+check_rejection() {
+    local rc=0 source=${4:-$work/rejected.ns}
+    (unset NUISC_TRACE_TOKEN_HEX; "$1" check "$source") >"$2" 2>&1 || rc=$?
+    if [[ $rc -ne 1 ]]; then
+        echo "expected rejection (exit 1), got $rc for: $3" >&2
+        return 1
+    fi
+    grep -Fq "$3" "$2" || { cat "$2" >&2; return 1; }
+}
+compare_rejection() {
+    check_rejection "$1" "$work/reference.error" "$3" "${4:-}"
+    check_rejection "$2" "$work/candidate.error" "$3" "${4:-}"
+    cmp "$work/reference.error" "$work/candidate.error"
+}
+
 # Identical dumps are not enough: require the selected readers on each CLI path.
 check_frontend_dumps() {
     local seed=$1 candidate=$2 src=$3 stem=$4 stage expected log

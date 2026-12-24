@@ -7,16 +7,8 @@ import sys
 
 from native_batch_preview import preview_documents
 from native_crop_scenario import REPLACEMENT_SIZE, crop_scenario
-from native_preview_pixels import (check_preview_bindings, check_provider_frames, fnv1a64, pixels, ppm,
+from native_preview_pixels import (check_preview_bindings, check_provider_frames, fnv1a64, mirror_rows, pixels, ppm,
                                    preview_result, source_crop, source_upload)
-
-
-def mirror_rows(upload):
-    # Mirror the 32 sampled RGBA texels in each row, not the 30 source
-    # columns, the bytes within a texel, or the screen-space alpha stamp.
-    assert len(upload) == 32 * 24 * 4
-    return b"".join(upload[pos:pos + 4] for row in range(0, len(upload), 32 * 4)
-                    for pos in range(row + 31 * 4, row - 1, -4))
 
 
 def reopened_uploads(work, color_view, rejected):

@@ -11,6 +11,8 @@ mod native_outcome;
 mod native_packet_storage;
 #[path = "ns_nova_application_session/native_profile_reads.rs"]
 mod native_profile_reads;
+#[path = "ns_nova_application_session/reload_history.rs"]
+mod reload_history;
 #[path = "ns_nova_application_session/showcase_state.rs"]
 mod showcase_state;
 

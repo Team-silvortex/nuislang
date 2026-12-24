@@ -152,6 +152,25 @@ grayscale enabled. In the reverse order, undo must leave horizontal flip
 enabled in color. Neither sequence permits a second undo to reach the first edit.
 Turning the inherited flip off must create a new undo entry; consuming it
 restores flipped color without changing the threshold or cutoff.
+Starting instead from mirrored gray, turning flip off also saves the
+mirror. This differs from undoing the flip, which consumes the only slot.
+The [five-draw check](nuis-artifact-file-publication-v1.md#same-frame-different-history)
+observes that distinction in both the live window and read-only replay.
+The [six-draw check](nuis-artifact-file-publication-v1.md#replacing-the-document-before-undo)
+stages a portrait P6 after the fourth draw. Open alone does not advance
+the window. Space commits the new document; U changes only the filter
+history. The next Space must sample the portrait in both windows.
+Repeat with a [truncated replacement](nuis-artifact-file-publication-v1.md#replaying-a-refused-replacement)
+between the portrait and U. The window must acknowledge the Space but
+keep the fifth image installed. Save that image before the next edit;
+the sixth draw must match the same path without the bad input.
+The [seven-draw check](nuis-artifact-file-publication-v1.md#third-document-after-refusal)
+instead opens a third P6 before U. It has the same dimensions and byte
+count as the portrait but different source pixels. Space commits it
+on draw six. U + Space redraws that document without an attachment;
+the consumed-undo path stays gray, the second-flip path mirrors it.
+Check slot 7 independently of the readback and require one `Finish(7)`.
+
 The emitted LLVM and stage handoffs must agree. The window imports the same
 PixelMagic module. The live gate also relaunches each strict reload bundle
 without a window and sends edits before the only redraw. Its one Metal

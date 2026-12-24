@@ -1,0 +1,15 @@
+/// Before imports.
+use data FabricPlane;
+use cpu CpuWorker;
+/// After imports.
+pub extern "c" @host_symbol("argv.count") fn count() -> i64;
+pub extern "c" @host_symbol("stdout.write") fn emit(value: i64) -> i64;
+/// After externs.
+mod cffi Main {
+  /// Count through the preamble.
+  fn main() -> i64 {
+    let n: i64 = count();
+    let written: i64 = emit(text_handle("H"));
+    return n * 10 + written;
+  }
+}

@@ -4,7 +4,10 @@ use yir_core::{
     Operation, RenderPass, RenderPipeline, ResourceKind, SurfaceTarget, Viewport,
 };
 
-fn draw_fixture() -> (ProviderResultFrame, Node, Resource, ExecutionState) {
+fn draw_fixture(
+    sequence: usize,
+    rgba: [u8; 4],
+) -> (ProviderResultFrame, Node, Resource, ExecutionState) {
     let node = Node {
         name: "draw".to_owned(),
         resource: "gpu".to_owned(),
@@ -49,7 +52,7 @@ fn draw_fixture() -> (ProviderResultFrame, Node, Resource, ExecutionState) {
     let frame = ProviderResultFrame::from_ipc(
         &target,
         DispatchFrame {
-            sequence: 0,
+            sequence,
             arguments: yir_domain_shader::ShaderDrawArguments {
                 width: 1,
                 height: 1,
@@ -57,18 +60,18 @@ fn draw_fixture() -> (ProviderResultFrame, Node, Resource, ExecutionState) {
                 instance_count: 1,
             }
             .to_dispatch(),
-            request_id: "render".to_owned(),
+            request_id: format!("render-{sequence}"),
             provider_family: "test:device".to_owned(),
             element_type: "u8".to_owned(),
             layout: "image-2d-row-major:pixel-format=rgba8".to_owned(),
             shape: vec![1, 1],
             row_stride_bytes: 4,
-            payload: vec![1, 2, 3, 255],
+            payload: rgba.to_vec(),
             completion_wire: ProviderPhysicalCompletion::new(
                 "shader.clock.frame.v1",
                 "test.clock",
                 "test.fence",
-                1,
+                sequence as i64 + 1,
             )
             .unwrap()
             .to_wire(),
@@ -78,19 +81,18 @@ fn draw_fixture() -> (ProviderResultFrame, Node, Resource, ExecutionState) {
     (frame, node, resource, state)
 }
 
+fn replay_adapter(frames: Vec<ProviderResultFrame>) -> ProviderResultShaderMod {
+    let source = ProviderResultSource::Replay(ProviderResultQueue::new(frames).unwrap());
+    ProviderResultShaderMod {
+        projection: None,
+        state: Arc::new(Mutex::new(source)),
+        failures: FailureState::default(),
+    }
+}
+
 fn fixture() -> (ProviderResultShaderMod, Node, Resource, ExecutionState) {
-    let (frame, node, resource, state) = draw_fixture();
-    let source = ProviderResultSource::Replay(ProviderResultQueue::new(vec![frame]).unwrap());
-    (
-        ProviderResultShaderMod {
-            projection: None,
-            state: Arc::new(Mutex::new(source)),
-            failures: FailureState::default(),
-        },
-        node,
-        resource,
-        state,
-    )
+    let (frame, node, resource, state) = draw_fixture(0, [1, 2, 3, 255]);
+    (replay_adapter(vec![frame]), node, resource, state)
 }
 
 fn remaining(adapter: &ProviderResultShaderMod) -> usize {
@@ -103,7 +105,7 @@ fn remaining(adapter: &ProviderResultShaderMod) -> usize {
 
 #[test]
 fn replay_admits_the_whole_rgba8_pair_before_exposing_the_first_frame() {
-    let frame = || draw_fixture().0;
+    let frame = || draw_fixture(0, [1, 2, 3, 255]).0;
     assert!(ProviderResultQueue::new(vec![frame(), frame()]).is_ok());
     for (height, bytes) in [(1, 8), (2, 4), (usize::MAX, 4)] {
         let mut tail = frame();
@@ -356,6 +358,414 @@ fn replay_uniform_identity_is_checked_before_consuming_frame() {
         assert!(adapter.execute(&node, &resource, &mut state).is_err());
         assert_eq!(remaining(&adapter), 1);
         assert!(state.events.is_empty());
+    }
+}
+
+// Little-endian RGBA8: (150, 0, 0) and (0, 77, 0) have equal preview
+// luma. A mirror changes the upload even if the gray image is identical.
+const PREVIEW_ROW: [i64; 2] = [0xff00_0096, 0xff00_4d00];
+// A different document with the same luma: (121, 0, 77) and (0, 48, 150).
+const REPLACEMENT_ROW: [i64; 2] = [0xff4d_0079, 0xff96_3000];
+// The third image uses (92, 0, 154) and (63, 0, 231), again with equal luma.
+const THIRD_ROW: [i64; 2] = [0xff9a_005c, 0xffe7_003f];
+
+fn bind_preview(state: &mut ExecutionState, pixels: [i64; 2], grayscale: bool) {
+    use yir_core::{ShaderBinding, ShaderBindingSet};
+    let Value::RenderPass(pass) = state.expect_value("pass").unwrap() else {
+        unreachable!()
+    };
+    let mode = if grayscale { 4109.0 + 65536.0 } else { 4109.0 };
+    state.bind_value(
+        "bindings",
+        Value::BindingSet(ShaderBindingSet {
+            pipeline: pass.pipeline.clone(),
+            bindings: vec![
+                ShaderBinding {
+                    kind: "uniform_binding".into(),
+                    slot: 11,
+                    value: Box::new(Value::Tuple(
+                        [mode, 266.0, 134.0, 0.0].map(Value::F32).to_vec(),
+                    )),
+                },
+                ShaderBinding {
+                    kind: "storage_binding".into(),
+                    slot: 7,
+                    value: Box::new(Value::OwnedBytes(pixels.to_vec())),
+                },
+            ],
+        }),
+    );
+}
+
+fn recorded_arguments(
+    node: &Node,
+    resource: &Resource,
+    state: &ExecutionState,
+) -> DispatchArguments {
+    let recorded = yir_domain_shader::ShaderMod
+        .validate_draw_instanced(node, resource, state)
+        .unwrap()
+        .provider_arguments()
+        .unwrap();
+    // The stream contains upload identities, not the live upload bytes.
+    DispatchArguments::parse(&recorded.to_wire().unwrap()).unwrap()
+}
+
+#[test]
+fn replay_rejects_one_changed_storage_pixel_without_consuming_the_recorded_draw() {
+    let (mut frame, mut node, resource, mut state) = draw_fixture(0, [1, 2, 3, 255]);
+    node.op.args.push("bindings".into());
+    bind_preview(&mut state, PREVIEW_ROW, false);
+    frame.arguments = recorded_arguments(&node, &resource, &state);
+    let adapter = replay_adapter(vec![frame]);
+    bind_preview(&mut state, [PREVIEW_ROW[0], PREVIEW_ROW[1] ^ 1], false);
+    let error = adapter.execute(&node, &resource, &mut state).unwrap_err();
+    assert!(error.contains("dispatch arguments mismatch"), "{error}");
+    assert_eq!(remaining(&adapter), 1);
+    assert!(state.events.is_empty());
+
+    bind_preview(&mut state, PREVIEW_ROW, false);
+    state.begin_registered_provider_completion(&node).unwrap();
+    let value = adapter.execute(&node, &resource, &mut state).unwrap();
+    assert!(matches!(value, Value::Frame(_)));
+    assert_eq!(remaining(&adapter), 0);
+    assert_eq!(state.events.len(), 1);
+    state
+        .finish_registered_provider_completion(
+            adapter.provider_completion_registration(&node).unwrap(),
+            &node,
+        )
+        .unwrap();
+}
+
+fn rejected_second_draw(
+    pixels: [i64; 2],
+    grayscale: bool,
+) -> (DispatchArguments, DispatchArguments) {
+    let (mut color, mut node, resource, mut state) = draw_fixture(0, [1, 2, 3, 255]);
+    let gray_pixel = [210, 210, 210, 255];
+    let mut gray = draw_fixture(1, gray_pixel).0;
+    node.op.args.push("bindings".into());
+    bind_preview(&mut state, PREVIEW_ROW, true);
+    gray.arguments = recorded_arguments(&node, &resource, &state);
+    bind_preview(&mut state, PREVIEW_ROW, false);
+    color.arguments = recorded_arguments(&node, &resource, &state);
+    let adapter = replay_adapter(vec![color, gray]);
+    let registration = || adapter.provider_completion_registration(&node).unwrap();
+
+    state.begin_registered_provider_completion(&node).unwrap();
+    let Value::Frame(first) = adapter.execute(&node, &resource, &mut state).unwrap() else {
+        panic!("missing first color frame")
+    };
+    assert_eq!(first.rgba8, Some(vec![1, 2, 3, 255]));
+    let witness = state
+        .finish_registered_provider_completion(registration(), &node)
+        .unwrap();
+    assert_eq!(witness.physical_source_clock, Some(1));
+    assert_eq!(remaining(&adapter), 1);
+    assert_eq!(state.events.len(), 1);
+
+    // The second Space must not consume the gray frame or even stage a fence.
+    bind_preview(&mut state, pixels, grayscale);
+    let requested = recorded_arguments(&node, &resource, &state);
+    state.begin_registered_provider_completion(&node).unwrap();
+    let error = adapter.execute(&node, &resource, &mut state).unwrap_err();
+    assert!(error.contains("dispatch arguments mismatch"), "{error}");
+    assert!(state
+        .finish_registered_provider_completion(registration(), &node)
+        .unwrap_err()
+        .contains("requires physical fence evidence"));
+    assert_eq!(
+        state.provider_completion_witnesses().get(&node.name),
+        Some(&witness)
+    );
+    assert_eq!(state.events.len(), 1);
+    let source = adapter.state.lock().unwrap();
+    let ProviderResultSource::Replay(queue) = &*source else {
+        unreachable!()
+    };
+    assert_eq!(queue.frames.len(), 1);
+    assert_eq!(queue.frames[0].payload, gray_pixel);
+    assert_eq!(queue.frames[0].completion.source_clock, 2);
+    (queue.frames[0].arguments.clone(), requested)
+}
+
+#[test]
+fn replay_skipping_grayscale_preserves_the_second_frame_and_first_completion() {
+    let (recorded, requested) = rejected_second_draw(PREVIEW_ROW, false);
+    assert_eq!(recorded.uploads, requested.uploads);
+    assert_ne!(recorded.resources, requested.resources);
+}
+
+#[test]
+fn replay_flipping_after_grayscale_rejects_only_the_changed_storage_identity() {
+    let [left, right] = PREVIEW_ROW;
+    let (mut recorded, requested) = rejected_second_draw([right, left], true);
+    assert_eq!(
+        recorded.resources["fragment.uniform.11"],
+        requested.resources["fragment.uniform.11"]
+    );
+    // Normalizing just the digest must account for the entire difference.
+    let storage = recorded.uploads.get_mut("fragment.storage.7").unwrap();
+    let flipped = &requested.uploads["fragment.storage.7"];
+    assert_ne!(storage.content_hash, flipped.content_hash);
+    storage.content_hash.clone_from(&flipped.content_hash);
+    assert_eq!(recorded, requested);
+}
+
+fn replay_preview_prefix(
+    clocks: &[i64],
+    draws: usize,
+) -> (ProviderResultShaderMod, Node, Resource, ExecutionState) {
+    replay_preview_history(clocks, draws, &[])
+}
+
+fn replay_preview_history(
+    clocks: &[i64],
+    draws: usize,
+    gray_tail: &[[i64; 2]],
+) -> (ProviderResultShaderMod, Node, Resource, ExecutionState) {
+    let (_, mut node, resource, mut state) = draw_fixture(0, [0; 4]);
+    node.op.args.push("bindings".into());
+    let [left, right] = PREVIEW_ROW;
+    // Mirror changes only the upload. Undo repeats both the gray bindings
+    // and the readback, but must still consume a separate completion.
+    let gray_pixel = [210, 210, 210, 255];
+    let mut steps = vec![
+        (PREVIEW_ROW, false, [105, 255, 255, 255]),
+        (PREVIEW_ROW, true, gray_pixel),
+        ([right, left], true, gray_pixel),
+        (PREVIEW_ROW, true, gray_pixel),
+    ];
+    assert_eq!(clocks.len().saturating_sub(steps.len()), gray_tail.len());
+    steps.extend(gray_tail.iter().map(|&row| (row, true, gray_pixel)));
+    let steps = &steps[..clocks.len()];
+    assert!(draws <= steps.len());
+    let mut frames = Vec::new();
+    for (i, &(pixels, gray, rgba)) in steps.iter().enumerate() {
+        bind_preview(&mut state, pixels, gray);
+        let mut frame = draw_fixture(i, rgba).0;
+        frame.request_id = "reload".into();
+        frame.arguments = recorded_arguments(&node, &resource, &state);
+        frame.completion.source_clock = clocks[i];
+        frame.completion_wire = frame.completion.to_wire();
+        frames.push(frame);
+    }
+    if frames.len() >= 4 {
+        assert_eq!(frames[3].arguments, frames[1].arguments);
+        assert_eq!(frames[3].payload, frames[1].payload);
+    }
+    if let Some(&row) = gray_tail.first() {
+        assert_eq!(frames[4].payload, frames[3].payload);
+        for (i, pixels) in [(1, PREVIEW_ROW), (2, [right, left])] {
+            assert_eq!(frames[4].arguments == frames[i].arguments, row == pixels);
+        }
+    }
+    let adapter = replay_adapter(frames);
+    for (i, &(pixels, gray, rgba)) in steps.iter().take(draws).enumerate() {
+        bind_preview(&mut state, pixels, gray);
+        let registration = adapter.provider_completion_registration(&node).unwrap();
+        state.begin_registered_provider_completion(&node).unwrap();
+        let Value::Frame(frame) = adapter.execute(&node, &resource, &mut state).unwrap() else {
+            panic!("missing delivery at {i}")
+        };
+        assert_eq!(frame.rgba8, Some(rgba.to_vec()));
+        let witness = state
+            .finish_registered_provider_completion(registration, &node)
+            .unwrap();
+        assert_eq!(witness.completion_clock, (i + 1) as i64);
+        assert_eq!(witness.clock_domain, "shader.clock.frame.v1");
+        assert_eq!(
+            witness.physical_source_clock_domain.as_deref(),
+            Some("test.clock")
+        );
+        assert_eq!(witness.physical_fence_source.as_deref(), Some("test.fence"));
+        assert_eq!(witness.physical_source_clock, Some(clocks[i]));
+        assert_eq!(state.events.len(), i + 1);
+        assert_eq!(remaining(&adapter), steps.len() - i - 1);
+    }
+    (adapter, node, resource, state)
+}
+
+#[test]
+fn replay_color_gray_mirror_consumes_three_distinct_completions() {
+    let (adapter, ..) = replay_preview_prefix(&[41, 47, 83], 3);
+    finish_provider_source(&adapter.state).unwrap();
+}
+
+#[test]
+fn replay_color_gray_mirror_rejects_close_before_the_third_delivery() {
+    let (adapter, ..) = replay_preview_prefix(&[41, 47, 83], 2);
+    let error = finish_provider_source(&adapter.state).unwrap_err();
+    assert!(error.contains("retained 1 unconsumed frame"), "{error}");
+    assert_eq!(remaining(&adapter), 1);
+}
+
+#[test]
+fn replay_undo_flip_delivers_repeated_gray_with_its_own_completion() {
+    let (adapter, ..) = replay_preview_prefix(&[41, 47, 83, 109], 4);
+    finish_provider_source(&adapter.state).unwrap();
+}
+
+#[test]
+fn replay_undo_flip_missing_edit_preserves_the_fourth_draw() {
+    let (adapter, node, resource, mut state) = replay_preview_prefix(&[41, 47, 83, 109], 3);
+    // No U event: the mirrored upload is still bound at the next Space.
+    state.begin_registered_provider_completion(&node).unwrap();
+    let error = adapter.execute(&node, &resource, &mut state).unwrap_err();
+    assert!(error.contains("dispatch arguments mismatch"), "{error}");
+    state.abort_registered_provider_completion(&node);
+    assert_eq!(state.events.len(), 3);
+    assert_eq!(remaining(&adapter), 1);
+    assert!(finish_provider_source(&adapter.state).is_err());
+}
+
+fn check_stale_preview_fence(clocks: &[i64], gray_tail: &[[i64; 2]]) {
+    let (&stale, valid) = clocks.split_last().unwrap();
+    let (adapter, node, resource, mut state) =
+        replay_preview_history(clocks, valid.len(), gray_tail);
+    let upload = gray_tail.last().copied().unwrap_or(PREVIEW_ROW);
+    let previous = state.provider_completion_witnesses()[&node.name].clone();
+    assert_eq!(previous.physical_source_clock, valid.last().copied());
+    bind_preview(&mut state, upload, true);
+    let registration = adapter.provider_completion_registration(&node).unwrap();
+    state.begin_registered_provider_completion(&node).unwrap();
+    adapter.execute(&node, &resource, &mut state).unwrap();
+    let error = state
+        .finish_registered_provider_completion(registration, &node)
+        .unwrap_err();
+    assert!(
+        error.contains(&format!("clock {stale} is stale")),
+        "{error}"
+    );
+    assert_eq!(state.provider_completion_witnesses()[&node.name], previous);
+}
+
+#[test]
+fn replay_undo_flip_cannot_commit_the_earlier_gray_fence() {
+    // The last committed fence is the mirror's, not the last identical gray draw's.
+    for stale in [47, 82, 83] {
+        check_stale_preview_fence(&[41, 47, 83, stale], &[]);
+    }
+}
+
+#[test]
+fn replay_edit_history_cannot_reuse_the_mirror_or_fourth_fence() {
+    let [left, right] = PREVIEW_ROW;
+    for final_upload in [PREVIEW_ROW, [right, left]] {
+        for stale in [83, 109] {
+            check_stale_preview_fence(&[41, 47, 83, 109, stale], &[final_upload]);
+        }
+    }
+}
+
+#[test]
+fn replay_edit_history_consumes_five_fences_even_with_equal_gray_pixels() {
+    let [left, right] = PREVIEW_ROW;
+    for final_upload in [PREVIEW_ROW, [right, left]] {
+        let (adapter, ..) = replay_preview_history(&[41, 47, 83, 109, 110], 5, &[final_upload]);
+        finish_provider_source(&adapter.state).unwrap();
+    }
+}
+
+fn rejected_preview_step(
+    clocks: &[i64],
+    draws: usize,
+    gray_tail: &[[i64; 2]],
+    requested: [i64; 2],
+) -> (ProviderResultShaderMod, ExecutionState) {
+    let (adapter, node, resource, mut state) = replay_preview_history(clocks, draws, gray_tail);
+    let previous = state.provider_completion_witnesses()[&node.name].clone();
+    bind_preview(&mut state, requested, true);
+    state.begin_registered_provider_completion(&node).unwrap();
+    let error = adapter.execute(&node, &resource, &mut state).unwrap_err();
+    assert!(error.contains("dispatch arguments mismatch"), "{error}");
+    state.abort_registered_provider_completion(&node);
+    assert_eq!(state.provider_completion_witnesses()[&node.name], previous);
+    (adapter, state)
+}
+
+#[test]
+fn replay_edit_history_crossed_upload_cannot_consume_the_fifth_result() {
+    let [left, right] = PREVIEW_ROW;
+    let mirror = [right, left];
+    for (recorded, requested) in [(PREVIEW_ROW, mirror), (mirror, PREVIEW_ROW)] {
+        let (adapter, state) =
+            rejected_preview_step(&[41, 47, 83, 109, 110], 4, &[recorded], requested);
+        assert_eq!(state.events.len(), 4);
+        assert_eq!(remaining(&adapter), 1);
+        let error = finish_provider_source(&adapter.state).unwrap_err();
+        assert!(error.contains("retained 1 unconsumed frame"), "{error}");
+    }
+}
+
+#[test]
+fn replay_document_history_requires_fresh_fences_even_on_identical_gray_frames() {
+    let [left, right] = REPLACEMENT_ROW;
+    for last in [REPLACEMENT_ROW, [right, left]] {
+        let tail = [REPLACEMENT_ROW, last];
+        let (adapter, ..) = replay_preview_history(&[41, 47, 83, 109, 110, 111], 6, &tail);
+        finish_provider_source(&adapter.state).unwrap();
+        for stale in [109, 110] {
+            check_stale_preview_fence(&[41, 47, 83, 109, 110, stale], &tail);
+        }
+    }
+}
+
+#[test]
+fn replay_document_history_rejects_old_or_crossed_storage_before_consumption() {
+    let [a, b] = PREVIEW_ROW;
+    let [x, y] = REPLACEMENT_ROW;
+    let clocks = [41, 47, 83, 109, 110, 111];
+    for (last, crossed) in [([x, y], [y, x]), ([y, x], [x, y])] {
+        let tail = [REPLACEMENT_ROW, last];
+        for (draws, requested) in [
+            (4, [a, b]),
+            (4, [b, a]),
+            (5, [a, b]),
+            (5, [b, a]),
+            (5, crossed),
+        ] {
+            let (adapter, state) = rejected_preview_step(&clocks, draws, &tail, requested);
+            assert_eq!(state.events.len(), draws);
+            assert_eq!(remaining(&adapter), clocks.len() - draws);
+            assert!(finish_provider_source(&adapter.state).is_err());
+        }
+    }
+}
+
+#[test]
+fn replay_document_history_third_image_requires_fresh_sixth_and_seventh_completions() {
+    // The refused attachment after draw five supplies no result or clock.
+    let [left, right] = THIRD_ROW;
+    for last in [THIRD_ROW, [right, left]] {
+        let tail = [REPLACEMENT_ROW, THIRD_ROW, last];
+        let (adapter, ..) = replay_preview_history(&[41, 47, 83, 109, 110, 111, 112], 7, &tail);
+        finish_provider_source(&adapter.state).unwrap();
+        check_stale_preview_fence(&[41, 47, 83, 109, 110, 110], &tail[..2]);
+        for stale in [110, 111] {
+            check_stale_preview_fence(&[41, 47, 83, 109, 110, 111, stale], &tail);
+        }
+    }
+}
+
+#[test]
+fn replay_document_history_third_image_rejects_stale_or_crossed_uploads_without_dequeue() {
+    let [a, b] = PREVIEW_ROW;
+    let [x, y] = REPLACEMENT_ROW;
+    let [u, v] = THIRD_ROW;
+    let clocks = [41, 47, 83, 109, 110, 111, 112];
+    for last in [[u, v], [v, u]] {
+        let tail = [REPLACEMENT_ROW, THIRD_ROW, last];
+        for (draws, expected) in [(5, THIRD_ROW), (6, last)] {
+            let [left, right] = expected;
+            for wrong in [[a, b], [b, a], [x, y], [y, x], [right, left]] {
+                let (adapter, state) = rejected_preview_step(&clocks, draws, &tail, wrong);
+                assert_eq!(state.events.len(), draws);
+                assert_eq!(remaining(&adapter), clocks.len() - draws);
+                assert!(finish_provider_source(&adapter.state).is_err());
+            }
+        }
     }
 }
 

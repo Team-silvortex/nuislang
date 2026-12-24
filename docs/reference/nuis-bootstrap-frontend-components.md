@@ -1107,6 +1107,543 @@ The CLI check also rejects a shadowing `bool` passed to an `i64` parameter,
 an unknown argument and an extra argument. These are checks on shared
 lowering, not another Nuis parser component.
 
+## Module headers
+
+[`module_headers.ns`](../../tools/nuisc/components/module_headers.ns) decides how
+one module starts, through the opening `{`. Both single-source and device
+compilation use this entry. The [adapter](../../tools/nuisc/src/frontend/parser_module_headers_native.rs)
+validates each request before moving the cursor. The production candidate
+does not contain the Rust reference header reader.
+
+| Position | Ownership and boundary |
+| --- | --- |
+| Leading text | Collect module doc comments. Read each contiguous `use domain Unit;` in source order, including repeats. |
+| After imports | Doc comments here belong to the module and end the import run. A later `use` is not another import. |
+| Extern preamble | Ask the [member preview](#module-member-dispatch) about the entire prefix before each `extern`. The existing reader owns visibility, ABI, interface methods and host bindings. |
+| Before `mod` | Once the preview stops, collect remaining module docs, then require `mod domain Unit {`. Leave the first body token, including its docs, untouched. |
+
+For example, `///` before the first extern belongs to the module. Between
+two externs it decorates the second declaration, so the existing restriction
+on attributes before `extern` still rejects it. Explicit `@doc(...)` is not
+a module doc comment. The header checks names, not NuStar registration:
+`use` and `mod` are valid in name positions, but `true` and `false` are not.
+
+`module_header_step_v1` consumes a previous action and a word or token tag.
+The only non-consuming request is the preamble preview. Invalid transitions
+fail without a fallback. For a missing name, semicolon, `mod` or opening
+brace the host uses the same diagnostic reader as stage0: consume a bad
+token once, or leave the cursor at EOF. The [outer parser](../../tools/nuisc/src/frontend/parser.rs)
+still requires EOF for one module and starts a fresh header for each
+adjacent module in a device source.
+
+The [tests](../../tools/nuisc/src/frontend/parser_module_headers_tests.rs)
+compare 3,840 combinations per candidate, including AST or diagnostic,
+cursor and parser modes. An independent stress case uses 2,048 imports
+and 6,144 doc comments. The [CLI check](../../scripts/bootstrap/module-headers.sh)
+compares 16 rejections and all 13 successful actions on a
+[program](../../scripts/bootstrap/fixtures/module_headers.ns) with two
+imports and two preamble calls. The program writes `H` once and returns
+`10 * argc + bytes_written` (11, 21 or 31). The [device check](../../scripts/bootstrap/check-link-execution.sh)
+also requires header and import traces for the three adjacent modules in
+[`device_chain.ns`](../../examples/device_chain.ns). A missing semicolon or
+a doc comment splitting the CPU imports fails in the header; a duplicate
+import reaches device validation. Each rejected update must preserve the
+previous NSB byte for byte. Only then are the sources removed and the
+committed image run with three inputs.
+
+On Apple Silicon (2026-12-23), two runs with the same toolchain and
+debug information disabled also produced byte-identical gen1 and gen2
+`nuisc` executables. The Rust reference header reader was present in
+stage0 only; both candidates linked `nuis_fn_module_header_step_v1`.
+This local observation is not a binary reproducibility requirement.
+Both candidates still link a Rust compiler shell and use the same
+downstream lowering and code generation.
+
+## Function heads
+
+After [member dispatch](#module-member-dispatch), the host reads visibility
+and attributes. [`function_heads.ns`](../../tools/nuisc/components/function_heads.ns)
+then drives a module function declaration up to its parameter list:
+
+```ns
+test("case") async fn check() -> i64 { return 17; }
+benchmark() async fn measure() -> i64 { return 25; }
+pub fn keep<T>(value: T) -> T { return value; }
+```
+
+The component selects a single optional `test(...)` or `benchmark(...)`,
+optional `async`, mandatory `fn` and name, then requests generic parameters
+or stops. Each step takes the previous action and two little-endian word
+chunks. Checking **both** chunks distinguishes the nine-byte `benchmark`
+from `benchmar` and `benchmarking`. In name position only `true` and
+`false` are reserved. The [adapter](../../tools/nuisc/src/frontend/parser_function_heads_native.rs)
+checks each reply against the original token before consuming it. Invalid
+replies are errors, not permission to retry the Rust reader.
+
+The order matters. A retired bare prefix leaves the next token untouched.
+A mixed prefix, even after `async`, leaves the conflicting keyword unread.
+A missing `fn` or identifier consumes one offending token but never advances
+past EOF. The generic list must parse **before** checking conflicts with
+`@test` or `@benchmark`; those conflicts must precede the parameter list.
+Neither the extern reader nor trait or impl method heads use this entry.
+Rust still parses the contents of the two metadata calls, normalizes
+attributes, owns the cursor and assembles the AST. Generic and parameter
+lists use their existing readers.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_function_heads_tests.rs)
+compare 5,760 inputs per candidate, including diagnostics, cursor and
+parser modes. The [CLI gate](../../scripts/bootstrap/function-heads.sh)
+checks 24 rejections and all 11 successful actions across `check`, AST,
+NIR and YIR dumps and cold compilation. The [fixture](../../scripts/bootstrap/fixtures/function_heads.ns)
+preserves explicit labels and iteration counts, uses function names for
+empty labels, calls a generic identity and awaits both declared functions.
+It must write exactly `F` and return 42. These are ordinary calls, not a
+timing measurement. A separate `inspect-benchmarks` comparison requires
+three discoverable entries in source order with the expected labels,
+async flags and iteration counts.
+
+To exercise the language runners, build `nuis` with the **same predecessor**
+as `nuisc`. Swapping a `nuisc` on PATH does not replace the frontend linked
+into `nuis`. From the repository root, repeat with `NUISC_TOKEN_HEX_STAGE0`
+unset, then with the [frozen stage0 and first candidate](nuis-bootstrap-token-hex.md#reproduce-or-roll-back)
+in turn:
+
+```sh
+fixture=scripts/bootstrap/fixtures/function_heads.ns
+NUISC_TRACE_TOKEN_HEX=1 cargo run --locked -j1 -p nuis --bin nuis -- test "$fixture"
+NUISC_TRACE_TOKEN_HEX=1 cargo run --locked -j1 -p nuis --bin nuis -- bench "$fixture"
+```
+
+Each runner executed three entries on all three builds. Each candidate
+reported the 11 successful `function_head_step_v1` actions on both commands;
+stage0 reported none. Compare discovery and execution, not benchmark timings.
+
+On Apple Silicon, the production stage0 contained the reference function
+head reader. Both generated candidates linked `nuis_fn_function_head_step_v1`
+instead. A Rust reference remains available inside the test harness only.
+The two candidate binaries matched byte for byte with the same toolchain
+and no debug information; that is a local observation, not an ABI guarantee.
+
+As a regression check, the pre-migration compiler, updated stage0 and both
+candidates ran `dump-ast` separately on each of 1,612 repository `.ns`
+files. The streams and exit codes agreed: 1,070 ASTs and 542 rejections.
+These are not 542 failed tests: this includes negative fixtures and
+multi-module inputs passed to a single-module command. The device-chain
+gate checks the latter through their real compilation path.
+
+**Local macOS arm64 check, 2026-12-23.** The generation gate compared
+all 31 cold component handoffs. Each build also produced an attested
+stage1 component. The parser and frontend rows below are subsets of
+the library suite, not additional tests.
+
+| Suite | Stage0 passed | Gen1 passed | Gen2 passed | Failed / ignored per build |
+| --- | ---: | ---: | ---: | ---: |
+| Parser | 120 | 173 | 173 | 0 / 0 |
+| Frontend | 1,098 | 1,155 | 1,155 | 0 / 0 |
+| Full `nuisc --lib` | 4,038 | 4,095 | 4,095 | 15 / 12 |
+| Serial `nuis --bin nuis` | 382 | 382 | 382 | 3 / 0 |
+
+An independent build of `fa8cfd26` reproduced the same failure names
+and diagnostics after normalizing paths, thread IDs and build timings.
+The [focused integration selection](../versioning/nuis-beta-0.20.0-release-checklist.md)
+also matched the baseline in all three builds: four state and ten task
+failures. These checks do not cover every workspace integration test.
+
+## Nominal heads
+
+The [module selector](#module-member-dispatch) has picked a `struct` or
+`enum`. [`nominal_heads.ns`](../../tools/nuisc/components/nominal_heads.ns)
+then decides when to take the keyword and name, read a generic list,
+read a `where` clause and enter the field or variant reader. Each optional
+list can occur once and in that order. A valid opening brace stays at the
+cursor for the existing body reader.
+
+```nuis
+struct Input<T: Sample, U> where T: Scale + Offset, U: Offset, {
+  pub value: T,
+  bias: U,
+}
+enum Change<T: Sample + Scale> where T: Offset {
+  Idle, Add(T), Multiply { delta: T, factor: i64 },
+}
+```
+
+For example, the comma before the opening brace is legal after the last
+predicate. A comma before `>` in the declaration parameter list is not.
+`where` in the name position is an identifier; `true` and `false` are not.
+The existing [generic](#generic-and-tuple-lists) and [predicate](#signature-lists)
+readers consume complete lists, including nested type references.
+
+The [host adapter](../../tools/nuisc/src/frontend/parser_nominal_heads_native.rs)
+passes a kind, previous action and a single token to `nominal_head_step_v1`.
+A short ASCII word fits in one little-endian integer; other words use zero.
+The symbols `<` and `{` use -1 and -2, other tokens and EOF use -3.
+The adapter checks replies against the original token and kind. It rejects
+skipped or repeated lists and a request to read fields as variants or vice
+versa. A source error uses the existing keyword, identifier or brace
+diagnostic, consuming the offending token but not advancing past EOF.
+Visibility, attributes, cursor movement, AST allocation, trait checking
+and lowering remain in the Rust host.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_nominal_heads_tests.rs)
+compare 4,992 complete declarations per candidate with the reference
+path, including errors, final cursor, struct literal mode and expression
+depth. The [CLI check](../../scripts/bootstrap/nominal-heads.sh) requires
+32 matching syntax errors and eight bound errors, including invalid
+instantiations of each declaration kind. It compares AST, NIR, YIR, docs
+and LLVM, and checks the predicates on the synthesized record variant.
+Both the component's own declarations and the [fixture](../../scripts/bootstrap/fixtures/nominal_heads.ns)
+must trigger all ten successful actions. The strict image and window
+projects must trigger the six keyword, name and body decisions.
+
+For the fixture, the argument count `n` includes the program name. The
+two struct fields sum to `10 + 3*n`. With zero, one or two extra arguments,
+the unit, tuple and record variants add 0, 9 and 20 respectively. Require
+exit codes **13, 25, 39**, not just agreement between compilers.
+
+```sh
+cargo test --locked -p nuisc --lib -- parser_nominal_heads --test-threads=1
+bash scripts/check-frontend-generations.sh --parser-tests
+```
+
+The [artifact check](../../scripts/bootstrap/declaration-artifacts.sh) in
+`--parser-tests` uses the three frozen `nuisc` binaries as both producers
+and readers. Each compiles the component and the fixture with a fresh
+cache. The check moves the source, output tree and cache aside. Each
+reader gets only `nuis.compiled.artifact` in a new directory. That gives
+**18 handoffs**: two programs times three producers times three readers.
+
+Each reader verifies and unpacks the artifact, checks the relocated
+manifest, then compares the restored executable to its own producer's
+original. Freshly unpacked files must not be executable. Only after the
+byte comparison does the check set the owner's execute bit on the test
+copy. The component self-check must exit 0, and the fixture must reproduce
+all three results without stdout. This checks local artifact compatibility,
+not a stable distribution ABI.
+
+In a separate check with `nuis` built from each matching predecessor,
+both `check` and cold `build` emitted the ten decisions per candidate
+and none on stage0. The executable bytes agreed across builds. The only
+different NART section was `build_manifest_toml`: generation time, cache
+key and cache root. All 18 producer/reader pairs also worked with these
+CLI-built artifacts. Plain `nuis run-artifact` ran the component self-check
+via the host binary and exited 0. The fixture intentionally exits 13 with
+no extra arguments: the wrapper reports `Some(13)` and exits 1. Run the
+fixture executable directly to check its numeric results. The JSON
+readiness report alone is not evidence of execution.
+
+**Local macOS arm64 comparison, 2026-12-24.** The pre-migration build
+was a separate copy of the 31-component working tree, not the last
+release. On the same 1,614 repository `.ns` inputs, that build, the updated
+stage0 and both candidates agreed on exit code, stdout and stderr. The
+only path adjustment was the repository prefix of the same byte-identical
+Nustar index in the unregistered `mock-device/scale.ns` diagnostic.
+
+| Single-file command | Accepted | Rejected |
+| --- | ---: | ---: |
+| `dump-ast` | 1,072 | 542 |
+| `dump-nir` | 1,072 | 542 |
+| `dump-yir` | 1,072 | 542 |
+| `inspect-docs --json` | 1,548 | 66 |
+
+These counts include negative fixtures and single files taken out of their
+projects; they are not project build success rates. All 32 component
+handoffs were cold with matching LLVM. Stage0 contained the reference
+head reader; both candidates linked `nuis_fn_nominal_head_step_v1` instead
+and matched byte for byte on this host without debug information.
+
+The parser and frontend results are subsets of the library suite.
+Failures and ignored tests are counts for each build, not totals.
+
+| Suite | Stage0 passed | Gen1 passed | Gen2 passed | Failed / ignored per build |
+| --- | ---: | ---: | ---: | ---: |
+| Parser | 123 | 178 | 178 | 0 / 0 |
+| Frontend | 1,101 | 1,160 | 1,160 | 0 / 0 |
+| Full `nuisc --lib` | 4,041 | 4,100 | 4,100 | 15 / 12 |
+| Serial `nuis --bin nuis` | 382 | 382 | 382 | 3 / 0 |
+| Native control flow | 76 | 76 | 76 | 0 / 0 |
+| Memory compilation | 71 | 71 | 71 | 0 / 0 |
+| Focused bootstrap, state and task tests | 23 | 23 | 23 | 14 / 0 |
+
+The 15 library failures, three CLI failures and four state plus ten task
+failures matched the pre-migration build's failing tests and diagnostics
+after normalizing local paths, thread IDs and build timings. This is not a
+green workspace run. Each build also produced the attested stage1 component.
+The separate live image and window checks on Apple Silicon matched
+the first frame (`93b89f8a81019ec7`), retained it without a second delivery
+on close and drained the second draw with one return per buffer slot.
+These results do not cover other hosts or move NIR or YIR lowering out
+of stage0.
+
+## Type alias heads
+
+The [module member selector](#module-member-dispatch) recognizes the
+declaration. [`type_alias_heads.ns`](../../tools/nuisc/components/type_alias_heads.ns)
+then owns its order from `type` to `;`. For example, in the
+[executable fixture](../../scripts/bootstrap/fixtures/type_alias_heads.ns):
+
+```nuis
+/// Keep both inline and ordered predicate bounds on the public alias.
+pub @doc("The comma in the tuple is not a predicate separator.")
+type Reading<T: Read, U> where T: Scale + Stable, U: Stable = Entry<(T, U,), T>;
+type Sample = Reading<i64, i64>;
+```
+
+The host reads the visibility and attribute syntax first. The candidate
+calls `type_alias_head_step_v1(previous, atom)` for each decision:
+
+1. Require `type` and an alias name. As in stage0, `where` can be a name;
+   `true` and `false` cannot.
+2. Visit the parsed attribute names in source order. Accept only `doc`,
+   including `///`. A malformed name wins over an unsupported attribute;
+   an unsupported attribute wins over a broken generic list.
+3. Delegate an optional generic list and an optional `where` clause once
+   each, in order. A trailing predicate comma before `=` is not the
+   trailing comma allowed before a nominal body.
+4. Consume `=`, delegate exactly one [type reference](#type-references)
+   even at EOF, and require `;`. For `type X = ;` the type reader must
+   diagnose a missing target, not a missing terminator.
+
+The [adapter](../../tools/nuisc/src/frontend/parser_type_alias_heads_native.rs)
+packs short ASCII words into one little-endian integer. Zero represents
+other words, not EOF. Negative atoms distinguish `<`, `=`, `;`, other
+tokens or EOF, and the end of the attribute list. The adapter checks the
+reply against the original input and previous action before advancing.
+An invalid reply fails rather than retrying the [Rust reader](../../tools/nuisc/src/frontend/parser_type_alias_heads.rs).
+Rust still moves the cursor, allocates the AST, expands aliases, checks
+constraints and lowers the program. This private interface is not a new
+language ABI.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_type_alias_heads_tests.rs)
+compare 6,288 cases per candidate: the AST or exact error, final cursor,
+struct literal mode and expression depth. The [CLI check](../../scripts/bootstrap/type-alias-heads.sh)
+compares 40 syntax and 12 semantic rejections. A bad name or unsupported
+attribute must not invoke a type or signature reader. A broken generic
+list, predicate or target must reach the corresponding reader. The semantic
+cases have a complete entry point and finish parsing the alias before failing on bounds,
+arity or a cycle. The component and fixture must both trigger the nine
+successful actions. Check the two doc strings on `Reading` in source
+order. The image and window projects require the six actions for a
+plain alias, not artificial bounds or documentation.
+
+Check that `Sample` still names `Reading<i64, i64>` in the AST. In NIR
+both the alias target and the local binding expand to
+`Entry<Tuple<i64, i64>, i64>`. For argument count `n` including the
+program name, the fixture computes `5*(n+2) + 4*(3*n) - (n+1)`. Require
+**25, 41, 57** with zero, one and two extra arguments, and empty stdout.
+The [artifact check](../../scripts/bootstrap/declaration-artifacts.sh)
+repeats these results and the component self-check (exit 0) for all nine
+producer/reader pairs: 18 handoffs in addition to the 18 nominal ones.
+
+```sh
+cargo test --locked -p nuisc --lib -- parser_type_alias_heads --test-threads=1
+bash scripts/check-frontend-generations.sh --parser-tests
+```
+
+**Local macOS arm64 comparison, 2026-12-24.** Both seeds built all 33
+components cold with matching canonical handoffs and LLVM. The three
+parser runs passed 126, 183 and 183 tests. The stage0 binary had the
+reference alias reader. Both candidates linked
+`nuis_fn_type_alias_head_step_v1` instead and were byte-identical in this
+debug-info-free build.
+
+On 1,616 repository `.ns` inputs, a separate copy of the 32-component
+working tree, the updated stage0 and both candidates agreed on exit
+status, stdout and stderr. Only the path prefix of the same Nustar index
+in the unregistered `mock-device/scale.ns` diagnostic was normalized.
+Each of `dump-ast`, `dump-nir` and `dump-yir` accepted 1,074 files and
+rejected 542. `inspect-docs --json` accepted 1,550 and rejected 66.
+These single-file results include negative and project-only inputs.
+
+Two additional local probes used fresh build directories, not shared
+cache hits. They are not part of the permanent fixture counts:
+
+- With 4,097 alternating `///` and `@doc` attributes on one alias, all
+  four compilers retained every document string in order, left the next
+  alias its own docs and returned 47. A late unsupported attribute still
+  beat malformed generics, but not an invalid name.
+- A CPU module exported `Reading<T: Read> where T: Weigh = Cell<T>`.
+  A second module imported it and returned 36/43/50. Instantiating it
+  with `bool`, which implemented only `Read`, failed on `Weigh` in all
+  four compilers.
+
+The separate `nuis` front door also exercised all nine actions during
+`check` and cold `build` on each candidate, and none on stage0. Both
+programs worked across all nine producer/reader pairs. A lone artifact
+passes `nuis verify-artifact`, but `nuis run-artifact` still needs the
+unpacked sibling binary. After `nuisc unpack-artifact`, manifest and
+byte checks and setting the execute bit on the test copy, the component
+ran with exit 0. The wrapper reported the fixture's intentional
+`Some(25)` as a nonzero status. Running the restored fixture directly
+gave 25/41/57. These CLI checks are separate from the 36 scripted handoffs.
+
+Both live candidate comparisons matched stage0 on the strict image and
+window paths. The first frame was `93b89f8a81019ec7`. During close, the
+second draw drained without another delivery and the window closed once.
+These checks do not establish portability to other hosts.
+
+The parser and frontend counts are subsets of the library suite. The
+last column is per build, not a sum across compilers.
+
+| Suite | Stage0 passed | Gen1 passed | Gen2 passed | Failed / ignored per build |
+| --- | ---: | ---: | ---: | ---: |
+| Frontend | 1,104 | 1,165 | 1,165 | 0 / 0 |
+| Full `nuisc --lib` | 4,044 | 4,105 | 4,105 | 15 / 12 |
+| Serial `nuis --bin nuis` | 382 | 382 | 382 | 3 / 0 |
+| Native control flow | 76 | 76 | 76 | 0 / 0 |
+| Memory compilation | 71 | 71 | 71 | 0 / 0 |
+| Focused bootstrap, state and task tests | 23 | 23 | 23 | 14 / 0 |
+
+Each build also passed the stage1 attestation and eight entry checks.
+The 15 library failures, three CLI failures, four state failures and ten
+task failures matched targeted reruns on the pre-migration working tree
+by test name and diagnostic after removing local paths, thread IDs and
+timings. This is a comparison against known failures, not a green suite.
+
+## Trait declarations
+
+The [member selector](#module-member-dispatch) dispatches a trait.
+[`trait_declarations.ns`](../../tools/nuisc/components/trait_declarations.ns)
+then determines the header and method order, through the closing brace.
+For example:
+
+```nuis
+pub trait Score {
+  /// Required signature.
+  fn step(value: Self, offset: i64) -> Self;
+  fn score(value: Self, fast: bool) -> Self {
+    let base = Score.step(value, 3);
+    if fast { Score.step(base, 5) } else { Score.step(base, 11) }
+  }
+  fn observe(value: Self) {}
+}
+```
+
+The host reads visibility and the syntax of attributes. The Nuis component
+uses the resulting prefix and the next token to make these decisions:
+
+1. Read `trait` and its name before checking the doc-only policy. Accept
+   `///` and `@doc`, then require the opening brace.
+2. At the start of the list and after **each completed method**, either
+   consume the closing brace or start another method. A dangling doc
+   still needs a method. EOF here keeps stage0's missing-`fn` error.
+3. Check method visibility before accepting any doc attributes. An
+   independent `pub` is invalid. Require `fn`, a name and the existing
+   [parameter reader](#signature-lists). After `->`, delegate one
+   [type reference](#type-references), even when the target is absent.
+4. A semicolon leaves the body absent. An opening brace delegates to
+   the [function block reader](#block-bodies), including implicit returns.
+   An empty default body is present and empty, not a required method.
+   Neither case consumes the next member or a following declaration.
+
+The [adapter](../../tools/nuisc/src/frontend/parser_traits_native.rs) checks
+each reply against the original token, visibility or attribute before
+applying it. The list advances iteratively. Invalid replies cannot skip a
+prefix, reinterpret a return type as a body or end the list mid-signature.
+The [Rust reference reader](../../tools/nuisc/src/frontend/parser_traits.rs)
+is for stage0 and differential tests, not a retry path. The host still
+owns cursor movement, AST allocation, `impl` parsing, trait coherence,
+default method specialization and lowering.
+
+The [parser tests](../../tools/nuisc/src/frontend/parser_traits_tests.rs)
+compare 9,392 cases per candidate (AST or exact error, cursor, struct
+literal mode and expression depth). A separate list alternates signatures
+and empty bodies over 4,097 documented methods. The [CLI check](../../scripts/bootstrap/trait-declarations.sh)
+compares 62 syntax and 18 semantic errors, including wrong arity **inside**
+a default body. The component and fixture must both exercise all 17 success
+actions. Strict image and window projects must exercise 14, without
+depending on the presence of docs or a default method.
+
+In the [fixture](../../scripts/bootstrap/fixtures/trait_declarations.ns),
+`n` includes the program name. The implementation provides
+`step(v, k) = 2*v + k`, inherits `score`, overrides `bonus` with `n + 7` instead of
+`100`, and provides `finish(v) = 3*v`. The second step adds 5 for `n == 2`
+and 11 otherwise. Require **71, 66, 97** for zero, one and two additional
+arguments, with no output. Check ordered docs and the unexpanded methods in
+the AST, then the concrete `impl.Score.for.i64.score` calls in NIR.
+
+The [import project](../../scripts/bootstrap/fixtures/trait_import/nuis.toml)
+declares [`Steps` in a CPU module](../../scripts/bootstrap/fixtures/trait_import/scores.ns)
+and implements it for both `i64` and `Packet` in the
+[entry module](../../scripts/bootstrap/fixtures/trait_import/main.ns).
+Only the dependency contains a trait, so require all 17 parser actions
+there too. Both implementations inherit `total` but use different
+`advance` methods. Check both call chains in NIR. Before adding the
+results, the program checks `n + 6`, `n + 10`, the scalar override
+(`100`) and the record default (`5`) separately. Expect **123, 125, 127**.
+
+```sh
+cargo test --locked -p nuisc --lib -- parser_traits --test-threads=1
+bash scripts/check-frontend-generations.sh --parser-tests
+```
+
+The [artifact check](../../scripts/bootstrap/declaration-artifacts.sh)
+also runs both programs for every producer/reader pair. Their 18 handoffs
+bring the three declaration components to 54. Require the component's
+own inherited method self-check to exit 0.
+
+**Separate semantic observations.** The pre-migration build already
+rejects an explicitly typed `let base: Self` in the inherited example
+after specialization to `i64`; the fixture uses an inferred local.
+It also accepts two identical required signatures on an unimplemented
+trait and accepts a default `fn f(x: Self) -> Self { true }` with an
+`i64` implementation. These observations are not language guarantees or
+new parser acceptance criteria.
+
+Implementation lookup is a separate boundary. With the public trait in
+an imported module, a local `impl` works. In a separate probe, moving
+the `impl` into the dependency as well left a direct `Score.score` call
+in the entry module without a visible `i64` implementation. Calling a
+public function that performs the same dispatch inside the dependency
+worked. Both behaviors predate the parser transfer.
+
+**Local macOS arm64 comparison, 2026-12-24.** Both seeds built all
+34 components cold with identical canonical handoffs and LLVM. The
+parser gate passed 130/189/189 tests and all 54 declaration artifact
+handoffs. Only stage0 contained the reference trait reader. Both candidate
+binaries linked `nuis_fn_trait_declaration_step_v1` and were byte-identical
+in this debug-info-free build.
+
+For 1,620 repository `.ns` inputs, the pre-transfer 33-component working
+tree, current stage0 and both candidates agreed on status, stdout and
+stderr. Only the same Nustar index's root in the unregistered
+`mock-device/scale.ns` diagnostic was normalized. Each single-file AST,
+NIR and YIR command accepted 1,076 and rejected 544, including project-only
+and negative inputs. `inspect-docs --json` accepted 1,554 and rejected 66.
+The full import project ran with **123/125/127**. Additional probes
+preserved UTF-8 docs containing `}`, `@` and `fn` and returned **71/66/97**
+through both inline and `where` bounds on an imported trait.
+
+The separate `nuis check` and cold `nuis build` paths selected all 17
+actions on the component, single-file fixture and import project for
+each candidate, none for stage0. In all nine producer/reader pairs,
+`nuis verify-artifact` accepted all three isolated artifacts. The
+`nuis run-artifact` wrapper still needs the unpacked binary. After
+unpacking, checking the manifest and binary bytes and granting execute
+permission on the test copy, the component exited 0. The wrapper reported
+`Some(71)` as nonzero. Direct fixture runs returned **71/66/97** and the
+restored project returned **123/125/127**. These 27 CLI handoffs are
+separate from the 54 scripted handoffs above.
+
+Both candidates matched stage0 on the strict live Metal checks. The
+first 160x120 frame was `93b89f8a81019ec7`. Closing the window drained
+the second draw without redelivery and acknowledged close once.
+
+| Suite | Stage0 passed | Gen1 passed | Gen2 passed | Failed / ignored per build |
+| --- | ---: | ---: | ---: | ---: |
+| Frontend (part of the library suite) | 1,108 | 1,171 | 1,171 | 0 / 0 |
+| Full `nuisc --lib` | 4,048 | 4,111 | 4,111 | 15 / 12 |
+| Serial `nuis --bin nuis` | 382 | 382 | 382 | 3 / 0 |
+| Native control flow | 76 | 76 | 76 | 0 / 0 |
+| Memory compilation | 71 | 71 | 71 | 0 / 0 |
+| Focused bootstrap, state and task tests | 23 | 23 | 23 | 14 / 0 |
+
+Each lane also passed stage1 attestation and eight entry checks. The 15
+library, three CLI, four state and ten task failures matched targeted
+pre-transfer reruns by name and diagnostic after normalizing paths, thread
+IDs and timings. The CLI comparison used warm Cargo dependencies on both
+sides. These are known failures, not a clean full suite.
+
 ## Token handoff
 
 An explicitly built candidate `nuisc` calls the native function in

@@ -11,6 +11,8 @@ from native_preview_pixels import fnv1a64
 
 
 OUTPUT = Path("nuis.nsdb.provider-output.metal-apple-silicon-gpu.toml")
+RESULTS = (Path("nuis.runtime.provider-result.0000.bin"), Path("nuis.runtime.provider-result.0001.bin"),
+           Path("nuis.runtime.provider-result-stream.toml"))
 SAMPLES = Path("nuis.nsdb.device-provider-samples.toml")
 PROTOCOLS = {
     Path("nuis.nsdb.hetero-runtime-trace.toml"): "nuis-nsdb-hetero-runtime-trace-v1",
